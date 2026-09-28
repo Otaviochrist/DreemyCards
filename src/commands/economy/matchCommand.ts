@@ -9,12 +9,7 @@ import { verifyPredominant, randomizePlayerVictory } from '../../controllers/mat
 
 
 export default class extends Command {
-    goalsDuelist1: number;
-    goalsDuelist2: number;
-    constructor() {super('match','Jogue uma partida com outro jogador.',['SendMessages']); 
-    this.goalsDuelist1 = 0;
-    this.goalsDuelist2 = 0;
-    let timeElapsed = 0;
+    constructor() {super('match','Jogue uma partida com outro jogador.',['SendMessages']);
   };
     buildCommand() {
         this.builder
@@ -78,9 +73,11 @@ export default class extends Command {
       var choosedPosition = await this.randomizePositions(player_chances_complement, players_chances);
       const eventType = eventsp[chooseRandomEvent];
       let x;
+      /** Indice do time que marcou (0 = duelista 1, 1 = duelista 2) ou null se o lance nao virou gol. */
+      let scoringTeamIndex: 0 | 1 | null = null;
       switch(eventType) {
         case "gol":
-          if(chooseRandomTeamForAction === 0) { this.goalsDuelist1 += 1; } else { this.goalsDuelist2 += 1; }
+          scoringTeamIndex = chooseRandomTeamForAction === 0 ? 0 : 1;
           const scorerPosition = choosedPosition;
           const golEvent = events.gols_events[Math.floor(Math.random() * events.gols_events.length)];
           const replaceTeamG = golEvent.replace("[time]", dxx[chooseRandomTeamForAction].timeName);
@@ -132,6 +129,7 @@ export default class extends Command {
           break;
       }
       eventsLog.push(`**${time}"** ${x}\n`);
+      return scoringTeamIndex;
     };  
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
@@ -196,17 +194,20 @@ export default class extends Command {
         const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
         const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
 
-        let timeElapsed = 0;
-
         const embed = new EmbedBuilder()
-        .setTitle(`DreemyCards | Partida ("${timeElapsed})`)
-        .setDescription(`*${find_duelist1.timeName} x ${find_duelist2.timeName}* (${this.goalsDuelist1} - ${this.goalsDuelist2})\n\n**0"** ${normal_events[0]}`)
+        .setTitle(`DreemyCards | Partida (0")`)
+        .setDescription(`*${find_duelist1.timeName} x ${find_duelist2.timeName}* (0 - 0)\n\n**0"** ${normal_events[0]}`)
         .setColor("DarkPurple")
         .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
         .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
 
         buttonCollector.createCollector(find_duelist2.id, async(user: User, buttonInteraction: ButtonInteraction) => { 
           const eventsLog: string[] = [normal_events[0]];
+          // Estado desta partida. Fica no callback e nao na classe, senao duas
+          // partidas simultaneas partilhariam o placar e o relogio.
+          let goalsDuelist1 = 0;
+          let goalsDuelist2 = 0;
+          let timeElapsed = 0;
 
           const updateEmbed = (timeElapsed: number, golsTime1: number, golsTime2: number) => {
             const embed = new EmbedBuilder()
@@ -237,19 +238,16 @@ export default class extends Command {
             if (timeElapsed >= 90) {
               timeElapsed = 90;
               let victoryAnnouncement = "";
-              if (this.goalsDuelist1 > this.goalsDuelist2) {
-                embed.setTitle(`Dreemy Cards | Partida ${timeElapsed}`)
+              if (goalsDuelist1 > goalsDuelist2) {
                 victoryAnnouncement = `**90"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist1.timeName}`;
-              } else if (this.goalsDuelist2 > this.goalsDuelist1) {
-                embed.setTitle(`Dreemy Cards | Partida ${timeElapsed}`)
+              } else if (goalsDuelist2 > goalsDuelist1) {
                 victoryAnnouncement = `**90"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist2.timeName}`;
               } else {
-                embed.setTitle(`Dreemy Cards | Partida ${timeElapsed}`)
                 victoryAnnouncement = `**90"** 🎲 Fim de jogo! Empate entre ${find_duelist1.timeName} e ${find_duelist2.timeName}`;
               }
           
               eventsLog.push(victoryAnnouncement);
-              updateEmbed(timeElapsed, this.goalsDuelist1, this.goalsDuelist2);
+              updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
               return;
             };
 
@@ -258,15 +256,17 @@ export default class extends Command {
               eventsLog.push(`**45"** ${normal_events[1]}`);
               timeElapsed += 15;
               setTimeout(() => { 
-              updateEmbed(timeElapsed, this.goalsDuelist1, this.goalsDuelist2);
+              updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
             }, 5000);
               setTimeout(() => {
                 timeElapsed += 15;
-                updateEmbed(timeElapsed,  this.goalsDuelist1, this.goalsDuelist2);
+                updateEmbed(timeElapsed,  goalsDuelist1, goalsDuelist2);
               }, 5000);
             };
-            var x = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
-            updateEmbed(timeElapsed,this.goalsDuelist1, this.goalsDuelist2);
+            const scoringTeamIndex = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
+            if (scoringTeamIndex === 0) goalsDuelist1 += 1;
+            if (scoringTeamIndex === 1) goalsDuelist2 += 1;
+            updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
             setTimeout(() => updateMatch(), 5000);
           };
 
