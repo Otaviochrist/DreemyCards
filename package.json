@@ -1,0 +1,35 @@
+{
+  "name": "dreemycards",
+  "version": "5.0.0",
+  "description": "DreemyCards - Discord bot built with Node.js 24, TypeScript and discord.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "prisma generate && tsc && node scripts/minify.mjs",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "deploy": "tsx src/deploy-commands.ts",
+    "seed:test-players": "tsx scripts/seed-test-players.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:push": "prisma db push"
+  },
+  "main": "./dist/index.js",
+  "repository": "https://github.com/flaxeeydeveloper/DreemyCards",
+  "author": "flaxeeydeveloper <@flaxeeydeveloper on github/discord>",
+  "license": "GPL-v3.0",
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.80",
+    "@prisma/client": "^6.16.2",
+    "discord.js": "^14.21.2",
+    "dotenv": "^17.2.2",
+    "node-cache": "^5.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.9",
+    "prisma": "^6.16.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.9.2"
+  }
+}

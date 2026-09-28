@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model dreemycards_utils {
+  uuid        String @id @default(cuid())
+  developerID String
+}
+
+model dreemycards_players {
+  uuid             String   @id @default(cuid())
+  fdc              String   @unique
+  bronze_players   Json[]
+  prata_players    Json[]
+  ouro_players     Json[]
+  especial_players Json[]
+  secreto_players  Json[]
+  all_players      Json[]
+  all_ids          String[]
+}
+
+model dreemycards_users {
+  uuid            String   @id @default(cuid())
+  id              String   @unique
+  timeName        String
+  vantages        Json
+  functionalities Json
+  elenco          String[]
+  money           Int
+  timeSigla       String
+  blacklist       Boolean  @default(false)
+  obterCooldown   BigInt   @default(0)
+  dailyCommonCooldown BigInt @default(0)
+  dailyAssinanteCooldown BigInt @default(0)
+  dailyBoosterCooldown BigInt @default(0)
+  jogadores       Json     @default("{\"p\": [\"000000\", \"000000\"], \"ca\": \"000000\", \"mc\": [\"000000\", \"000000\", \"000000\"], \"gol\": \"000000\", \"zag\": [\"000000\", \"000000\", \"000000\", \"000000\"]}")
+}
+
+model dreemycards_buttons {
+  uuid      String   @id @default(cuid())
+  ownerID   String   @unique
+  messageID String   @unique
+  type      String
+  buttonIDs String[]
+}
+
+model dreemycards_selectMenu {
+  uuid          String @id @default(cuid())
+  ownerID       String @unique
+  messageID     String @unique
+  type          String
+  interactionID String @unique
+}
