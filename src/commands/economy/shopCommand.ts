@@ -105,12 +105,12 @@ export default class extends Command {
                             : `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra: saldo insuficiente ou usuário inexistente.**`;
                         return _compraMessage.edit({ content: message, embeds: [], components: []});
                     }
-                    await Promise.resolve().then(() => {
+                    try {
                         _compraEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***__O jogador foi comprado com sucesso.__***`)
-                        _compraMessage.edit({ embeds: [_compraEmbed], components: []});
-                    }).catch(() => { 
+                        await _compraMessage.edit({ embeds: [_compraEmbed], components: []});
+                    } catch {
                         return _compraMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
-                    });
+                    }
                 }
             });
         };
@@ -157,12 +157,12 @@ export default class extends Command {
                             components: [],
                         });
                     }
-                    await Promise.resolve().then(() => { 
+                    try {
                         _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***O jogador foi vendido com sucesso.***`);
-                        return _vendaMessage.edit({ embeds: [_vendaEmbed], components: []});
-                    }).catch(() => {
-                        return _vendaMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
-                    });
+                        await _vendaMessage.edit({ embeds: [_vendaEmbed], components: []});
+                    } catch {
+                        return _vendaMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a venda neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
+                    }
                 });
 
             } else {
