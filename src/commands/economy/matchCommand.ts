@@ -80,8 +80,7 @@ export default class extends Command {
       let x;
       switch(eventType) {
         case "gol":
-          const scoringTeam = dxx[chooseRandomTeamForAction];
-          if(scoringTeam === find_duelist1.timeName) { this.goalsDuelist1 += 1; } else { this.goalsDuelist2 += 1; }
+          if(chooseRandomTeamForAction === 0) { this.goalsDuelist1 += 1; } else { this.goalsDuelist2 += 1; }
           const scorerPosition = choosedPosition;
           const golEvent = events.gols_events[Math.floor(Math.random() * events.gols_events.length)];
           const replaceTeamG = golEvent.replace("[time]", dxx[chooseRandomTeamForAction].timeName);
