@@ -75,16 +75,13 @@ export default class extends Command {
         return randomize;
       }
 
-      async generateEventsForMatch() {
-        let events = 0;
-        while(events < 12) {
-            events = Math.floor(Math.random() * 17);
-        };
+      generateEventsForMatch(): number {
+        return Math.floor(Math.random() * (16 - 12 + 1)) + 12;
       };
 
     async generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, events, eventsLog, time) {
       const dxx = [find_duelist1, find_duelist2];
-      const eventsp = ["gol", "falha"];
+      const eventsp = ["gol", "falha", "falta"];
       const players_chances: Array<number> = [25, 20, 20, 20];
       // const players_chances: Array<number> = [100, 0, 0, 0];
       const player_chances_complement: Array<string> = ["centro_avante", "zagueiro", "meio_campo", "ponta"];
@@ -92,6 +89,10 @@ export default class extends Command {
       const chooseRandomEvent = Math.floor(Math.random() * eventsp.length);
       var choosedPosition = await this.randomizePositions(player_chances_complement, players_chances);
       const eventType = eventsp[chooseRandomEvent];
+      const pickOutfieldName = (team: any): string => {
+        const pool = [team.jogadores.ca, ...team.jogadores.zag, ...team.jogadores.mc, ...team.jogadores.p];
+        return pool[Math.floor(Math.random() * pool.length)].nome;
+      };
       let x;
       /** Indice do time que marcou (0 = duelista 1, 1 = duelista 2) ou null se o lance nao virou gol. */
       let scoringTeamIndex: 0 | 1 | null = null;
@@ -107,15 +108,15 @@ export default class extends Command {
           };
           if(scorerPosition === "zagueiro") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.zag.length);
-            resolvedG = replaceTeamG.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.zag[y].nome);
+            resolvedG = replaceTeamG.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.zag[y].nome);
           };
           if(scorerPosition === "meio_campo") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.mc.length);
-            resolvedG = replaceTeamG.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.mc[y].nome);
+            resolvedG = replaceTeamG.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.mc[y].nome);
           };
           if(scorerPosition === "ponta") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.p.length);
-            resolvedG = replaceTeamG.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.p[y].nome);
+            resolvedG = replaceTeamG.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.p[y].nome);
           };
           x = resolvedG;
           break;
@@ -130,22 +131,28 @@ export default class extends Command {
           };
           if(scorerPositionF === "zagueiro") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.zag.length);
-            resolvedF = replaceTeamF.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.zag[y].nome);
+            resolvedF = replaceTeamF.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.zag[y].nome);
           };
           if(scorerPositionF === "meio_campo") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.mc.length);
-            resolvedF = replaceTeamF.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.mc[y].nome);
+            resolvedF = replaceTeamF.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.mc[y].nome);
           };
           if(scorerPositionF === "ponta") {
             let y = Math.floor(Math.random() * dxx[chooseRandomTeamForAction].jogadores.p.length);
-            resolvedF = replaceTeamF.replace("jogador", dxx[chooseRandomTeamForAction].jogadores.p[y].nome);
+            resolvedF = replaceTeamF.replace("[jogador]", dxx[chooseRandomTeamForAction].jogadores.p[y].nome);
           };
 
           x = resolvedF;
           break;
       case "falta":
           const faultEvent = events.fault_events[Math.floor(Math.random() * events.fault_events.length)];
-          x = faultEvent
+          const fouled = pickOutfieldName(dxx[chooseRandomTeamForAction]);
+          const foulerTeam = dxx[1 - chooseRandomTeamForAction];
+          let fouler = pickOutfieldName(foulerTeam);
+          if (fouler === fouled) {
+            fouler = pickOutfieldName(dxx[chooseRandomTeamForAction]);
+          }
+          x = faultEvent.replace("[jogador]", fouled).replace("[jogador]", fouler);
           break;
       }
       eventsLog.push(`**${time}"** ${x}\n`);
@@ -166,7 +173,7 @@ export default class extends Command {
         if(verifyFormation_duelist2 === "INCOMPLETE") return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, o usuário desafiado não possui uma formação completa.**` });
         const habilities_duelist1 = await this.calculateTeamHabilities(find_duelist1);
         const habilities_duelist2 = await this.calculateTeamHabilities(find_duelist2);
-        const totalEventsForThisMatch = await this.generateEventsForMatch();
+        const totalEventsForThisMatch = this.generateEventsForMatch();
         
         const normal_events = [
           `⌛ Começa o jogo entre ${find_duelist1.timeName} e ${find_duelist2.timeName}!\n`,
@@ -188,7 +195,7 @@ export default class extends Command {
         ];
     
         const falhas_events = [
-          "﹒₊˚𓂃꒰･🧤･꒱ -   **DEFESAÇA!**\n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] do chuta para o gol, mas o goleiro vai buscar!\n ",
+          "﹒₊˚𓂃꒰･🧤･꒱ -   **DEFESAÇA!**\n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] chuta para o gol, mas o goleiro vai buscar!\n ",
           "﹒₊˚𓂃꒰･💥･꒱ -   **QUASE!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] dispara no ataque, faz o cruzamento para a área, mas não acha ninguém para completar a jogada\n ",
           "﹒₊˚𓂃꒰･💥･꒱ -   **QUASE!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] consegue arrancar na ponta, tenta cruzar para a área, mas é bloqueado e perde a bola.\n ",
           "﹒₊˚𓂃꒰･🧤･꒱ -   **DEFESAÇA!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] dribla o zagueiro e chuta no canto do gol, mas o lance é defendido.\n ",
@@ -229,6 +236,7 @@ export default class extends Command {
           let goalsDuelist2 = 0;
           let timeElapsed = 0;
           let intervaloAnunciado = false;
+          let eventosGerados = 0;
 
           const updateEmbed = async (timeElapsed: number, golsTime1: number, golsTime2: number) => {
             const embed = new EmbedBuilder()
@@ -278,9 +286,12 @@ export default class extends Command {
               return;
             }
 
-            const scoringTeamIndex = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
-            if (scoringTeamIndex === 0) goalsDuelist1 += 1;
-            if (scoringTeamIndex === 1) goalsDuelist2 += 1;
+            if (eventosGerados < totalEventsForThisMatch) {
+              const scoringTeamIndex = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
+              if (scoringTeamIndex === 0) goalsDuelist1 += 1;
+              if (scoringTeamIndex === 1) goalsDuelist2 += 1;
+              eventosGerados += 1;
+            }
             await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
             scheduleMatchStep(TICK_MS, () => updateMatch());
           };
