@@ -12,6 +12,14 @@ import { verifyPredominant, randomizePlayerVictory } from '../../controllers/mat
  * Agenda um passo da partida sem deixar promessa rejeitada solta: um editReply
  * que falha (mensagem apagada, token de interacao expirado) derrubava o Node.
  */
+const TICK_MS = 5000;
+const MINUTO_INTERVALO = 45;
+const MINUTO_FINAL = 90;
+
+function minutosAteProximoLance(): number {
+  return Math.floor(Math.random() * (15 - 6 + 1)) + 6;
+}
+
 function scheduleMatchStep(delayMs: number, step: () => Promise<void>): void {
   setTimeout(() => {
     void step().catch((error: unknown) => {
@@ -220,6 +228,7 @@ export default class extends Command {
           let goalsDuelist1 = 0;
           let goalsDuelist2 = 0;
           let timeElapsed = 0;
+          let intervaloAnunciado = false;
 
           const updateEmbed = async (timeElapsed: number, golsTime1: number, golsTime2: number) => {
             const embed = new EmbedBuilder()
@@ -239,49 +248,41 @@ export default class extends Command {
             }
           };
 
-          const updateMatch = async() => {
-            let temporaryTimeElapsed;
-            if(timeElapsed < 30) {
-              temporaryTimeElapsed = Math.floor(Math.random() * (20 - 6)) + 6;
-            } else if(timeElapsed > 30) { 
-              temporaryTimeElapsed = 20;
-            } else {
-              temporaryTimeElapsed = Math.floor(Math.random() * (91 - timeElapsed)) + 1;
-            };
+          const updateMatch = async(): Promise<void> => {
+            const proximoMinuto = timeElapsed + minutosAteProximoLance();
 
-            timeElapsed += temporaryTimeElapsed;
+            if (!intervaloAnunciado && proximoMinuto >= MINUTO_INTERVALO) {
+              intervaloAnunciado = true;
+              timeElapsed = MINUTO_INTERVALO;
+              eventsLog.push(`**${MINUTO_INTERVALO}"** ${normal_events[2]}`);
+              eventsLog.push(`**${MINUTO_INTERVALO}"** ${normal_events[1]}`);
+              await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+              scheduleMatchStep(TICK_MS, () => updateMatch());
+              return;
+            }
 
-            if (timeElapsed >= 90) {
-              timeElapsed = 90;
+            timeElapsed = Math.min(proximoMinuto, MINUTO_FINAL);
+
+            if (timeElapsed >= MINUTO_FINAL) {
               let victoryAnnouncement = "";
               if (goalsDuelist1 > goalsDuelist2) {
-                victoryAnnouncement = `**90"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist1.timeName}`;
+                victoryAnnouncement = `**${MINUTO_FINAL}"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist1.timeName}`;
               } else if (goalsDuelist2 > goalsDuelist1) {
-                victoryAnnouncement = `**90"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist2.timeName}`;
+                victoryAnnouncement = `**${MINUTO_FINAL}"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist2.timeName}`;
               } else {
-                victoryAnnouncement = `**90"** 🎲 Fim de jogo! Empate entre ${find_duelist1.timeName} e ${find_duelist2.timeName}`;
+                victoryAnnouncement = `**${MINUTO_FINAL}"** 🎲 Fim de jogo! Empate entre ${find_duelist1.timeName} e ${find_duelist2.timeName}`;
               }
-          
+
               eventsLog.push(victoryAnnouncement);
               await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
               return;
-            };
+            }
 
-            if (timeElapsed >= 45 && temporaryTimeElapsed >= 15) {
-              eventsLog.push(`**45"** ${normal_events[2]}`);
-              eventsLog.push(`**45"** ${normal_events[1]}`);
-              timeElapsed += 15;
-              scheduleMatchStep(5000, () => updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2));
-              scheduleMatchStep(5000, () => {
-                timeElapsed += 15;
-                return updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
-              });
-            };
             const scoringTeamIndex = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
             if (scoringTeamIndex === 0) goalsDuelist1 += 1;
             if (scoringTeamIndex === 1) goalsDuelist2 += 1;
             await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
-            scheduleMatchStep(5000, () => updateMatch());
+            scheduleMatchStep(TICK_MS, () => updateMatch());
           };
 
           const matchStartedEmbed = new EmbedBuilder()
@@ -297,7 +298,7 @@ export default class extends Command {
             return;
           }
 
-          scheduleMatchStep(5000, async() => {
+          scheduleMatchStep(TICK_MS, async() => {
             const startedIn0Time = new EmbedBuilder()
             .setTitle(`${find_duelist1.timeName} x ${find_duelist2.timeName} (\"0)`)
             .setDescription(`<:seta_roxa:996883080264552549> O pedido de partida foi aceito! A partida irá se iniciar em alguns instantes.\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**`)
@@ -307,7 +308,7 @@ export default class extends Command {
             await interaction.editReply({ content: "", components: [], embeds: [startedIn0Time]});
           });
 
-          scheduleMatchStep(5000, async() => {
+          scheduleMatchStep(TICK_MS, async() => {
             await interaction.editReply({ content: "", components: [], embeds: [embed]});
             await updateMatch();
           });
