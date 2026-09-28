@@ -4,6 +4,7 @@ import DreemyClient from '../../client';
 import { randomUUID as uuid } from 'crypto';
 import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
+import { isFormationComplete } from '../../controllers/formationController';
 import { verifyPredominant, randomizePlayerVictory } from '../../controllers/matchController';
 
 
@@ -23,14 +24,7 @@ export default class extends Command {
     };
 
     async verifyTeamFormation(findUser: any) {
-        if (findUser.jogadores.gol === "000000" || 
-            findUser.jogadores.ca === "000000" || 
-            findUser.jogadores.p.some((p: any) => p === "000000") || 
-            findUser.jogadores.mc.some((mc: any) => mc === "000000") || 
-            findUser.jogadores.zag.some((zag: any) => zag === "000000")) {
-          return "INCOMPLETE";
-        }
-        return "PASSED";
+        return isFormationComplete(findUser.jogadores) ? "PASSED" : "INCOMPLETE";
       };
 
       async calculateTeamHabilities(findUser: any) {

@@ -7,6 +7,7 @@ import {
     TextInputStyle,
 } from "discord.js";
 import type DreemyClient from "../client";
+import { createEmptyJogadores } from "../controllers/formationController";
 import { isUserBlacklisted } from "../security/authorization";
 
 export async function handleRegisterButton(
@@ -69,7 +70,7 @@ export async function handleRegisterModal(
             vantages: { premium: false, booster: false },
             functionalities: {},
             elenco: [],
-            jogadores: { gol: "000000", zag: [], mc: [], p: [], ca: "000000" },
+            jogadores: createEmptyJogadores(),
         },
     });
     await interaction.reply({
