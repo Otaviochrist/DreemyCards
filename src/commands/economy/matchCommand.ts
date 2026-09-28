@@ -5,6 +5,7 @@ import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
 import { isFormationComplete } from '../../controllers/formationController';
 import { chooseTeamBySkill } from '../../controllers/matchController';
+import { tryLockMatch, unlockMatch } from '../../controllers/matchLock';
 
 
 /**
@@ -174,6 +175,10 @@ export default class extends Command {
         const verifyFormation_duelist2 = await this.verifyTeamFormation(find_duelist2);
         if(verifyFormation_duelist1 === "INCOMPLETE") return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você está com a formação incompleta.**` });
         if(verifyFormation_duelist2 === "INCOMPLETE") return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, o usuário desafiado não possui uma formação completa.**` });
+        if (!tryLockMatch(find_duelist1.id, find_duelist2.id)) {
+            return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Um dos jogadores já está em uma partida ou tem um desafio pendente.**` });
+        }
+        const releaseMatch = () => unlockMatch(find_duelist1.id, find_duelist2.id);
         const habilities_duelist1 = await this.calculateTeamHabilities(find_duelist1);
         const habilities_duelist2 = await this.calculateTeamHabilities(find_duelist2);
         const totalEventsForThisMatch = this.generateEventsForMatch();
@@ -220,7 +225,12 @@ export default class extends Command {
         const generateButtonID_1 = uuid();
         const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Aceitar Duelo").setStyle(ButtonStyle.Secondary)
         const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button);
-        const awaitingResponseMessage = await interaction.editReply({ content: `<@${interaction.user.id}> <@${find_duelist2.id}>`, embeds: [awaitingResponseForMatchEmbed], components: [row]});
+        try {
+          await interaction.editReply({ content: `<@${interaction.user.id}> <@${find_duelist2.id}>`, embeds: [awaitingResponseForMatchEmbed], components: [row]});
+        } catch (error) {
+          releaseMatch();
+          throw error;
+        }
         const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
         const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
 
@@ -260,6 +270,7 @@ export default class extends Command {
           };
 
           const updateMatch = async(): Promise<void> => {
+            try {
             const proximoMinuto = timeElapsed + minutosAteProximoLance();
 
             if (!intervaloAnunciado && proximoMinuto >= MINUTO_INTERVALO) {
@@ -286,6 +297,7 @@ export default class extends Command {
 
               eventsLog.push(victoryAnnouncement);
               await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+              releaseMatch();
               return;
             }
 
@@ -297,6 +309,10 @@ export default class extends Command {
             }
             await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
             scheduleMatchStep(TICK_MS, () => updateMatch());
+            } catch (error) {
+              console.error("[match] falha num tick da partida:", error);
+              releaseMatch();
+            }
           };
 
           const matchStartedEmbed = new EmbedBuilder()
@@ -309,6 +325,7 @@ export default class extends Command {
             await interaction.editReply({ content: "", components: [], embeds: [matchStartedEmbed]})
           } catch (error) {
             console.error("[match] nao foi possivel anunciar o inicio da partida:", error);
+            releaseMatch();
             return;
           }
 
@@ -329,6 +346,7 @@ export default class extends Command {
         }, {
           onEnd: async (_collected, reason: string) => {
             if (reason !== "time") return;
+            releaseMatch();
             try {
               await interaction.editReply({
                 content: `<:Negado:1023390188782751836> | **O desafio expirou.**`,
