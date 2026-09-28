@@ -11,6 +11,7 @@
     "dev": "tsx watch src/index.ts",
     "deploy": "tsx src/deploy-commands.ts",
     "seed:test-players": "tsx scripts/seed-test-players.ts",
+    "seed:test-match": "tsx scripts/seed-test-match.ts",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push"
   },
