@@ -8,6 +8,18 @@ import { isFormationComplete } from '../../controllers/formationController';
 import { verifyPredominant, randomizePlayerVictory } from '../../controllers/matchController';
 
 
+/**
+ * Agenda um passo da partida sem deixar promessa rejeitada solta: um editReply
+ * que falha (mensagem apagada, token de interacao expirado) derrubava o Node.
+ */
+function scheduleMatchStep(delayMs: number, step: () => Promise<void>): void {
+  setTimeout(() => {
+    void step().catch((error: unknown) => {
+      console.error("[match] falha num passo agendado da partida:", error);
+    });
+  }, delayMs);
+}
+
 export default class extends Command {
     constructor() {super('match','Jogue uma partida com outro jogador.',['SendMessages']);
   };
@@ -209,7 +221,7 @@ export default class extends Command {
           let goalsDuelist2 = 0;
           let timeElapsed = 0;
 
-          const updateEmbed = (timeElapsed: number, golsTime1: number, golsTime2: number) => {
+          const updateEmbed = async (timeElapsed: number, golsTime1: number, golsTime2: number) => {
             const embed = new EmbedBuilder()
               .setTitle(`DreemyCards | Partida (${timeElapsed}")`)
               .setColor("DarkPurple")
@@ -220,7 +232,11 @@ export default class extends Command {
               }`)
               .setFooter({ text: "Esta é uma partida oficial de DreemyCards (PARTIDA BETA)" });
       
-            interaction.editReply({ content: "", components: [], embeds: [embed] });
+            try {
+              await interaction.editReply({ content: "", components: [], embeds: [embed] });
+            } catch (error) {
+              console.error("[match] nao foi possivel atualizar a mensagem da partida:", error);
+            }
           };
 
           const updateMatch = async() => {
@@ -247,7 +263,7 @@ export default class extends Command {
               }
           
               eventsLog.push(victoryAnnouncement);
-              updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+              await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
               return;
             };
 
@@ -255,19 +271,17 @@ export default class extends Command {
               eventsLog.push(`**45"** ${normal_events[2]}`);
               eventsLog.push(`**45"** ${normal_events[1]}`);
               timeElapsed += 15;
-              setTimeout(() => { 
-              updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
-            }, 5000);
-              setTimeout(() => {
+              scheduleMatchStep(5000, () => updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2));
+              scheduleMatchStep(5000, () => {
                 timeElapsed += 15;
-                updateEmbed(timeElapsed,  goalsDuelist1, goalsDuelist2);
-              }, 5000);
+                return updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+              });
             };
             const scoringTeamIndex = await this.generateRandomEvent(find_duelist1, find_duelist2, habilities_duelist1, habilities_duelist2, { falhas_events: falhas_events, gols_events: gols_events, fault_events: fault_events}, eventsLog, timeElapsed)
             if (scoringTeamIndex === 0) goalsDuelist1 += 1;
             if (scoringTeamIndex === 1) goalsDuelist2 += 1;
-            updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
-            setTimeout(() => updateMatch(), 5000);
+            await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+            scheduleMatchStep(5000, () => updateMatch());
           };
 
           const matchStartedEmbed = new EmbedBuilder()
@@ -276,9 +290,14 @@ export default class extends Command {
           .setColor("DarkPurple")
           .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
           .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
-          await interaction.editReply({ content: "", components: [], embeds: [matchStartedEmbed]})
+          try {
+            await interaction.editReply({ content: "", components: [], embeds: [matchStartedEmbed]})
+          } catch (error) {
+            console.error("[match] nao foi possivel anunciar o inicio da partida:", error);
+            return;
+          }
 
-          setTimeout(async() => {
+          scheduleMatchStep(5000, async() => {
             const startedIn0Time = new EmbedBuilder()
             .setTitle(`${find_duelist1.timeName} x ${find_duelist2.timeName} (\"0)`)
             .setDescription(`<:seta_roxa:996883080264552549> O pedido de partida foi aceito! A partida irá se iniciar em alguns instantes.\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**`)
@@ -286,12 +305,12 @@ export default class extends Command {
             .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
             .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
             await interaction.editReply({ content: "", components: [], embeds: [startedIn0Time]});
-          }, 5000);
+          });
 
-          setTimeout(async() => {
+          scheduleMatchStep(5000, async() => {
             await interaction.editReply({ content: "", components: [], embeds: [embed]});
-            updateMatch()
-          }, 5000);
+            await updateMatch();
+          });
         });
       };
 };
