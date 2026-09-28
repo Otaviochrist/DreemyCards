@@ -16,7 +16,8 @@ export default class extends Command {
             `**Ver minha coleção**\nUse \`/elenco pagina:1\` para consultar suas cartas.\n\n` +
             `**Encontrar o ID de uma carta**\nO ID aparece abaixo do nome de cada jogador no elenco.\n\n` +
             `**Receber sua carta personalizada**\nSolicite sua ficha no canal de cards do servidor oficial.\n\n` +
-            `**Resetar uma posição**\nUse \`/position set\` com a posição desejada e a opção de reset.`)
+            `**Resetar uma posição**\nUse \`/position reset\` e escolha a posição.\n\n` +
+            `**Jogar uma partida**\nUse \`/match\` e mencione o adversário. Os dois precisam de 11 jogadores no \`/time\`.`)
         .setFooter({text:"DreemyCards • Ajuda rápida"})
         .setThumbnail(`https://images-ext-1.discordapp.net/external/DpQ5QGKD4oBCKOTT4FVwVDbJs41rdu5VTTWiIPlk-Mc/%3Fsize%3D4096/https/cdn.discordapp.com/icons/981273594963300382/6b4e86edcf8345d1fedb7af4fa7846dd.png?width=480&height=480`);
         return interaction.reply({ embeds: [aboutEmbed], ephemeral: true});

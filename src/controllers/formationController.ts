@@ -45,3 +45,29 @@ export function isFormationComplete(jogadores: unknown): boolean {
         && arrayCompleta(escalacao.mc, TAMANHOS.mc)
         && arrayCompleta(escalacao.p, TAMANHOS.p);
 }
+
+const LABELS_ZAG = ["Zagueiro 1", "Zagueiro 2", "Zagueiro 3", "Zagueiro 4"];
+const LABELS_MC = ["Meio campo 1", "Meio campo 2", "Meio campo 3"];
+const LABELS_P = ["Ponta esquerda", "Ponta direita"];
+
+/** Nomes das vagas ainda vazias, para mensagens de /match. */
+export function emptySlotLabels(jogadores: unknown): string[] {
+    if (typeof jogadores !== "object" || jogadores === null) return ["escalação"];
+    const e = jogadores as Partial<Jogadores>;
+    const missing: string[] = [];
+    if (!slotPreenchido(e.gol)) missing.push("Goleiro");
+    if (!slotPreenchido(e.ca)) missing.push("Centro avante");
+    const zag = Array.isArray(e.zag) ? e.zag : [];
+    for (let i = 0; i < TAMANHOS.zag; i++) {
+        if (!slotPreenchido(zag[i])) missing.push(LABELS_ZAG[i]);
+    }
+    const mc = Array.isArray(e.mc) ? e.mc : [];
+    for (let i = 0; i < TAMANHOS.mc; i++) {
+        if (!slotPreenchido(mc[i])) missing.push(LABELS_MC[i]);
+    }
+    const p = Array.isArray(e.p) ? e.p : [];
+    for (let i = 0; i < TAMANHOS.p; i++) {
+        if (!slotPreenchido(p[i])) missing.push(LABELS_P[i]);
+    }
+    return missing;
+}

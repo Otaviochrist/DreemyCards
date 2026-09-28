@@ -2,7 +2,8 @@ import { Message, AttachmentBuilder, EmbedBuilder, ChatInputCommandInteraction }
 import DreemyClient from '../../client';
 import Command from '../../controllers/commandStructure';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { resolvePlayerPosition as resolvePosition, resolvePlayers, calculateTeamPlayers } from '../../controllers/playersManager';
+import { calculateTeamPlayers, resolvePlayers } from '../../controllers/playersManager';
+import { listMatchesForUser, recordForUser } from '../../controllers/matchHistory';
 
 export default class extends Command {
     constructor() { super('time', 'Veja seu atual time no DreemyCards', ['SendMessages']) };
@@ -186,7 +187,13 @@ export default class extends Command {
         const resolve2 = resolve.noArgumentEmbed.setImage(`attachment://resolvedImage.png`);
         const totalHabilidade = await this.calcularTotalHabilidade(player.jogadores);
         const totalValue = await calculateTeamPlayers(player.jogadores);
-        resolve.noArgumentEmbed.addFields({ name: "<:seta_roxa:996883080264552549> Habilidade total", value: `\`${totalHabilidade}\`` }, { name: "<:seta_roxa:996883080264552549> Valor Total", value: `\`${totalValue}\`` });
+        const matches = await listMatchesForUser(client, player.id, 50);
+        const record = recordForUser(matches, player.id);
+        resolve.noArgumentEmbed.addFields(
+            { name: "Habilidade total", value: `\`${totalHabilidade}\``, inline: true },
+            { name: "Valor total", value: `\`${totalValue}\``, inline: true },
+            { name: "Recorde", value: `\`${record.wins}V ${record.draws}E ${record.losses}D\``, inline: true },
+        );
         return interaction.editReply({ embeds: [resolve.noArgumentEmbed], files: [attach] });
 
     };

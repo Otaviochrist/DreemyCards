@@ -9,6 +9,19 @@ export default class extends Command {
     }
 
     buildCommand() {
+        const positionChoices = [
+            { name: 'Goleiro', value: 'goleiro' },
+            { name: 'Ponta Esquerda', value: 'ponta_esquerda' },
+            { name: 'Ponta Direita', value: 'ponta_direita' },
+            { name: 'Zagueiro 1', value: 'zagueiro_1' },
+            { name: 'Zagueiro 2', value: 'zagueiro_2' },
+            { name: 'Zagueiro 3', value: 'zagueiro_3' },
+            { name: 'Zagueiro 4', value: 'zagueiro_4' },
+            { name: 'Meio Campo 1', value: 'meio_campo_1' },
+            { name: 'Meio Campo 2', value: 'meio_campo_2' },
+            { name: 'Meio Campo 3', value: 'meio_campo_3' },
+            { name: 'Centro Avante', value: 'centro_avante' },
+        ] as const;
         this.builder
             .setDMPermission(false)
             .addSubcommand(subcommand =>
@@ -20,19 +33,7 @@ export default class extends Command {
                             .setName('posicao')
                             .setDescription('Posição do jogador')
                             .setRequired(true)
-                            .addChoices(
-                                { name: 'Goleiro', value: 'goleiro' },
-                                { name: 'Ponta Esquerda', value: 'ponta_esquerda' },
-                                { name: 'Ponta Direita', value: 'ponta_direita' },
-                                { name: 'Zagueiro 1', value: 'zagueiro_1' },
-                                { name: 'Zagueiro 2', value: 'zagueiro_2' },
-                                { name: 'Zagueiro 3', value: 'zagueiro_3' },
-                                { name: 'Zagueiro 4', value: 'zagueiro_4' },
-                                { name: 'Meio Campo 1', value: 'meio_campo_1' },
-                                { name: 'Meio Campo 2', value: 'meio_campo_2' },
-                                { name: 'Meio Campo 3', value: 'meio_campo_3' },
-                                { name: 'Centro Avante', value: 'centro_avante' }
-                            )
+                            .addChoices(...positionChoices)
                     )
                     .addStringOption(option =>
                         option
@@ -40,19 +41,31 @@ export default class extends Command {
                             .setDescription('Nome do jogador')
                             .setRequired(true)
                     )
+            )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName('reset')
+                    .setDescription('Limpe uma posição do time')
+                    .addStringOption(option =>
+                        option
+                            .setName('posicao')
+                            .setDescription('Posição a limpar')
+                            .setRequired(true)
+                            .addChoices(...positionChoices)
+                    )
             );
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const subCommand = interaction.options.getSubcommand();
         const position_id = interaction.options.getString('posicao', true);
-        const player_name = interaction.options.getString('nome_jogador', true);
         const findUser: any = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }});
         if(!findUser) return interaction.reply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você precisa criar um time utilizando \`/registrar\`.**`, ephemeral: true });
 
         const reply = (content: string) => interaction.reply({ content, ephemeral: true });
 
         try {
-        if (player_name.toLowerCase() === "reset") {
+        if (subCommand === "reset") {
             const updatedJogadores = { ...findUser.jogadores };
     
             switch (position_id) {
@@ -91,7 +104,8 @@ export default class extends Command {
             });
             return reply(`<:seta_roxa:996883080264552549> | Posição resetada com sucesso.`);
         }
-        
+
+        const player_name = interaction.options.getString('nome_jogador', true);
         const player: any = await resolvePlayer_1(client, findUser.elenco, player_name);
             if(position_id === "goleiro" && player.pos !== "gk") return reply(`<:Negado:1023390188782751836> | **Este jogador não é um goleiro, você não pode adiciona-lo ao gol.**`);
             if((position_id === "ponta_esquerda" || position_id === "ponta_direita") && player.pos !== "p") return reply(`<:Negado:1023390188782751836> | **Este jogador não é um ponta, você não pode adiciona-lo nesta posição.**`);

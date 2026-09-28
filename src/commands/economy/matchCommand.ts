@@ -1,9 +1,9 @@
-import { EmbedBuilder, ChatInputCommandInteraction, ButtonBuilder, ActionRowBuilder, ButtonStyle, ButtonInteraction, User } from 'discord.js';
+import { EmbedBuilder, ChatInputCommandInteraction, ButtonBuilder, ActionRowBuilder, ButtonStyle, ButtonInteraction } from 'discord.js';
 import DreemyClient from '../../client';
 import { randomUUID as uuid } from 'crypto';
 import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
-import { isFormationComplete } from '../../controllers/formationController';
+import { isFormationComplete, emptySlotLabels } from '../../controllers/formationController';
 import { chooseTeamBySkill } from '../../controllers/matchController';
 import { tryLockMatch, unlockMatch } from '../../controllers/matchLock';
 
@@ -15,6 +15,13 @@ import { tryLockMatch, unlockMatch } from '../../controllers/matchLock';
 const TICK_MS = 5000;
 const MINUTO_INTERVALO = 45;
 const MINUTO_FINAL = 90;
+const MAX_LANCE_VISIVEIS = 8;
+const MATCH_ACCENT = 0x6C5CE7;
+const MATCH_WIN = 0xC4A35A;
+const MATCH_DRAW = 0x8B9199;
+const MATCH_FOOTER = "DreemyCards";
+
+type MatchTeam = { timeName: string; timeSigla: string; id: string };
 
 function minutosAteProximoLance(): number {
   return Math.floor(Math.random() * (15 - 6 + 1)) + 6;
@@ -26,6 +33,53 @@ function scheduleMatchStep(delayMs: number, step: () => Promise<void>): void {
       console.error("[match] falha num passo agendado da partida:", error);
     });
   }, delayMs);
+}
+
+function clockLabel(minute: number): string {
+  return `${minute}'`;
+}
+
+function recentLances(log: string[]): string {
+  if (log.length <= MAX_LANCE_VISIVEIS) return log.join("\n");
+  return `...\n${log.slice(-MAX_LANCE_VISIVEIS).join("\n")}`;
+}
+
+function buildScoreboardEmbed(opts: {
+  heading: string;
+  color?: number;
+  team1: MatchTeam;
+  team2: MatchTeam;
+  avatar1: string;
+  avatar2: string;
+  skill1: number;
+  skill2: number;
+  gols1: number;
+  gols2: number;
+  lances?: string;
+  note?: string;
+  footerIcon?: string;
+  footer?: string;
+}): EmbedBuilder {
+  const lines = [
+    opts.heading,
+    `**${opts.team1.timeName}**  vs  **${opts.team2.timeName}**`,
+    `${opts.skill1} hab.  vs  ${opts.skill2} hab.`,
+  ];
+  if (opts.note) lines.push(opts.note);
+  const embed = new EmbedBuilder()
+    .setAuthor({ name: opts.team1.timeName, iconURL: opts.avatar1 })
+    .setTitle(`${opts.gols1} - ${opts.gols2}`)
+    .setDescription(lines.join("\n"))
+    .setColor(opts.color ?? MATCH_ACCENT)
+    .setThumbnail(opts.avatar2)
+    .setFooter({
+      text: opts.footer ?? MATCH_FOOTER,
+      iconURL: opts.footerIcon,
+    });
+  if (opts.lances) {
+    embed.addFields({ name: "Lances", value: opts.lances.slice(0, 1024) });
+  }
+  return embed;
 }
 
 export default class extends Command {
@@ -158,7 +212,7 @@ export default class extends Command {
           x = faultEvent.replace("[jogador]", fouled).replace("[jogador]", fouler);
           break;
       }
-      eventsLog.push(`**${time}"** ${x}\n`);
+      eventsLog.push(`${clockLabel(time)}  ${x}`);
       return scoringTeamIndex;
     };  
 
@@ -173,8 +227,14 @@ export default class extends Command {
         if(!find_duelist2) return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Este usuário não possui um time cadastrado.**` });
         const verifyFormation_duelist1 = await this.verifyTeamFormation(find_duelist1);
         const verifyFormation_duelist2 = await this.verifyTeamFormation(find_duelist2);
-        if(verifyFormation_duelist1 === "INCOMPLETE") return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você está com a formação incompleta.**` });
-        if(verifyFormation_duelist2 === "INCOMPLETE") return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, o usuário desafiado não possui uma formação completa.**` });
+        if(verifyFormation_duelist1 === "INCOMPLETE") {
+            const vagas = emptySlotLabels(find_duelist1.jogadores).join(", ");
+            return interaction.editReply({ content: `<:Negado:1023390188782751836> | **A tua formação está incompleta.** Falta: ${vagas}. Usa \`/position set\` e \`/time\`.` });
+        }
+        if(verifyFormation_duelist2 === "INCOMPLETE") {
+            const vagas = emptySlotLabels(find_duelist2.jogadores).join(", ");
+            return interaction.editReply({ content: `<:Negado:1023390188782751836> | **A formação de ${mentionedUser} está incompleta.** Falta: ${vagas}.` });
+        }
         if (!tryLockMatch(find_duelist1.id, find_duelist2.id)) {
             return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Um dos jogadores já está em uma partida ou tem um desafio pendente.**` });
         }
@@ -184,65 +244,76 @@ export default class extends Command {
         const totalEventsForThisMatch = this.generateEventsForMatch();
         
         const normal_events = [
-          `⌛ Começa o jogo entre ${find_duelist1.timeName} e ${find_duelist2.timeName}!\n`,
-          "⏳ Juiz autoriza o início do segundo tempo!\n",
-          "⏳ Intervalo.\n",
-          `🏆 Fim de jogo! ${find_duelist1.timeName} derrota ${find_duelist2.timeName}\n`,
-          `🎲 Fim de jogo! Empate entre ${find_duelist1.timeName} e ${find_duelist2.timeName}\n`,
+          `Início`,
+          `Segundo tempo`,
+          `Intervalo`,
         ];
 
         const gols_events = [
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *invade a entrada da área e chuta para o fundo das redes!! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *recebe um lançamento, sai cara a cara com o goleiro, dribla ele e só empurra para o gol! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *avançou pela lateral, dominou a bola e chutou no limite do campo fazendo um gol olímpico! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *recebe um cruzamento na cabeça e pula mais alto que todos, dando um belo cabeceio para o fundo do gol! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *girou para afastar a zaga e, de lá, encontrou uma chance perfeita para chutar colocado e conseguiu fazer o gol! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *avançou pela lateral, dominou a bola e chutou no limite do campo fazendo um gol olímpico! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *fez uma embaixadinha, jogou a bola para o alto, e... FEZ UM GOLAÇO DE BICICLETA! Gol do* **[time]**\n ",
-          "﹒₊˚𓂃꒰･:soccer:･꒱ -   **GOOOOOOOOLL**\n `↳` **[jogador]** *pegou e dominou a bola depois de um grande lançamento. Ele é audacioso e dá um chapéu, deixando o goleiro no chão para fazer um golaço! Gol do* **[time]**\n ",
+          "⚽ GOL  **[jogador]** invade a área e chuta. **[time]**",
+          "⚽ GOL  **[jogador]** fica cara a cara e empurra. **[time]**",
+          "⚽ GOL  **[jogador]** cabeceia no cruzamento. **[time]**",
+          "⚽ GOL  **[jogador]** gira e chuta colocado. **[time]**",
+          "⚽ GOL  **[jogador]** faz de bicicleta. **[time]**",
+          "⚽ GOL  **[jogador]** dá chapéu no goleiro. **[time]**",
         ];
-    
+
         const falhas_events = [
-          "﹒₊˚𓂃꒰･🧤･꒱ -   **DEFESAÇA!**\n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] chuta para o gol, mas o goleiro vai buscar!\n ",
-          "﹒₊˚𓂃꒰･💥･꒱ -   **QUASE!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] dispara no ataque, faz o cruzamento para a área, mas não acha ninguém para completar a jogada\n ",
-          "﹒₊˚𓂃꒰･💥･꒱ -   **QUASE!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] consegue arrancar na ponta, tenta cruzar para a área, mas é bloqueado e perde a bola.\n ",
-          "﹒₊˚𓂃꒰･🧤･꒱ -   **DEFESAÇA!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] dribla o zagueiro e chuta no canto do gol, mas o lance é defendido.\n ",
-          "﹒₊˚𓂃꒰･🥅･꒱ -   **NA TRAVE!** \n `↳` *Jogada do* **[time]** \n  \n  `↳` [jogador] chuta com efeito para o gol, mas carimba a trave!\n ",
-        ];    
+          "🧤 Defesa  **[jogador]** chuta e o goleiro pega. **[time]**",
+          "Quase  **[jogador]** cruza e ninguém completa. **[time]**",
+          "Quase  **[jogador]** é bloqueado na ponta. **[time]**",
+          "🧤 Defesa  **[jogador]** chuta no canto. **[time]**",
+          "🥅 Trave  **[jogador]** acerta a trave. **[time]**",
+        ];
 
         const fault_events = [
-          "🟨 | **MAS QUE FALTA!**\n `↳` *O Jogador [jogador] foi atingido em cheio por [jogador]! O juiz economizou, poderia ter dado expulsão.*",
-          "🟨 | **FALTA**\n `↳` *O jogador [jogador] atingiu o [jogador], jogador está ferido."
+          "🟨 Falta  **[jogador]** é atingido por **[jogador]**",
+          "🟨 Falta  **[jogador]** derruba **[jogador]**",
         ];
 
-        const awaitingResponseForMatchEmbed = new EmbedBuilder()
-        .setTitle("DreemyCards | Partida (Sem classificação)")
-        .setDescription(`<:seta_roxa:996883080264552549> Uma partida está prestes a começar!\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**\n\nPara a partida começar <@${find_duelist2.id}> deve interagir com o botão abaixo.`)
-        .setColor("DarkPurple")
-        .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
-        .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
+        // TODO(teste): volta a false para exigir o botao "Aceitar Duelo".
+        const SKIP_ACCEPT_DUEL_FOR_TEST = true;
+
+        const avatar1 = interaction.user.displayAvatarURL({ size: 256, extension: "png" });
+        const avatar2 = mentionedUser.displayAvatarURL({ size: 256, extension: "png" });
+        const footerIcon = client.user?.displayAvatarURL({ size: 128, extension: "png" });
+        const scoreboardBase = {
+          team1: find_duelist1,
+          team2: find_duelist2,
+          avatar1,
+          avatar2,
+          footerIcon,
+          skill1: habilities_duelist1.total_habilities,
+          skill2: habilities_duelist2.total_habilities,
+        };
+
+        const awaitingResponseForMatchEmbed = buildScoreboardEmbed({
+          ...scoreboardBase,
+          heading: "Desafio enviado",
+          gols1: 0,
+          gols2: 0,
+          note: `${mentionedUser} precisa aceitar. Expira em 60 segundos.`,
+        });
     
         const generateButtonID_1 = uuid();
-        const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Aceitar Duelo").setStyle(ButtonStyle.Secondary)
-        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button);
+        const generateButtonID_reject = uuid();
+        const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Aceitar").setStyle(ButtonStyle.Success);
+        const rejectButton = new ButtonBuilder().setCustomId(generateButtonID_reject).setLabel("Recusar").setStyle(ButtonStyle.Danger);
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button, rejectButton);
+        if (!SKIP_ACCEPT_DUEL_FOR_TEST) {
         try {
-          await interaction.editReply({ content: `<@${interaction.user.id}> <@${find_duelist2.id}>`, embeds: [awaitingResponseForMatchEmbed], components: [row]});
+          await interaction.editReply({ content: `${mentionedUser}`, embeds: [awaitingResponseForMatchEmbed], components: [row]});
         } catch (error) {
           releaseMatch();
           throw error;
         }
-        const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
+        }
+        const buttonFilter = (buttonInteraction: ButtonInteraction) =>
+          buttonInteraction.customId === generateButtonID_1 || buttonInteraction.customId === generateButtonID_reject;
         const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
 
-        const embed = new EmbedBuilder()
-        .setTitle(`DreemyCards | Partida (0")`)
-        .setDescription(`*${find_duelist1.timeName} x ${find_duelist2.timeName}* (0 - 0)\n\n**0"** ${normal_events[0]}`)
-        .setColor("DarkPurple")
-        .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
-        .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
-
-        buttonCollector.createCollector(find_duelist2.id, async(user: User, buttonInteraction: ButtonInteraction) => { 
-          const eventsLog: string[] = [normal_events[0]];
+        const startMatch = async () => { 
+          const eventsLog: string[] = [`${clockLabel(0)}  ${normal_events[0]}`];
           // Estado desta partida. Fica no callback e nao na classe, senao duas
           // partidas simultaneas partilhariam o placar e o relogio.
           let goalsDuelist1 = 0;
@@ -252,15 +323,13 @@ export default class extends Command {
           let eventosGerados = 0;
 
           const updateEmbed = async (timeElapsed: number, golsTime1: number, golsTime2: number) => {
-            const embed = new EmbedBuilder()
-              .setTitle(`DreemyCards | Partida (${timeElapsed}")`)
-              .setColor("DarkPurple")
-              .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
-              .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`)
-              .setDescription(`**${find_duelist1.timeName}** x **${find_duelist2.timeName}** (${golsTime1} - ${golsTime2})\n\n**0"** ${
-                eventsLog.join("\n")
-              }`)
-              .setFooter({ text: "Esta é uma partida oficial de DreemyCards (PARTIDA BETA)" });
+            const embed = buildScoreboardEmbed({
+              ...scoreboardBase,
+              heading: `Ao vivo  ${clockLabel(timeElapsed)}`,
+              gols1: golsTime1,
+              gols2: golsTime2,
+              lances: recentLances(eventsLog),
+            });
       
             try {
               await interaction.editReply({ content: "", components: [], embeds: [embed] });
@@ -276,8 +345,8 @@ export default class extends Command {
             if (!intervaloAnunciado && proximoMinuto >= MINUTO_INTERVALO) {
               intervaloAnunciado = true;
               timeElapsed = MINUTO_INTERVALO;
-              eventsLog.push(`**${MINUTO_INTERVALO}"** ${normal_events[2]}`);
-              eventsLog.push(`**${MINUTO_INTERVALO}"** ${normal_events[1]}`);
+              eventsLog.push(`${clockLabel(MINUTO_INTERVALO)}  ${normal_events[2]}`);
+              eventsLog.push(`${clockLabel(MINUTO_INTERVALO)}  ${normal_events[1]}`);
               await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
               scheduleMatchStep(TICK_MS, () => updateMatch());
               return;
@@ -287,16 +356,54 @@ export default class extends Command {
 
             if (timeElapsed >= MINUTO_FINAL) {
               let victoryAnnouncement = "";
+              let finalColor = MATCH_DRAW;
               if (goalsDuelist1 > goalsDuelist2) {
-                victoryAnnouncement = `**${MINUTO_FINAL}"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist1.timeName}`;
+                victoryAnnouncement = `Vitória  ${find_duelist1.timeName}`;
+                finalColor = MATCH_WIN;
               } else if (goalsDuelist2 > goalsDuelist1) {
-                victoryAnnouncement = `**${MINUTO_FINAL}"** 🏆 Fim de jogo! Vitória para o time: ${find_duelist2.timeName}`;
+                victoryAnnouncement = `Vitória  ${find_duelist2.timeName}`;
+                finalColor = MATCH_WIN;
               } else {
-                victoryAnnouncement = `**${MINUTO_FINAL}"** 🎲 Fim de jogo! Empate entre ${find_duelist1.timeName} e ${find_duelist2.timeName}`;
+                victoryAnnouncement = `Empate`;
               }
 
-              eventsLog.push(victoryAnnouncement);
-              await updateEmbed(timeElapsed, goalsDuelist1, goalsDuelist2);
+              eventsLog.push(`${clockLabel(MINUTO_FINAL)}  ${victoryAnnouncement}`);
+              let savedMatchId: string | null = null;
+              try {
+                const savedMatch = await client.prisma.dreemycards_matches.create({
+                  data: {
+                    challengerId: find_duelist1.id,
+                    opponentId: find_duelist2.id,
+                    challengerTeam: find_duelist1.timeName,
+                    opponentTeam: find_duelist2.timeName,
+                    challengerGoals: goalsDuelist1,
+                    opponentGoals: goalsDuelist2,
+                    winnerId:
+                      goalsDuelist1 > goalsDuelist2
+                        ? find_duelist1.id
+                        : goalsDuelist2 > goalsDuelist1
+                          ? find_duelist2.id
+                          : null,
+                  },
+                });
+                savedMatchId = savedMatch.uuid;
+              } catch (error) {
+                console.error("[match] nao foi possivel gravar o resultado da partida:", error);
+              }
+              const embed = buildScoreboardEmbed({
+                ...scoreboardBase,
+                heading: "Fim de jogo",
+                color: finalColor,
+                gols1: goalsDuelist1,
+                gols2: goalsDuelist2,
+                lances: recentLances(eventsLog),
+                footer: savedMatchId ? `${MATCH_FOOTER}  ${savedMatchId}` : MATCH_FOOTER,
+              });
+              try {
+                await interaction.editReply({ content: "", components: [], embeds: [embed] });
+              } catch (error) {
+                console.error("[match] nao foi possivel atualizar a mensagem da partida:", error);
+              }
               releaseMatch();
               return;
             }
@@ -315,12 +422,12 @@ export default class extends Command {
             }
           };
 
-          const matchStartedEmbed = new EmbedBuilder()
-          .setTitle("DreemyCards | Partida (Sem classificação)")
-          .setDescription(`<:seta_roxa:996883080264552549> O pedido de partida foi aceito! A partida irá se iniciar em alguns instantes.\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**`)
-          .setColor("DarkPurple")
-          .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
-          .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
+          const matchStartedEmbed = buildScoreboardEmbed({
+            ...scoreboardBase,
+            heading: "A bola vai rolar",
+            gols1: 0,
+            gols2: 0,
+          });
           try {
             await interaction.editReply({ content: "", components: [], embeds: [matchStartedEmbed]})
           } catch (error) {
@@ -329,20 +436,32 @@ export default class extends Command {
             return;
           }
 
-          scheduleMatchStep(TICK_MS, async() => {
-            const startedIn0Time = new EmbedBuilder()
-            .setTitle(`${find_duelist1.timeName} x ${find_duelist2.timeName} (0")`)
-            .setDescription(`<:seta_roxa:996883080264552549> O pedido de partida foi aceito! A partida irá se iniciar em alguns instantes.\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**`)
-            .setColor("DarkPurple")
-            .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
-            .setThumbnail(`https://images-ext-2.discordapp.net/external/W3ZbsYZhp92sOZ1ctksQjLeOZu0zGZOXubRtFsLW-5A/%3Fsize%3D2048/https/cdn.discordapp.com/avatars/1130550766864715786/e0358aa5b1c64ef50bceb65230d4e0cd.png?width=479&height=479`);
-            await interaction.editReply({ content: "", components: [], embeds: [startedIn0Time]});
+          scheduleMatchStep(TICK_MS, async () => {
+            await updateEmbed(0, 0, 0);
+            scheduleMatchStep(TICK_MS, () => updateMatch());
           });
+        };
 
-          scheduleMatchStep(TICK_MS, async() => {
-            await interaction.editReply({ content: "", components: [], embeds: [embed]});
-            await updateMatch();
-          });
+        if (SKIP_ACCEPT_DUEL_FOR_TEST) {
+          await startMatch();
+          return;
+        }
+
+        buttonCollector.createCollector(find_duelist2.id, async (_user, buttonInteraction: ButtonInteraction) => {
+          if (buttonInteraction.customId === generateButtonID_reject) {
+            releaseMatch();
+            try {
+              await interaction.editReply({
+                content: `Partida recusada.`,
+                components: [],
+                embeds: [],
+              });
+            } catch (error) {
+              console.error("[match] nao foi possivel anunciar a recusa:", error);
+            }
+            return;
+          }
+          await startMatch();
         }, {
           onEnd: async (_collected, reason: string) => {
             if (reason !== "time") return;

@@ -56,3 +56,15 @@ model dreemycards_selectMenu {
   type          String
   interactionID String @unique
 }
+
+model dreemycards_matches {
+  uuid             String   @id @default(cuid())
+  challengerId     String
+  opponentId       String
+  challengerTeam   String
+  opponentTeam     String
+  challengerGoals  Int
+  opponentGoals    Int
+  winnerId         String?
+  createdAt        DateTime @default(now())
+}

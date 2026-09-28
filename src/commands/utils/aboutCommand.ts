@@ -34,9 +34,11 @@ export default class extends Command {
         const aboutEmbed = new EmbedBuilder()
             .setTitle("🎴 DreemyCards")
             .setColor("#6C5CE7")
-            .setDescription("Monte seu elenco, abra packs e transforme cartas em uma coleção valiosa.\n\n" +
+            .setDescription("Monte seu elenco, abra packs e jogue partidas contra outros times.\n\n" +
                 "Comece com `/registrar`, depois use `/pack` para abrir seu primeiro pacote.\n\n" +
                 "📋 `/elenco`  •  consulte sua coleção\n" +
+                "⚽ `/match`  •  jogue uma partida\n" +
+                "📜 `/historico`  •  veja os últimos resultados\n" +
                 "💰 `/money`  •  veja seu saldo\n" +
                 "❓ `/faq`  •  encontre ajuda rápida")
             .setFooter({ text: "DreemyCards v5.0.0 • Boa sorte nas suas aberturas!" });

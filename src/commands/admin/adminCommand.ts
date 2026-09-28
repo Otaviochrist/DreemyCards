@@ -1,7 +1,8 @@
-import { ChatInputCommandInteraction, PermissionFlagsBits } from 'discord.js';
+import { ChatInputCommandInteraction, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import DreemyClient from '../../client';
 import Command from '../../controllers/commandStructure';
 import { isConfiguredAdminGuild } from "../../security/authorization";
+import { formatMatchLine, listMatchesForUser, listRecentMatches } from "../../controllers/matchHistory";
 
 
 
@@ -78,6 +79,45 @@ export default class extends Command {
                             .setName('player_rid')
                             .setDescription('ID da carta')
                             .setRequired(true)
+                    )
+            )
+            .addSubcommand(sub =>
+                sub
+                    .setName("partida_remover")
+                    .setDescription("Remover uma partida do histórico")
+                    .addStringOption(op =>
+                        op
+                            .setName("partida_id")
+                            .setDescription("ID da partida (uuid)")
+                            .setRequired(true)
+                    )
+            )
+            .addSubcommand(sub =>
+                sub
+                    .setName("partida_resetar")
+                    .setDescription("Apagar o histórico de partidas")
+                    .addBooleanOption(op =>
+                        op
+                            .setName("confirmar")
+                            .setDescription("Confirme que deseja apagar o histórico")
+                            .setRequired(true)
+                    )
+                    .addUserOption(op =>
+                        op
+                            .setName("usuario")
+                            .setDescription("Se informado, apaga só as partidas deste usuário")
+                            .setRequired(false)
+                    )
+            )
+            .addSubcommand(sub =>
+                sub
+                    .setName("partida_listar")
+                    .setDescription("Listar as últimas partidas gravadas")
+                    .addUserOption(op =>
+                        op
+                            .setName("usuario")
+                            .setDescription("Se informado, lista só as partidas deste usuário")
+                            .setRequired(false)
                     )
             )
     }
@@ -160,6 +200,69 @@ export default class extends Command {
                     return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível completar esta ação no momento, tente novamente mais tarde.**` })
                 });
             };
+        };
+
+        if(subCommand === 'partida_remover') {
+            const matchId = interaction.options.getString("partida_id", true).trim();
+            try {
+                const deleted = await client.prisma.dreemycards_matches.deleteMany({ where: { uuid: matchId } });
+                if (deleted.count === 0) {
+                    return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não existe partida com esse ID.**` });
+                }
+                return interaction.editReply({ content: `<:Aprovado:1023389837199421500> | **Partida \`${matchId}\` removida do histórico.**` });
+            } catch (err) {
+                console.error("[admin] falha ao remover partida:", err);
+                return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível completar esta ação no momento, tente novamente mais tarde.**` });
+            }
+        };
+
+        if(subCommand === 'partida_resetar') {
+            const confirmed = interaction.options.getBoolean("confirmar", true);
+            const targetUser = interaction.options.getUser("usuario");
+            if (!confirmed) {
+                return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Marque confirmar como verdadeiro para apagar o histórico.**` });
+            }
+            try {
+                const deleted = targetUser
+                    ? await client.prisma.dreemycards_matches.deleteMany({
+                        where: {
+                            OR: [
+                                { challengerId: targetUser.id },
+                                { opponentId: targetUser.id },
+                            ],
+                        },
+                    })
+                    : await client.prisma.dreemycards_matches.deleteMany({});
+                if (targetUser) {
+                    return interaction.editReply({ content: `<:Aprovado:1023389837199421500> | **Histórico de <@${targetUser.id}> apagado.** (${deleted.count} partida(s))` });
+                }
+                return interaction.editReply({ content: `<:Aprovado:1023389837199421500> | **Histórico de partidas apagado.** (${deleted.count} partida(s))` });
+            } catch (err) {
+                console.error("[admin] falha ao resetar histórico de partidas:", err);
+                return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível completar esta ação no momento, tente novamente mais tarde.**` });
+            }
+        };
+
+        if(subCommand === 'partida_listar') {
+            const targetUser = interaction.options.getUser("usuario");
+            try {
+                const matches = targetUser
+                    ? await listMatchesForUser(client, targetUser.id, 10)
+                    : await listRecentMatches(client, 10);
+                if (matches.length === 0) {
+                    return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não há partidas para listar.**` });
+                }
+                const lines = matches.map((match) => `\`${match.uuid}\`\n${formatMatchLine(match)}`).join("\n\n");
+                const embed = new EmbedBuilder()
+                    .setTitle(targetUser ? `Partidas de ${targetUser.username}` : "Últimas partidas")
+                    .setColor(0x6c5ce7)
+                    .setDescription(lines.slice(0, 4096))
+                    .setFooter({ text: "DreemyCards" });
+                return interaction.editReply({ embeds: [embed] });
+            } catch (err) {
+                console.error("[admin] falha ao listar partidas:", err);
+                return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível completar esta ação no momento, tente novamente mais tarde.**` });
+            }
         };
         
         // console.log(interaction.options.getSubcommand());
