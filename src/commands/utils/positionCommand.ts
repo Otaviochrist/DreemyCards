@@ -70,9 +70,10 @@ export default class extends Command {
                     updatedJogadores.mc[prsd_mc] = "000000";
                     break;
                 case "ponta_esquerda":
+                    updatedJogadores.p[0] = "000000";
+                    break;
                 case "ponta_direita":
-                    const prsd_p = parseInt(position_id.charAt(position_id.length - 1), 10) - 1;
-                    updatedJogadores.p[prsd_p] = "000000";
+                    updatedJogadores.p[1] = "000000";
                     break;
                 case "centro_avante":
                     updatedJogadores.ca = "000000";
