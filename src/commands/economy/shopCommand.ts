@@ -6,6 +6,10 @@ import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
 import { buyPlayer, sellPlayer } from '../../controllers/economyManager';
 
+function shopPlayerHeader(player: any, positionResolved: string): string {
+    return `***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***`;
+}
+
 export default class extends Command {
     constructor() {super('shop','Faça ações com base na economia do bot, compre e venda jogadores.',['SendMessages'])};
     buildCommand() {
@@ -53,10 +57,10 @@ export default class extends Command {
             .setThumbnail('https://images-ext-1.discordapp.net/external/DpQ5QGKD4oBCKOTT4FVwVDbJs41rdu5VTTWiIPlk-Mc/%3Fsize%3D4096/https/cdn.discordapp.com/icons/981273594963300382/6b4e86edcf8345d1fedb7af4fa7846dd.png?width=480&height=480');
             
             if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                _showEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
+                _showEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
                return interaction.reply({ embeds: [_showEmbed] });
             };          
-            _showEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
+            _showEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
             interaction.reply({ embeds: [_showEmbed]})
         };
 
@@ -84,15 +88,15 @@ export default class extends Command {
             const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Comprar Jogador").setStyle(ButtonStyle.Danger)
             const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button);
             if(findUser.money < resolvePlayerPrice_compra.value) {
-                _compraEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
+                _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
                return interaction.reply({ embeds: [_compraEmbed] });
             };
 
             if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                _compraEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
+                _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
                return interaction.reply({ embeds: [_compraEmbed] });
             };
-            _compraEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a comprar este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`)
+            _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a comprar este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`)
             const _compraMessage = await interaction.reply({ embeds: [_compraEmbed], components: [row] });
             const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
             const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
@@ -106,7 +110,7 @@ export default class extends Command {
                         return _compraMessage.edit({ content: message, embeds: [], components: []});
                     }
                     try {
-                        _compraEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***__O jogador foi comprado com sucesso.__***`)
+                        _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***__O jogador foi comprado com sucesso.__***`)
                         await _compraMessage.edit({ embeds: [_compraEmbed], components: []});
                     } catch {
                         return _compraMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
@@ -141,9 +145,9 @@ export default class extends Command {
 
             if(findUser.elenco.includes(player.id)) {
                 if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                    _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
+                    _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
                 } else {
-                _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a vender este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`);
+                _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a vender este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`);
                 };
                 var _vendaMessage = await interaction.reply({ embeds: [_vendaEmbed], components: [row]});
                 const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
@@ -158,7 +162,7 @@ export default class extends Command {
                         });
                     }
                     try {
-                        _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***O jogador foi vendido com sucesso.***`);
+                        _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***O jogador foi vendido com sucesso.***`);
                         await _vendaMessage.edit({ embeds: [_vendaEmbed], components: []});
                     } catch {
                         return _vendaMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a venda neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
@@ -167,10 +171,10 @@ export default class extends Command {
 
             } else {
                 if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                    _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
+                    _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
                     return interaction.reply({ embeds: [_vendaEmbed], components: []});
                 } else {
-                _vendaEmbed.setDescription(`***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você não possui este jogador no elenco.***`);
+                _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você não possui este jogador no elenco.***`);
                 return interaction.reply({ embeds: [_vendaEmbed], components: [] });
                 };
             };

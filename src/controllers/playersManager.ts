@@ -362,6 +362,7 @@ export function calculatePlayer(player, type) {
     });
     return { value: vendaValor, format: formatted };
   }
+  throw new Error(`calculatePlayer: tipo invalido "${type}"`);
 }
 
 export async function generatePlayers(
@@ -418,17 +419,10 @@ export async function definePrice(type: string) {
 };
 
 export async function shop_findByNameInClient(name: string, client: DreemyClient) {
-  const all_players = client.jogadores.jogadores_all;
-  let requestedPlayer;
-    for(const player of all_players) {
-      if(player.nome.toLowerCase() === name) {
-        requestedPlayer = player;
-      };
-    };
-    return requestedPlayer;
+  const needle = name.toLowerCase();
+  const all_players = client.jogadores.jogadores_all ?? [];
+  return all_players.find((player) => player.nome.toLowerCase() === needle);
 };
-
-export function x() {}definePrice;
 
 export function resolvePlayers(client: DreemyClient, player: any) {
   const pos_goleiro = player.jogadores.gol;
