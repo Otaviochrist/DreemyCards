@@ -1,11 +1,9 @@
 import { EmbedBuilder, ChatInputCommandInteraction, ButtonBuilder, ActionRowBuilder, ButtonStyle, ButtonInteraction, User } from 'discord.js';
-import { shop_findByNameInClient, calculatePlayer, resolvePlayerPosition } from '../../controllers/playersManager'
 import DreemyClient from '../../client';
 import { randomUUID as uuid } from 'crypto';
 import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
 import { isFormationComplete } from '../../controllers/formationController';
-import { verifyPredominant, randomizePlayerVictory } from '../../controllers/matchController';
 
 
 /**
@@ -34,7 +32,7 @@ export default class extends Command {
     buildCommand() {
         this.builder
             .setDMPermission(false)
-            .addMentionableOption((option) => option
+            .addUserOption((option) => option
             .setName("usuario").setDescription("Mencione um usuário para jogar uma partida.").setRequired(true))
     };
 
@@ -162,6 +160,7 @@ export default class extends Command {
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const mentionedUser = interaction.options.getUser("usuario", true);
         await interaction.deferReply({ ephemeral: false });
+        if(mentionedUser.bot) return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Você não pode jogar com um bot.**`});
         if(mentionedUser.id === interaction.user.id) return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Você não pode jogar com si mesmo!**`});
         const find_duelist1: any = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }});
         const find_duelist2: any = await client.prisma.dreemycards_users.findUnique({ where: { id: mentionedUser.id }});
@@ -311,7 +310,7 @@ export default class extends Command {
 
           scheduleMatchStep(TICK_MS, async() => {
             const startedIn0Time = new EmbedBuilder()
-            .setTitle(`${find_duelist1.timeName} x ${find_duelist2.timeName} (\"0)`)
+            .setTitle(`${find_duelist1.timeName} x ${find_duelist2.timeName} (0")`)
             .setDescription(`<:seta_roxa:996883080264552549> O pedido de partida foi aceito! A partida irá se iniciar em alguns instantes.\n**${find_duelist1.timeName}** x **${find_duelist2.timeName}**`)
             .setColor("DarkPurple")
             .setFooter({ text: `Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)` })
@@ -323,6 +322,18 @@ export default class extends Command {
             await interaction.editReply({ content: "", components: [], embeds: [embed]});
             await updateMatch();
           });
+        }, {
+          onEnd: async (_collected, reason: string) => {
+            if (reason !== "time") return;
+            try {
+              await interaction.editReply({
+                content: `<:Negado:1023390188782751836> | **O desafio expirou.**`,
+                components: [],
+              });
+            } catch (error) {
+              console.error("[match] nao foi possivel remover o botao apos expirar:", error);
+            }
+          },
         });
       };
 };

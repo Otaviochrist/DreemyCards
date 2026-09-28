@@ -66,11 +66,13 @@ export class ButtonCollector {
     };
     public createCollector(userCommandID: string, callback: (user: User, buttonInteraction: any) => void, options?: any) {
         this.options = options || {};
+        const { onEnd, multiple, ...collectorOptions } = this.options;
 
         const collector = this.interaction.channel.createMessageComponentCollector({
             filter: this.filter,
             componentType: ComponentType.Button,
-            ...this.options,
+            time: 60_000,
+            ...collectorOptions,
         });
 
         collector.on('collect', async (buttonInteraction) => {
@@ -89,18 +91,23 @@ export class ButtonCollector {
             await buttonInteraction.deferUpdate();
             await callback(buttonInteraction.user, buttonInteraction);
 
-            if (!this.options.multiple && this.collectors.has(buttonInteraction.user.id)) {
+            if (!multiple && this.collectors.has(buttonInteraction.user.id)) {
                 this.collectors.get(buttonInteraction.user.id).stop();
                 this.collectors.delete(buttonInteraction.user.id);
             };
         });
 
-        collector.on('end', (collected) => {
+        collector.on('end', (collected, reason) => {
             collected.forEach((i) => {
                 if (this.collectors.get(i.user.id)) {
                     this.collectors.delete(i.user.id);
                 };
             });
+            if (typeof onEnd === "function") {
+                void Promise.resolve(onEnd(collected, reason)).catch((error: unknown) => {
+                    console.error("[collector] falha no onEnd do ButtonCollector:", error);
+                });
+            }
         });
     };
 
