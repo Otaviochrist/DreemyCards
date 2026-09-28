@@ -1,5 +1,10 @@
 import DreemyClient from "../client";
-import { Prisma } from "@prisma/client";
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
+
+/** Erro devolvido pelo Postgres quando uma transação Serializable é abortada por conflito. */
+function isSerializationFailure(error: unknown): boolean {
+    return error instanceof PrismaClientKnownRequestError && error.code === "P2034";
+}
 
 export type EconomyResult =
     | { ok: true }
@@ -46,9 +51,9 @@ export async function sellPlayer(
             data: { money: { increment: price }, elenco },
         });
         return { ok: true } as const;
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        }, { isolationLevel: "Serializable" });
     } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        if (isSerializationFailure(error)) {
             return { ok: false, reason: "not_owned" } as const;
         }
         throw error;
@@ -96,9 +101,9 @@ export async function chargePackAndAwardPlayers(
                 },
             });
             return true;
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        }, { isolationLevel: "Serializable" });
     } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        if (isSerializationFailure(error)) {
             return false;
         }
         throw error;
