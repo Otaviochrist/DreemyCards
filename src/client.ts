@@ -4,6 +4,12 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import Command from "./controllers/commandStructure";
 
+/** Aceita .ts quando o bot corre via tsx (npm run dev) e .js no build compilado. */
+function isLoadableModule(fileName: string): boolean {
+    if (fileName.endsWith(".d.ts")) return false;
+    return fileName.endsWith(".js") || fileName.endsWith(".ts");
+}
+
 export default class DreemyClient extends Client {
     public readonly slash_commands = new Collection<string, Command>();
     public jogadores: any;
@@ -15,14 +21,15 @@ export default class DreemyClient extends Client {
 
     public async loadDiscordEvents(directory: string): Promise<void> {
         for (const entry of await readdir(directory, { withFileTypes: true })) {
-            if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+            if (!entry.isFile() || !isLoadableModule(entry.name)) continue;
             const module = require(path.join(directory, entry.name)) as {
                 default: new (client: DreemyClient) => { execute(...args: unknown[]): Promise<void> };
             };
             const event = new module.default(this);
-            this.on(path.basename(entry.name, ".js"), (...args) => {
+            const eventName = path.basename(entry.name, path.extname(entry.name));
+            this.on(eventName, (...args) => {
                 void event.execute(...args).catch((error: unknown) => {
-                    console.error(`Erro no evento ${path.basename(entry.name, ".js")}:`, error);
+                    console.error(`Erro no evento ${eventName}:`, error);
                 });
             });
         }
@@ -33,7 +40,7 @@ export default class DreemyClient extends Client {
             if (!category.isDirectory() || category.name.startsWith("_")) continue;
             const categoryPath = path.join(directory, category.name);
             for (const entry of await readdir(categoryPath, { withFileTypes: true })) {
-                if (!entry.isFile() || !entry.name.endsWith(".js") || entry.name.startsWith("_")) continue;
+                if (!entry.isFile() || !isLoadableModule(entry.name) || entry.name.startsWith("_")) continue;
                 const module = require(path.join(categoryPath, entry.name)) as { default: new () => Command };
                 if (typeof module.default !== "function") continue;
                 const command = new module.default() as Command;
