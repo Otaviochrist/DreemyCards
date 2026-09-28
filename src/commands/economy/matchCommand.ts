@@ -4,6 +4,7 @@ import { randomUUID as uuid } from 'crypto';
 import Command from '../../controllers/commandStructure';
 import { ButtonCollector } from '../../controllers/collectorController';
 import { isFormationComplete } from '../../controllers/formationController';
+import { chooseTeamBySkill } from '../../controllers/matchController';
 
 
 /**
@@ -83,7 +84,10 @@ export default class extends Command {
       const players_chances: Array<number> = [25, 20, 20, 20];
       // const players_chances: Array<number> = [100, 0, 0, 0];
       const player_chances_complement: Array<string> = ["centro_avante", "zagueiro", "meio_campo", "ponta"];
-      const chooseRandomTeamForAction = Math.floor(Math.random() * dxx.length);
+      const chooseRandomTeamForAction = chooseTeamBySkill(
+        habilities_duelist1.total_habilities,
+        habilities_duelist2.total_habilities,
+      );
       const chooseRandomEvent = Math.floor(Math.random() * eventsp.length);
       var choosedPosition = await this.randomizePositions(player_chances_complement, players_chances);
       const eventType = eventsp[chooseRandomEvent];
