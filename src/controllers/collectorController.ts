@@ -17,20 +17,19 @@ export class SelectMenuCollector {
         this.options = options || {};
 
         const collector = this.interaction.createMessageComponentCollector({
-            time: 30000,
+            time: this.options.time ?? 30000,
             componentType: ComponentType.StringSelect,
         });
 
         collector.on('collect', async (selectMenuInteraction) => {
             if(selectMenuInteraction.user.bot) return;
             if (selectMenuInteraction.user.id !== userCommandID) return;
+            await selectMenuInteraction.deferUpdate();
             if (this.client && await isUserBlacklisted(this.client, selectMenuInteraction.user.id)) {
-                await selectMenuInteraction.reply({ content: "Você está impedido de utilizar este bot.", ephemeral: true });
+                await selectMenuInteraction.followUp({ content: "Você está impedido de utilizar este bot.", ephemeral: true });
                 collector.stop();
                 return;
             }
-
-            await selectMenuInteraction.deferUpdate();
 
             if (!this.collectors.has(selectMenuInteraction.user.id)) {
                 this.collectors.set(selectMenuInteraction.user.id, collector);

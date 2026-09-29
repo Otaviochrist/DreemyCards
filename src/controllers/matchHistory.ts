@@ -61,10 +61,10 @@ export function formatMatchLine(match: SavedMatch, viewerId?: string): string {
     return `${result}  ${pair}  ${score}`;
 }
 
-export function ansiMatchLine(match: SavedMatch, userId: string): string {
+export function displayMatchLine(match: SavedMatch, userId: string): string {
     const score = `${match.challengerGoals}-${match.opponentGoals}`;
     const pair = `${match.challengerTeam} vs ${match.opponentTeam}`;
-    if (match.winnerId === null) return `\u001b[33mE\u001b[0m  ${pair}  ${score}`;
-    if (match.winnerId === userId) return `\u001b[32mV\u001b[0m  ${pair}  ${score}`;
-    return `\u001b[31mD\u001b[0m  ${pair}  ${score}`;
+    if (match.winnerId === null) return `E  ${pair}  ${score}`;
+    if (match.winnerId === userId) return `V  ${pair}  ${score}`;
+    return `D  ${pair}  ${score}`;
 }

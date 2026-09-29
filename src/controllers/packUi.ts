@@ -17,25 +17,31 @@ export function packFooter(iconURL?: string) {
     return { text: "DreemyCards", iconURL };
 }
 
+function box(lines: string[]) {
+    return `\`\`\`\n${lines.join("\n")}\n\`\`\``;
+}
+
+function row(name: string, mid: string, right: string) {
+    return `${name.padEnd(10)}${mid.padStart(12)}    ${right}`;
+}
+
 export function packHubEmbed(saldo: number, footerIcon?: string): EmbedBuilder {
-    const paid = [
-        "\u001b[31mBronze      15.000.000    3 cartas\u001b[0m",
-        "\u001b[37mPrata       30.000.000    3 cartas\u001b[0m",
-        "\u001b[33mOuro        50.000.000    4 cartas\u001b[0m",
-        "\u001b[35mLendário    75.000.000    5 cartas\u001b[0m",
-    ].join("\n");
-    const free = [
-        "\u001b[32mDiário       24h          3 cartas\u001b[0m",
-        "\u001b[36mAssinante    vantagem     3 cartas\u001b[0m",
-        "\u001b[34mBooster      vantagem     3 cartas\u001b[0m",
-    ].join("\n");
+    const paid = box([
+        row("Bronze", "15.000.000", "3 cartas"),
+        row("Prata", "30.000.000", "3 cartas"),
+        row("Ouro", "50.000.000", "4 cartas"),
+        row("Lendário", "75.000.000", "5 cartas"),
+    ]);
+    const free = box([
+        row("Diário", "24h", "3 cartas"),
+        row("Assinante", "vantagem", "3 cartas"),
+        row("Booster", "vantagem", "3 cartas"),
+    ]);
     return new EmbedBuilder()
         .setAuthor({ name: "DreemyCards", iconURL: footerIcon })
         .setTitle(formatMoney(saldo))
         .setColor(PACK_HUB_COLOR)
-        .setDescription(
-            `saldo\n\`\`\`ansi\n${paid}\n\`\`\`\n\`\`\`ansi\n${free}\n\`\`\`\nRepetidas são vendidas na abertura.`,
-        )
+        .setDescription(`saldo\n${paid}${free}Repetidas são vendidas na abertura.`)
         .setFooter(packFooter(footerIcon));
 }
 
@@ -92,8 +98,7 @@ export function packSummaryEmbed(opts: {
         total += priced.value;
         const duplicate = opts.ownedIds.includes(player.id);
         const tag = duplicate ? "R" : "+";
-        const color = duplicate ? "33" : "32";
-        return `\u001b[${color}m${tag}  ${player.nome}  ${player.overall}  ${player.raridade}\u001b[0m`;
+        return `${tag}  ${player.nome}  ${player.overall}  ${player.raridade}`;
     });
     const best = opts.players.reduce((prev, current) =>
         prev.overall > current.overall ? prev : current,
@@ -101,7 +106,7 @@ export function packSummaryEmbed(opts: {
     const embed = new EmbedBuilder()
         .setTitle(formatMoney(total))
         .setColor(opts.color)
-        .setDescription(`**${opts.label}**  ${opts.players.length} cartas\n\`\`\`ansi\n${lines.join("\n")}\n\`\`\``)
+        .setDescription(`**${opts.label}**  ${opts.players.length} cartas\n\`\`\`\n${lines.join("\n")}\n\`\`\``)
         .setFooter(packFooter(opts.footerIcon));
     if (best?.foto_card) embed.setImage(best.foto_card);
     return embed;

@@ -1,7 +1,7 @@
 import { EmbedBuilder, ChatInputCommandInteraction } from "discord.js";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
-import { ansiMatchLine, listMatchesForUser, recordForUser } from "../../controllers/matchHistory";
+import { displayMatchLine, listMatchesForUser, recordForUser } from "../../controllers/matchHistory";
 
 export default class extends Command {
     constructor() {
@@ -32,17 +32,17 @@ export default class extends Command {
         const matches = await listMatchesForUser(client, target.id, 10);
         const record = recordForUser(matches, target.id);
         const list = matches.length
-            ? "```ansi\n" + matches.map((match) => ansiMatchLine(match, target.id)).join("\n") + "\n```"
+            ? "```\n" + matches.map((match) => displayMatchLine(match, target.id)).join("\n") + "\n```"
             : "Nenhuma partida gravada. Joga com `/match`.";
-        const context = matches.length
-            ? `**${findUser.timeName}** · últimas ${matches.length}\n${list}`
-            : `**${findUser.timeName}**\n${list}`;
-
         const embed = new EmbedBuilder()
             .setAuthor({ name: findUser.timeName, iconURL: target.displayAvatarURL({ size: 128, extension: "png" }) })
             .setTitle(`${record.wins}V  ${record.draws}E  ${record.losses}D`)
             .setColor(0x6c5ce7)
-            .setDescription(context)
+            .setDescription(
+                matches.length
+                    ? `**${findUser.timeName}** · últimas ${matches.length}\n${list}`
+                    : `**${findUser.timeName}**\n${list}`,
+            )
             .setFooter({
                 text: "DreemyCards",
                 iconURL: client.user?.displayAvatarURL({ size: 128, extension: "png" }),
