@@ -1,26 +1,32 @@
-import {
-    ActionRowBuilder,
-    ButtonInteraction,
-    ModalBuilder,
-    ModalSubmitInteraction,
-    TextInputBuilder,
-    TextInputStyle,
-} from "discord.js";
+import { ActionRowBuilder, ButtonInteraction, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from "discord.js";
+import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type DreemyClient from "../client";
 import { createEmptyJogadores } from "../controllers/formationController";
 import { isUserBlacklisted } from "../security/authorization";
+import { MESSAGES, replyError, replySuccess } from "../ui/theme";
 
-export async function handleRegisterButton(
-    client: DreemyClient,
-    interaction: ButtonInteraction,
-): Promise<void> {
+const SIGLA_PATTERN = /^[A-Z0-9]{3,4}$/;
+/** Letras (com acento), números, espaço e . - ' — sem símbolos de markdown ou menção. */
+const TEAM_NAME_PATTERN = /^[\p{L}\p{N} .'-]{4,24}$/u;
+
+export function validateTeam(siglaRaw: string, nameRaw: string): { sigla: string; timeName: string } | { error: string } {
+    const sigla = siglaRaw.trim().toUpperCase();
+    const timeName = nameRaw.trim().replace(/\s+/g, " ");
+    if (!SIGLA_PATTERN.test(sigla)) return { error: "A sigla deve ter 3 ou 4 letras ou números." };
+    if (!TEAM_NAME_PATTERN.test(timeName)) {
+        return { error: "O nome do time deve ter de 4 a 24 caracteres: letras, números, espaço, ponto, hífen ou apóstrofo." };
+    }
+    return { sigla, timeName };
+}
+
+export async function handleRegisterButton(client: DreemyClient, interaction: ButtonInteraction): Promise<void> {
     if (await isUserBlacklisted(client, interaction.user.id)) {
-        await interaction.reply({ content: "Você está impedido de utilizar este bot.", ephemeral: true });
+        await replyError(interaction, MESSAGES.blacklisted);
         return;
     }
     const modal = new ModalBuilder()
         .setCustomId("register:modal")
-        .setTitle("Registar equipa")
+        .setTitle("Registrar time")
         .addComponents(
             new ActionRowBuilder<TextInputBuilder>().addComponents(
                 new TextInputBuilder()
@@ -34,7 +40,7 @@ export async function handleRegisterButton(
             new ActionRowBuilder<TextInputBuilder>().addComponents(
                 new TextInputBuilder()
                     .setCustomId("time")
-                    .setLabel("Nome da equipa (4 a 24 caracteres)")
+                    .setLabel("Nome do time (4 a 24 caracteres)")
                     .setStyle(TextInputStyle.Short)
                     .setMinLength(4)
                     .setMaxLength(24)
@@ -44,20 +50,17 @@ export async function handleRegisterButton(
     await interaction.showModal(modal);
 }
 
-export async function handleRegisterModal(
-    client: DreemyClient,
-    interaction: ModalSubmitInteraction,
-): Promise<void> {
+export async function handleRegisterModal(client: DreemyClient, interaction: ModalSubmitInteraction): Promise<void> {
     if (await isUserBlacklisted(client, interaction.user.id)) {
-        await interaction.reply({ content: "Você está impedido de utilizar este bot.", ephemeral: true });
+        await replyError(interaction, MESSAGES.blacklisted);
         return;
     }
-    const sigla = interaction.fields.getTextInputValue("sigla").trim().toUpperCase();
-    const timeName = interaction.fields.getTextInputValue("time").trim();
-    if (sigla.length < 3 || sigla.length > 4 || timeName.length < 4 || timeName.length > 24) {
-        await interaction.reply({ content: "Verifique o tamanho da sigla e do nome da equipa.", ephemeral: true });
+    const result = validateTeam(interaction.fields.getTextInputValue("sigla"), interaction.fields.getTextInputValue("time"));
+    if ("error" in result) {
+        await replyError(interaction, result.error);
         return;
     }
+    const { sigla, timeName } = result;
 
     await client.prisma.dreemycards_users.upsert({
         where: { id: interaction.user.id },
@@ -70,11 +73,8 @@ export async function handleRegisterModal(
             vantages: { premium: false, booster: false },
             functionalities: {},
             elenco: [],
-            jogadores: createEmptyJogadores(),
+            jogadores: createEmptyJogadores() as InputJsonValue,
         },
     });
-    await interaction.reply({
-        content: `Equipa **[${sigla}] ${timeName}** registada com sucesso.`,
-        ephemeral: true,
-    });
+    await replySuccess(interaction, `Time [${sigla}] ${timeName} registrado. Próximo passo: abra o pack diário com /pack.`);
 }

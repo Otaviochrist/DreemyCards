@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     });
 
     console.log(newPlayers.length === 0
-        ? `Os ${allTestPlayers.length} jogadores de teste já estavam registados.`
+        ? `Os ${allTestPlayers.length} jogadores de teste já estavam registrados.`
         : `${newPlayers.length} jogador(es) de teste adicionados (${RARIDADES.join(", ")}).`);
 }
 

@@ -1,0 +1,92 @@
+import type { RpAttr, RpPosition, RpSkillId } from "../config/rp";
+
+export type Side = "human" | "npc";
+
+export type DiceMap = Record<RpAttr, number>;
+
+export type SheetView = {
+    id: string;
+    discordId: string;
+    position: RpPosition;
+    dice: DiceMap;
+    fintas: number;
+    skillId: RpSkillId | null;
+    trained: RpAttr[];
+};
+
+export type ActorRef = { kind: "sheet"; sheetId: string; controllerId: string } | { kind: "npc"; id: string; controllerId: string | null };
+
+export type DeadBall = "throwin" | "goalkick" | "corner" | "fk" | "pen" | "kickoff";
+
+export type MatchPhase = "open" | "await_control" | "await_dribble" | "dead" | "ended";
+
+export type MatchState = {
+    scheduledId: string;
+    sector: number;
+    possession: Side;
+    humanGoals: number;
+    npcGoals: number;
+    half: 1 | 2;
+    offensiveThisHalf: number;
+    ballHolder: ActorRef | null;
+    lastActorKey: string | null;
+    consecutiveLongPass: boolean;
+    avancarStreak: number;
+    lastDribble: string | null;
+    aerial: boolean;
+    gkOut: boolean;
+    needsControl: boolean;
+    phase: MatchPhase;
+    deadBall: DeadBall | null;
+    lastActionAt: number;
+    npcConst: number;
+    endedReason: "fulltime" | "wo" | null;
+};
+
+export function emptyDice(value = 12): DiceMap {
+    return {
+        passe: value,
+        dominio: value,
+        chute: value,
+        chuteColocado: value,
+        cobrancaFalta: value,
+        drible: value,
+        correr: value,
+        penalti: value,
+        defesaGk: value,
+        desarme: value,
+        cabeceio: value,
+        cavarFalta: value,
+        defesaPenalti: value,
+        defesaFalta: value,
+    };
+}
+
+export function actorKey(actor: ActorRef): string {
+    return actor.kind === "sheet" ? `s:${actor.sheetId}` : `n:${actor.id}`;
+}
+
+export function kickoffState(scheduledId: string, npcConst: number, now = Date.now()): MatchState {
+    return {
+        scheduledId,
+        sector: 4,
+        possession: "human",
+        humanGoals: 0,
+        npcGoals: 0,
+        half: 1,
+        offensiveThisHalf: 0,
+        ballHolder: null,
+        lastActorKey: null,
+        consecutiveLongPass: false,
+        avancarStreak: 0,
+        lastDribble: null,
+        aerial: false,
+        gkOut: false,
+        needsControl: false,
+        phase: "open",
+        deadBall: "kickoff",
+        lastActionAt: now,
+        npcConst,
+        endedReason: null,
+    };
+}

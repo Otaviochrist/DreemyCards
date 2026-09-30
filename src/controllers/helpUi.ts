@@ -1,28 +1,31 @@
 import { EmbedBuilder, StringSelectMenuOptionBuilder } from "discord.js";
 import { version } from "../../package.json";
-
-export const HELP_COLOR = 0x1c1c1c;
+import { BRAND, COLORS } from "../ui/theme";
 
 export const HELP_PAGES = {
     inicio: {
         name: "Início",
-        value:
-            "Elenco personalizado, Cards e partida contra outros jogadores ao vivo.\nEscolhe uma página no menu.",
+        value: "Monte seu elenco com cartas, escale o time e dispute partidas ao vivo contra outros jogadores.\nEscolha uma página no menu.",
     },
     comecar: {
         name: "Começar",
-        value:
-            "`/registrar` funda o clube.\n`/pack` abre o envelope — diário e loja estão lá.\n`/money` mostra o saldo.",
+        value: "`/registrar` cria o seu time.\n`/pack` abre packs: o diário é grátis a cada 24h.\n`/obter` dá uma carta a cada 30 minutos.\n`/money` mostra o saldo.",
     },
     jogo: {
         name: "Jogo",
-        value:
-            "`/elenco pagina:1` — coleção. O ID fica abaixo do nome.\n`/shop vender` — vende pelo nome ou ID.\n`/time` + `/match` — onze de cada lado.\n`/historico` — últimos resultados.\n`/position reset` — limpa uma posição.",
+        value: "`/elenco` mostra a coleção, com filtros e páginas.\n`/position auto` escala os melhores; `/position set` escolhe posição a posição.\n`/time` mostra o campo; `/match @usuario` desafia alguém.\n`/historico` lista os últimos resultados.",
+    },
+    loja: {
+        name: "Loja",
+        value: "`/shop mostrar|comprar|vender` com sugestões enquanto você digita (nome ou ID).\nCartas repetidas de packs e do `/obter` viram dinheiro automaticamente.",
     },
     extra: {
         name: "Extra",
-        value:
-            "[GitHub — flaxeey](https://github.com/flaxeeydeveloper)\n[GitHub — christ](https://github.com/otaviochrist)",
+        value: "[GitHub — flaxeey](https://github.com/flaxeeydeveloper)\n[GitHub — christ](https://github.com/otaviochrist)",
+    },
+    rp: {
+        name: "RP",
+        value: "`/ficha criar|ver|treinar` · `/clube` · `/partida iniciar`\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: `/rp-admin agendar`",
     },
 } as const;
 
@@ -31,11 +34,11 @@ export type HelpPage = keyof typeof HELP_PAGES;
 export function helpEmbed(mention: string, page: HelpPage = "inicio"): EmbedBuilder {
     const body = HELP_PAGES[page];
     return new EmbedBuilder()
-        .setTitle("DreemyCards")
-        .setColor(HELP_COLOR)
+        .setTitle(BRAND)
+        .setColor(COLORS.neutral)
         .setDescription(`Bem-vindo à ajuda, ${mention}.`)
         .addFields({ name: body.name, value: body.value })
-        .setFooter({ text: `v${version} · nunca pedimos senha` });
+        .setFooter({ text: `v${version} · nunca pedimos sua senha` });
 }
 
 export function helpMenuOptions(active: HelpPage = "inicio") {

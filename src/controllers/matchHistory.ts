@@ -12,11 +12,7 @@ export type SavedMatch = {
     createdAt: Date;
 };
 
-export async function listMatchesForUser(
-    client: DreemyClient,
-    userId: string,
-    take = 10,
-): Promise<SavedMatch[]> {
+export async function listMatchesForUser(client: DreemyClient, userId: string, take = 10): Promise<SavedMatch[]> {
     return client.prisma.dreemycards_matches.findMany({
         where: {
             OR: [{ challengerId: userId }, { opponentId: userId }],

@@ -1,86 +1,82 @@
-import { AttachmentBuilder, EmbedBuilder } from "discord.js";
+import { AttachmentBuilder, EmbedBuilder, StringSelectMenuOptionBuilder, type Client } from "discord.js";
 import path from "node:path";
+import { DAILY_PACKS, PAID_PACKS, RARITY_LABEL } from "../config/economy";
+import type { Player } from "../types/player";
+import { COLORS, brandFooter, formatMoney } from "../ui/theme";
 import { calculatePlayer, resolvePlayerPosition } from "./playersManager";
 
-export const PACK_HUB_COLOR = 0x6c5ce7;
-export const PACK_TIER_COLOR = {
-    bronze: 0xb87333,
-    prata: 0xa8b0b8,
-    ouro: 0xc4a35a,
-    lendario: 0x6c5ce7,
-} as const;
-
-export const formatMoney = (value: number) =>
-    value.toLocaleString("pt-BR", { style: "currency", currency: "EUR" });
-
-export function packFooter(iconURL?: string) {
-    return { text: "DreemyCards", iconURL };
-}
+export { formatMoney };
 
 function box(lines: string[]) {
     return `\`\`\`\n${lines.join("\n")}\n\`\`\``;
 }
 
 function row(name: string, mid: string, right: string) {
-    return `${name.padEnd(10)}${mid.padStart(12)}    ${right}`;
+    return `${name.padEnd(10)}${mid.padStart(14)}    ${right}`;
 }
 
-export function packHubEmbed(saldo: number, footerIcon?: string): EmbedBuilder {
-    const paid = box([
-        row("Bronze", "15.000.000", "3 cartas"),
-        row("Prata", "30.000.000", "3 cartas"),
-        row("Ouro", "50.000.000", "4 cartas"),
-        row("Lendário", "75.000.000", "5 cartas"),
-    ]);
-    const free = box([
-        row("Diário", "24h", "3 cartas"),
-        row("Assinante", "vantagem", "3 cartas"),
-        row("Booster", "vantagem", "3 cartas"),
-    ]);
+const shortMoney = (value: number) => value.toLocaleString("pt-BR");
+
+export function packHubEmbed(saldo: bigint, client: Client): EmbedBuilder {
+    const paid = box(Object.values(PAID_PACKS).map((pack) => row(pack.label, shortMoney(pack.price), `${pack.count} cartas`)));
+    const free = box(Object.values(DAILY_PACKS).map((pack) => row(pack.label, pack.requires ? "vantagem" : "24h", `${pack.count} cartas`)));
     return new EmbedBuilder()
-        .setAuthor({ name: "DreemyCards", iconURL: footerIcon })
+        .setAuthor({ name: "Packs", iconURL: client.user?.displayAvatarURL({ size: 128 }) })
         .setTitle(formatMoney(saldo))
-        .setColor(PACK_HUB_COLOR)
-        .setDescription(`saldo\n${paid}${free}Repetidas são vendidas na abertura.`)
-        .setFooter(packFooter(footerIcon));
+        .setColor(COLORS.neutral)
+        .setDescription(`Seu saldo\n**Loja**${paid}**Grátis**${free}Cartas repetidas são vendidas automaticamente.`)
+        .setFooter(brandFooter(client, "Packs"));
 }
 
-export function packOpeningEmbed(opts: {
-    label: string;
-    color: number;
-    imageName: string;
-    footerIcon?: string;
-}): EmbedBuilder {
+export function packMenuOptions(): StringSelectMenuOptionBuilder[] {
+    return [
+        ...Object.entries(PAID_PACKS).map(([id, pack]) =>
+            new StringSelectMenuOptionBuilder()
+                .setLabel(pack.label)
+                .setDescription(`${pack.count} cartas · ${formatMoney(pack.price)}`)
+                .setValue(`paid:${id}`),
+        ),
+        ...Object.entries(DAILY_PACKS).map(([id, pack]) =>
+            new StringSelectMenuOptionBuilder()
+                .setLabel(pack.label)
+                .setDescription(`${pack.count} cartas · ${pack.hint}`)
+                .setValue(`daily:${id}`),
+        ),
+    ];
+}
+
+export function packOpeningEmbed(opts: { label: string; color: number; imageName: string; client: Client }): EmbedBuilder {
     return new EmbedBuilder()
-        .setTitle(opts.label)
+        .setTitle(`Pack ${opts.label}`)
         .setColor(opts.color)
-        .setDescription("A abrir")
+        .setDescription("Abrindo...")
         .setImage(`attachment://${opts.imageName}`)
-        .setFooter(packFooter(opts.footerIcon));
+        .setFooter(brandFooter(opts.client, "Packs"));
 }
 
 export function packCardEmbed(opts: {
     label: string;
     color: number;
-    player: any;
+    player: Player;
     index: number;
     total: number;
     duplicate: boolean;
-    footerIcon?: string;
+    client: Client;
 }): EmbedBuilder {
     const buy = calculatePlayer(opts.player, "compra");
     const sell = calculatePlayer(opts.player, "venda");
     const pos = resolvePlayerPosition(opts.player);
+    const rarity = RARITY_LABEL[opts.player.raridade] ?? opts.player.raridade;
     const embed = new EmbedBuilder()
-        .setAuthor({ name: `${opts.label}  ${opts.index}/${opts.total}` })
+        .setAuthor({ name: `${opts.label} · ${opts.index}/${opts.total}` })
         .setTitle(opts.player.nome)
         .setColor(opts.color)
         .setDescription(
             opts.duplicate
-                ? `Repetida  vendida por **${sell.format}**\n${opts.player.raridade}  ${opts.player.overall}\n${pos}`
-                : `${opts.player.raridade}  ${opts.player.overall}\n${pos}\n**${buy.format}**`,
+                ? `Repetida · vendida por **${sell.format}**\n${rarity} · ${opts.player.overall}\n${pos}`
+                : `${rarity} · ${opts.player.overall}\n${pos}\n**${buy.format}**`,
         )
-        .setFooter(packFooter(opts.footerIcon));
+        .setFooter(brandFooter(opts.client, "Packs"));
     if (opts.player.foto_card) embed.setImage(opts.player.foto_card);
     return embed;
 }
@@ -88,26 +84,22 @@ export function packCardEmbed(opts: {
 export function packSummaryEmbed(opts: {
     label: string;
     color: number;
-    players: any[];
-    ownedIds: string[];
-    footerIcon?: string;
+    players: Player[];
+    duplicates: ReadonlySet<string>;
+    client: Client;
 }): EmbedBuilder {
     let total = 0;
     const lines = opts.players.map((player) => {
-        const priced = calculatePlayer(player, "compra");
-        total += priced.value;
-        const duplicate = opts.ownedIds.includes(player.id);
-        const tag = duplicate ? "R" : "+";
-        return `${tag}  ${player.nome}  ${player.overall}  ${player.raridade}`;
+        total += calculatePlayer(player, "compra").value;
+        const tag = opts.duplicates.has(player.id) ? "R" : "+";
+        return `${tag}  ${player.nome}  ${player.overall}  ${RARITY_LABEL[player.raridade] ?? player.raridade}`;
     });
-    const best = opts.players.reduce((prev, current) =>
-        prev.overall > current.overall ? prev : current,
-    );
+    const best = opts.players.reduce((prev, current) => (Number(prev.overall) >= Number(current.overall) ? prev : current));
     const embed = new EmbedBuilder()
-        .setTitle(formatMoney(total))
+        .setTitle(`Pack ${opts.label} · ${formatMoney(total)}`)
         .setColor(opts.color)
-        .setDescription(`**${opts.label}**  ${opts.players.length} cartas\n\`\`\`\n${lines.join("\n")}\n\`\`\``)
-        .setFooter(packFooter(opts.footerIcon));
+        .setDescription(`${opts.players.length} cartas · \`+\` nova · \`R\` repetida (vendida)\n${box(lines)}`)
+        .setFooter(brandFooter(opts.client, "Packs"));
     if (best?.foto_card) embed.setImage(best.foto_card);
     return embed;
 }

@@ -1,87 +1,101 @@
-import { EmbedBuilder, CommandInteraction, ButtonBuilder, ButtonStyle, ActionRowBuilder, ButtonInteraction, User } from 'discord.js';
-import { generatePlayers, resolvePlayerPosition, calculatePlayer } from '../../controllers/playersManager';
-import { ButtonCollector } from '../../controllers/collectorController';
-import { randomUUID as uuid } from 'node:crypto';
-import DreemyClient from '../../client';
-import Command from '../../controllers/commandStructure';
-import { addPackPlayer, claimCooldown } from '../../controllers/economyManager';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
+import { randomUUID } from "node:crypto";
+import DreemyClient from "../../client";
+import Command from "../../controllers/commandStructure";
+import { OBTER, RARITY_LABEL } from "../../config/economy";
+import { collectButtons } from "../../controllers/collectorController";
+import { addMoney, awardCards, claimCooldown } from "../../controllers/economyManager";
+import { calculatePlayer, generatePlayers, resolvePlayerPosition } from "../../controllers/playersManager";
+import { formatCooldown } from "../../controllers/packUi";
+import type { Player } from "../../types/player";
+import { COLORS, MESSAGES, RARITY_COLORS, brandFooter, replyError } from "../../ui/theme";
+
+function cardEmbed(client: DreemyClient, player: Player, extra: string[] = [], color?: number, footerSuffix = "Obter"): EmbedBuilder {
+    return new EmbedBuilder()
+        .setTitle(`${player.nome} · ${player.overall}`)
+        .setColor(color ?? RARITY_COLORS[player.raridade] ?? COLORS.brand)
+        .setDescription(
+            [
+                `${RARITY_LABEL[player.raridade] ?? player.raridade} · ${resolvePlayerPosition(player)} · ${player.pais}`,
+                `Habilidade **${player.habilidade}** · ID \`${player.id}\``,
+                ...(extra.length ? ["", ...extra] : []),
+            ].join("\n"),
+        )
+        .setImage(player.foto_card || null)
+        .setFooter(brandFooter(client, footerSuffix));
+}
 
 export default class extends Command {
-    constructor() {super('obter','Obtenha uma card aleatória (30 minutos de timeout).',['SendMessages'])};
-    buildCommand() {this.builder.setDMPermission(false)};
-    getTimeRemaining(lastCommandUsage: number, cooldownTime: number): number {const now = Date.now();const elapsedTime = now - lastCommandUsage;const remainingTime = cooldownTime - elapsedTime;return remainingTime;}
-    async handleExecution(client: DreemyClient, interaction: CommandInteraction) {
-        const findUser = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }});
-        if(!findUser) return interaction.reply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você precisa criar um time utilizando \`/registrar\`.**`, ephemeral: true });
-        const cooldownTime = 30 * 60 * 1000; const lastCommandUsage = Number(findUser.obterCooldown);
-        const raridades_chances: Array<number> = [55, 27, 14, 2, 1];
-        const generatedPlayers = await generatePlayers(raridades_chances, client, 1);
-        const _generatedPlayer = generatedPlayers[0];
-        if (!_generatedPlayer) {
-            return interaction.reply({ content: `<:Negado:1023390188782751836> | **Um erro inesperado aconteceu, tente novamente mais tarde.**`, ephemeral: true });
+    constructor() {
+        super("obter", "Obtenha uma carta aleatória (a cada 30 minutos).", ["SendMessages"]);
+    }
+
+    buildCommand() {
+        this.guildOnly();
+    }
+
+    async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
+        if (!user) return replyError(interaction, MESSAGES.notRegistered);
+
+        const [player] = generatePlayers(client.catalog, OBTER.chances, 1);
+        if (!player) return replyError(interaction, MESSAGES.generic);
+
+        if (!(await claimCooldown(client, interaction.user.id, "obterCooldown", OBTER.cooldownMs))) {
+            const remaining = Number(user.obterCooldown) - Date.now();
+            return replyError(interaction, `Você está em cooldown. Disponível em ${formatCooldown(remaining)}.`);
         }
-        const cooldownClaimed = await claimCooldown(client, interaction.user.id, "obterCooldown", cooldownTime);
-        if (!cooldownClaimed) {
-            const remainingTime = this.getTimeRemaining(lastCommandUsage, cooldownTime);
-            const minutes = Math.floor(remainingTime / 60000);
-            const seconds = Math.floor((remainingTime % 60000) / 1000);
-            const resolvedT = minutes <= 0 ? `${seconds} segundos` : `${minutes} minutos e ${seconds} segundos`;
-            return interaction.reply({ content: `<:Negado:1023390188782751836> | **Você não pode usar este comando no momento, você está em cooldown**: \`${resolvedT}\`.`, ephemeral: true });
-        }
-            const _obterEmbed = new EmbedBuilder()
-            .setTitle(`🎁 Carta diária disponível`)
-            .setColor("#6C5CE7")
-            .setDescription(`Você recebeu uma carta e precisa escolher o destino dela.\n\n` +
-                `**${_generatedPlayer.nome}**  •  ${_generatedPlayer.raridade}\n` +
-                `📍 ${resolvePlayerPosition(_generatedPlayer)}  •  ⭐ Overall **${_generatedPlayer.overall}**\n` +
-                `✨ ${_generatedPlayer.habilidade}  •  🌍 ${_generatedPlayer.pais}\n\n` +
-                `Escolha **Salvar** para adicionar ao elenco ou **Vender** para receber o valor da carta.`)
-            .setImage(_generatedPlayer.foto_card);
-            const generateButtonID_1 = uuid(); const generateButtonID_2 = uuid();
-            const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Salvar no elenco").setEmoji("📥").setStyle(ButtonStyle.Primary);
-            const generateButtonID_2Button = new ButtonBuilder().setCustomId(generateButtonID_2).setLabel("Vender carta").setEmoji("💰").setStyle(ButtonStyle.Danger)
-            const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button, generateButtonID_2Button);
-            const obterm = await interaction.reply({ embeds: [_obterEmbed], components: [row]})
-            const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1 || buttonInteraction.customId === generateButtonID_2;
-            const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client)
-            var venda = calculatePlayer(_generatedPlayer, "venda");
-            let decisionProcessed = false;
-            buttonCollector.createCollector(interaction.user.id, async(user: User, buttonInteraction: ButtonInteraction) => { 
-                if (decisionProcessed) return;
-                decisionProcessed = true;
-                if(buttonInteraction.customId === generateButtonID_1) { 
-                    const receivedPlayerId = _generatedPlayer.id
-                    const playerElenco = findUser.elenco;
-                    if(playerElenco.includes(receivedPlayerId)) {
-                        const _repeatPlayerEmbed = new EmbedBuilder() 
-                        .setTitle(`♻️ Carta repetida`)
-                        .setColor("#F39C12")
-                        .setDescription(`Você já possui **${_generatedPlayer.nome}** no elenco.\n\n` +
-                            `A carta foi vendida automaticamente por **${venda.format}**.`)
-                        .setImage(_generatedPlayer.foto_card)
-                        await addPackPlayer(client, interaction.user.id, receivedPlayerId, venda.value);
-                        await obterm.edit({ components: [], embeds: [_repeatPlayerEmbed] });
-                    } else {
-                        const _savedPlayerEmbed = new EmbedBuilder() 
-                        .setTitle(`📥 Carta salva no elenco`)
-                        .setColor("#2ECC71")
-                        .setDescription(`**${_generatedPlayer.nome}** foi adicionado à sua coleção.\n\n` +
-                            `📍 ${resolvePlayerPosition(_generatedPlayer)}  •  ⭐ Overall **${_generatedPlayer.overall}**`)
-                        .setImage(_generatedPlayer.foto_card)
-                        await addPackPlayer(client, interaction.user.id, receivedPlayerId, 0);
-                        await obterm.edit({ components: [], embeds: [_savedPlayerEmbed] });
-                    }
+
+        const sell = calculatePlayer(player, "venda");
+        const alreadyOwned = user.elenco.includes(player.id);
+        const saveId = randomUUID();
+        const sellId = randomUUID();
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(saveId)
+                .setLabel(alreadyOwned ? "Salvar (repetida)" : "Salvar no elenco")
+                .setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId(sellId).setLabel(`Vender por ${sell.format}`).setStyle(ButtonStyle.Secondary),
+        );
+        const seconds = OBTER.decisionTimeoutMs / 1000;
+        const offerNotes = [`Venda **${sell.format}**`, ...(alreadyOwned ? ["Já tens esta carta: salvar vende automaticamente."] : [])];
+        const response = await interaction.reply({
+            embeds: [cardEmbed(client, player, offerNotes, undefined, `Obter · ${seconds}s sem escolha, guarda`)],
+            components: [row],
+            withResponse: true,
+        });
+        const message = response.resource?.message;
+        if (!message) return;
+
+        const save = async () => {
+            const result = await awardCards(client, interaction.user.id, [{ id: player.id, resaleValue: sell.value }]);
+            const duplicate = result?.duplicates.has(player.id) ?? false;
+            return duplicate
+                ? cardEmbed(client, player, [`Repetida · vendida por **${sell.format}**.`], COLORS.warning)
+                : cardEmbed(client, player, ["Entrou na sua coleção."], COLORS.success);
+        };
+
+        collectButtons({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            customIds: [saveId, sellId],
+            time: OBTER.decisionTimeoutMs,
+            onCollect: async (button) => {
+                if (button.customId === saveId) {
+                    await button.editReply({ embeds: [await save()], components: [] });
+                    return;
                 }
-                if(buttonInteraction.customId === generateButtonID_2) {
-                    const _vendaEmbed = new EmbedBuilder() 
-                    .setTitle(`💰 Carta vendida`)
-                    .setColor("#2ECC71")
-                    .setDescription(`Você recebeu **${venda.format}** pela carta de **${_generatedPlayer.nome}**.`)
-                    .setImage(_generatedPlayer.foto_card)
-                    await client.prisma.dreemycards_users.update({ where: { id: interaction.user.id }, data: { money: { increment: venda.value } }});
-                    await obterm.edit({ components: [], embeds: [_vendaEmbed ]});
-                }
-            });
-        
-    };
+                await addMoney(client, interaction.user.id, sell.value);
+                await button.editReply({
+                    embeds: [cardEmbed(client, player, [`Vendida por **${sell.format}**.`], COLORS.success)],
+                    components: [],
+                });
+            },
+            onEnd: async (_collected, reason) => {
+                if (reason !== "time") return;
+                await interaction.editReply({ embeds: [await save()], components: [] });
+            },
+        });
+    }
 }

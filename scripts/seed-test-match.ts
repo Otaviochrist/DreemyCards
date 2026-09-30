@@ -16,14 +16,14 @@ async function seedUser(
 
     await prisma.dreemycards_users.upsert({
         where: { id: userId },
-        // Num utilizador que já existe só mexemos no elenco e na escalação,
-        // para não apagar o nome da equipa nem o dinheiro dele.
+        // Num usuário que já existe só mexemos no elenco e na escalação,
+        // para não apagar o nome do time nem o dinheiro dele.
         update: { elenco, jogadores },
         create: {
             id: userId,
             timeName,
             timeSigla,
-            money: MONEY_INICIAL,
+            money: BigInt(MONEY_INICIAL),
             vantages: { premium: false, booster: false },
             functionalities: {},
             elenco,
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
         throw new Error("Uso: npm run seed:test-match -- <ID_DISCORD_1> <ID_DISCORD_2>");
     }
     if (idTime1 === idTime2) {
-        throw new Error("Os dois IDs têm de ser diferentes: uma partida precisa de dois utilizadores.");
+        throw new Error("Os dois IDs precisam ser diferentes: uma partida precisa de dois usuários.");
     }
     if (![idTime1, idTime2].every((id) => /^\d{17,20}$/.test(id))) {
         throw new Error("Os IDs do Discord são numéricos (17 a 20 dígitos). Ative o Modo de Programador e use 'Copiar ID de Usuário'.");
@@ -53,12 +53,12 @@ async function main(): Promise<void> {
         .map((player) => player.id)
         .filter((id) => !idsNoCatalogo.has(id));
     if (faltam.length > 0) {
-        throw new Error(`Faltam ${faltam.length} jogadores de teste no catálogo. Corra primeiro: npm run seed:test-players`);
+        throw new Error(`Faltam ${faltam.length} jogadores de teste no catálogo. Rode primeiro: npm run seed:test-players`);
     }
 
     await seedUser(idTime1, squadA, "Time Teste A", "TSA");
     await seedUser(idTime2, squadB, "Time Teste B", "TSB");
-    console.log("Pronto. Os dois utilizadores têm escalação completa e podem jogar /match.");
+    console.log("Pronto. Os dois usuários têm escalação completa e podem jogar /match.");
 }
 
 main()

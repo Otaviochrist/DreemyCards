@@ -1,50 +1,118 @@
-import { EmbedBuilder, ChatInputCommandInteraction } from "discord.js";
-import { calculatePlayer, resolvePlayerPosition } from "../../controllers/playersManager";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
+import { randomUUID } from "node:crypto";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
-import { resolvePlayersInElenco, sliceArray } from "../../controllers/elencoController";
-import { HELP_COLOR } from "../../controllers/helpUi";
-import { version } from "../../../package.json";
+import { RARITY_LABEL } from "../../config/economy";
+import { collectButtons } from "../../controllers/collectorController";
+import { POSITION_NAMES } from "../../controllers/formationController";
+import { calculatePlayer, ownedPlayers, resolvePlayerPosition } from "../../controllers/playersManager";
+import { RARIDADES, type Player, type Posicao, type Raridade } from "../../types/player";
+import { COLORS, MESSAGES, brandFooter, replyError } from "../../ui/theme";
+
+const PAGE_SIZE = 8;
 
 export default class extends Command {
     constructor() {
-        super("elenco", "Ver o elenco de jogadores do seu time.", ["SendMessages"]);
+        super("elenco", "Veja as cartas do seu elenco.", ["SendMessages"]);
     }
 
     buildCommand() {
-        this.builder.setDMPermission(false).addIntegerOption((option) =>
-            option.setName("pagina").setDescription("Selecione a página").setRequired(true).setMinValue(1).setMaxValue(100),
-        );
+        this.guildOnly()
+            .addIntegerOption((option) => option.setName("pagina").setDescription("Página inicial").setMinValue(1))
+            .addStringOption((option) =>
+                option
+                    .setName("posicao")
+                    .setDescription("Filtrar por posição")
+                    .addChoices(...(Object.entries(POSITION_NAMES) as Array<[Posicao, string]>).map(([value, name]) => ({ name, value }))),
+            )
+            .addStringOption((option) =>
+                option
+                    .setName("raridade")
+                    .setDescription("Filtrar por raridade")
+                    .addChoices(...RARIDADES.map((value) => ({ name: RARITY_LABEL[value], value }))),
+            );
+    }
+
+    pageEmbed(client: DreemyClient, team: { timeSigla: string; timeName: string }, players: Player[], page: number, filterLabel: string) {
+        const totalPages = Math.max(1, Math.ceil(players.length / PAGE_SIZE));
+        const lines = players
+            .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+            .map(
+                (player) =>
+                    `**${player.nome}** · ${RARITY_LABEL[player.raridade] ?? player.raridade} · ${player.overall}\n` +
+                    `\`ID ${player.id}\` · ${resolvePlayerPosition(player)} · ${calculatePlayer(player, "compra").format}`,
+            );
+        return new EmbedBuilder()
+            .setTitle(`[${team.timeSigla}] ${team.timeName}`)
+            .setColor(COLORS.neutral)
+            .setDescription(
+                `Página ${page}/${totalPages} · ${players.length} cartas${filterLabel}\n\n${lines.join("\n\n") || "Nenhuma carta."}`,
+            )
+            .setFooter(brandFooter(client, "Venda com /shop vender"));
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
-        const page = interaction.options.getInteger("pagina", true);
-        const findUser = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
-        if (!findUser) {
-            return interaction.reply({
-                content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você precisa criar um time utilizando \`/registrar\`.**`,
-                ephemeral: true,
-            });
+        const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
+        if (!user) return replyError(interaction, MESSAGES.notRegistered);
+
+        const position = interaction.options.getString("posicao") as Posicao | null;
+        const rarity = interaction.options.getString("raridade") as Raridade | null;
+        const players = ownedPlayers(client.catalog, user.elenco)
+            .filter((player) => !position || player.pos === position)
+            .filter((player) => !rarity || player.raridade === rarity)
+            .sort((a, b) => Number(b.overall) - Number(a.overall));
+        if (players.length === 0) {
+            return replyError(
+                interaction,
+                position || rarity
+                    ? "Nenhuma carta do seu elenco corresponde a esse filtro."
+                    : "Seu elenco está vazio. Abra o pack diário com `/pack` ou use `/obter`.",
+            );
         }
-        const resolveElenco: any = await resolvePlayersInElenco(client, sliceArray(findUser.elenco, 8)[page - 1]);
-        if (!resolveElenco || resolveElenco.length <= 0) {
-            return interaction.reply({
-                content: `<:Negado:1023390188782751836> | **Você não possui jogadores nesta pagina (${page})**`,
-                ephemeral: true,
-            });
-        }
-        const totalPages = Math.max(1, Math.ceil(findUser.elenco.length / 8));
-        const lines = resolveElenco.map((jogador: any) => {
-            const pos = resolvePlayerPosition(jogador);
-            const valor = calculatePlayer(jogador, "compra").format;
-            return `${jogador.nome}  ${jogador.raridade}  ${jogador.overall}\n\`ID ${jogador.id}\`  ${pos}  ${valor}`;
+
+        const filters = [position && POSITION_NAMES[position], rarity && RARITY_LABEL[rarity]].filter(Boolean);
+        const filterLabel = filters.length ? ` · ${filters.join(", ")}` : "";
+        const totalPages = Math.ceil(players.length / PAGE_SIZE);
+        let page = Math.min(interaction.options.getInteger("pagina") ?? 1, totalPages);
+
+        const prevId = randomUUID();
+        const nextId = randomUUID();
+        const buttons = () =>
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(prevId)
+                    .setLabel("Anterior")
+                    .setStyle(ButtonStyle.Secondary)
+                    .setDisabled(page <= 1),
+                new ButtonBuilder()
+                    .setCustomId(nextId)
+                    .setLabel("Próxima")
+                    .setStyle(ButtonStyle.Secondary)
+                    .setDisabled(page >= totalPages),
+            );
+        const render = () => ({
+            embeds: [this.pageEmbed(client, user, players, page, filterLabel)],
+            components: totalPages > 1 ? [buttons()] : [],
         });
-        const embed = new EmbedBuilder()
-            .setTitle(`${findUser.timeSigla} ${findUser.timeName}`)
-            .setColor(HELP_COLOR)
-            .setDescription(`Página ${page}/${totalPages} · ${findUser.elenco.length} cartas`)
-            .addFields({ name: "Álbum", value: lines.join("\n\n") })
-            .setFooter({ text: `v${version} · /shop vender` });
-        return interaction.reply({ embeds: [embed] });
+
+        const response = await interaction.reply({ ...render(), withResponse: true });
+        const message = response.resource?.message;
+        if (!message || totalPages <= 1) return;
+
+        collectButtons({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            customIds: [prevId, nextId],
+            time: 120_000,
+            multiple: true,
+            onCollect: async (button) => {
+                page = button.customId === nextId ? Math.min(page + 1, totalPages) : Math.max(page - 1, 1);
+                await button.editReply(render());
+            },
+            onEnd: async () => {
+                await interaction.editReply({ components: [] });
+            },
+        });
     }
 }

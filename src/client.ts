@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import Command from "./controllers/commandStructure";
+import { emptyCatalog, type Catalog } from "./types/player";
 
 /** Aceita .ts quando o bot corre via tsx (npm run dev) e .js no build compilado. */
 function isLoadableModule(fileName: string): boolean {
@@ -12,11 +13,13 @@ function isLoadableModule(fileName: string): boolean {
 
 export default class DreemyClient extends Client {
     public readonly slash_commands = new Collection<string, Command>();
-    public jogadores: any;
+    public catalog: Catalog = emptyCatalog();
 
-    constructor(options: ClientOptions, public readonly prisma: PrismaClient) {
+    constructor(
+        options: ClientOptions,
+        public readonly prisma: PrismaClient,
+    ) {
         super(options);
-        this.jogadores = {};
     }
 
     public async loadDiscordEvents(directory: string): Promise<void> {

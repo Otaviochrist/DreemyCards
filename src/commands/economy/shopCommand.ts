@@ -1,183 +1,176 @@
-import { EmbedBuilder, ChatInputCommandInteraction, ButtonBuilder, ActionRowBuilder, ButtonStyle, ButtonInteraction, User } from 'discord.js';
-import { shop_findByNameInClient, calculatePlayer, resolvePlayerPosition } from '../../controllers/playersManager'
-import DreemyClient from '../../client';
-import { randomUUID as uuid } from 'crypto';
-import Command from '../../controllers/commandStructure';
-import { ButtonCollector } from '../../controllers/collectorController';
-import { buyPlayer, sellPlayer } from '../../controllers/economyManager';
+import {
+    ActionRowBuilder,
+    AutocompleteInteraction,
+    ButtonBuilder,
+    ButtonStyle,
+    ChatInputCommandInteraction,
+    EmbedBuilder,
+    MessageFlags,
+} from "discord.js";
+import { randomUUID } from "node:crypto";
+import DreemyClient from "../../client";
+import Command from "../../controllers/commandStructure";
+import { RARITY_LABEL, SHOP_BLOCKED_NAMES } from "../../config/economy";
+import { collectButtons } from "../../controllers/collectorController";
+import { buyPlayer, sellPlayer, type EconomyFailure } from "../../controllers/economyManager";
+import {
+    calculatePlayer,
+    findPlayer,
+    normalizeName,
+    ownedPlayers,
+    resolvePlayerPosition,
+    searchPlayers,
+} from "../../controllers/playersManager";
+import type { Player } from "../../types/player";
+import { MESSAGES, RARITY_COLORS, COLORS, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
 
-function shopPlayerHeader(player: any, positionResolved: string): string {
-    return `***Nome: ${player.nome}***\n***Overall: ${player.overall}***\n***Habilidade: ${player.habilidade}***\n***Nacionalidade: ${player.pais}***\n***Posição: ${positionResolved}***`;
+type Action = "action_mostrar" | "action_comprar" | "action_vender";
+
+function isShopBlocked(player: Player): boolean {
+    return SHOP_BLOCKED_NAMES.has(normalizeName(player.nome));
+}
+
+function shopEmbed(client: DreemyClient, player: Player, lines: string[]): EmbedBuilder {
+    const buy = calculatePlayer(player, "compra");
+    const sell = calculatePlayer(player, "venda");
+    const prices = isShopBlocked(player)
+        ? `Venda: **${sell.format}**\nEsta carta não está à venda: obtenha em packs ou no \`/obter\`.`
+        : `Compra: **${buy.format}**\nVenda: **${sell.format}**`;
+    return new EmbedBuilder()
+        .setTitle(`${player.nome} · ${player.overall}`)
+        .setColor(RARITY_COLORS[player.raridade] ?? COLORS.brand)
+        .setDescription(
+            [
+                `${RARITY_LABEL[player.raridade] ?? player.raridade} · ${resolvePlayerPosition(player)} · ${player.pais}`,
+                `Habilidade **${player.habilidade}** · ID \`${player.id}\``,
+                "",
+                prices,
+                ...(lines.length ? ["", ...lines] : []),
+            ].join("\n"),
+        )
+        .setImage(player.foto_card || null)
+        .setFooter(brandFooter(client, "Loja"));
 }
 
 export default class extends Command {
-    constructor() {super('shop','Faça ações com base na economia do bot, compre e venda jogadores.',['SendMessages'])};
+    constructor() {
+        super("shop", "Veja, compre e venda jogadores.", ["SendMessages"]);
+    }
+
     buildCommand() {
-        this.builder.setDMPermission(false)
-        .addStringOption(option => 
-            option.setName("action")
-            .setDescription("Escolha sua ação: (Mostrar/Comprar/Vender)")
-            .setRequired(true)
-            .addChoices(
-                { name: "mostrar", value: "action_mostrar" },
-                { name: "comprar", value: "action_comprar" },
-                { name: "vender", value: "action_vender" },
-            ))
-            .addStringOption((option) => 
-            option.setName("jogador")
-            .setDescription("Insira o nome do jogador desejado.")
-            .setRequired(true));
-    };
+        this.guildOnly()
+            .addStringOption((option) =>
+                option
+                    .setName("action")
+                    .setDescription("O que deseja fazer")
+                    .setRequired(true)
+                    .addChoices(
+                        { name: "mostrar", value: "action_mostrar" },
+                        { name: "comprar", value: "action_comprar" },
+                        { name: "vender", value: "action_vender" },
+                    ),
+            )
+            .addStringOption((option) =>
+                option.setName("jogador").setDescription("Nome ou ID do jogador").setRequired(true).setAutocomplete(true),
+            );
+    }
+
+    override async handleAutocomplete(client: DreemyClient, interaction: AutocompleteInteraction) {
+        const query = interaction.options.getFocused();
+        let pool = client.catalog.all;
+        if (interaction.options.getString("action") === "action_vender") {
+            const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }, select: { elenco: true } });
+            pool = ownedPlayers(client.catalog, user?.elenco ?? []);
+        }
+        await interaction.respond(
+            searchPlayers(pool, query).map((player) => ({
+                name: `${player.nome} · ${player.overall} · ${resolvePlayerPosition(player)}`.slice(0, 100),
+                value: player.id,
+            })),
+        );
+    }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
-        const findUser = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }});
-        if(!findUser) return interaction.reply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você precisa criar um time utilizando \`/registrar\`.**`, ephemeral: true });
-        const user_action = interaction.options.getString('action', true);
-        const requestedPlayer = interaction.options.getString('jogador', true).toLowerCase();
-        if(user_action === "action_mostrar") {
-            const player = await shop_findByNameInClient(requestedPlayer, client);
-            if(!player) return interaction.reply({ content: `<:Negado:1023390188782751836> | **O jogador requisitado não existe.**`, ephemeral: true });
-            const resolvePlayerPrice_compra = calculatePlayer(player, "compra");
-            const resolvePlayerPrice_venda = calculatePlayer(player, "venda");
-            const resolvePlayerPrice_xdiff = calculatePlayer(player, "compra").value;
-            let calculatePlayerDiff;
+        const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
+        if (!user) return replyError(interaction, MESSAGES.notRegistered);
+        const action = interaction.options.getString("action", true) as Action;
+        const player = findPlayer(client.catalog, interaction.options.getString("jogador", true));
+        if (!player) return replyError(interaction, "Jogador não encontrado. Use as sugestões do campo ou o ID do `/elenco`.");
 
+        const buy = calculatePlayer(player, "compra");
+        const sell = calculatePlayer(player, "venda");
+        const owned = user.elenco.includes(player.id);
 
-            if(findUser.money > resolvePlayerPrice_compra.value) {
-                calculatePlayerDiff = (0).toLocaleString("pt-BR", {style: "currency",currency: "EUR"});
-            } else {
-                calculatePlayerDiff = (resolvePlayerPrice_xdiff - findUser.money).toLocaleString("pt-BR", {style: "currency",currency: "EUR",});
+        if (action === "action_mostrar") {
+            const lines = [owned ? "✅ Você possui esta carta." : ""];
+            if (!owned && !isShopBlocked(player) && user.money < BigInt(buy.value)) {
+                lines.push(`Faltam **${formatMoney(BigInt(buy.value) - user.money)}** para comprar.`);
             }
-            const positionResolved = resolvePlayerPosition(player);
-            const _showEmbed = new EmbedBuilder()
-            .setTitle(`(${player.id}) ${player.nome} [${player.overall}] `)
-            .setColor("White")
-            .setFooter({text:"Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)"})
-            .setImage(player.foto_card)
-            .setThumbnail('https://images-ext-1.discordapp.net/external/DpQ5QGKD4oBCKOTT4FVwVDbJs41rdu5VTTWiIPlk-Mc/%3Fsize%3D4096/https/cdn.discordapp.com/icons/981273594963300382/6b4e86edcf8345d1fedb7af4fa7846dd.png?width=480&height=480');
-            
-            if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                _showEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
-               return interaction.reply({ embeds: [_showEmbed] });
-            };          
-            _showEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
-            interaction.reply({ embeds: [_showEmbed]})
-        };
+            return interaction.reply({ embeds: [shopEmbed(client, player, lines.filter(Boolean))] });
+        }
 
-        if(user_action === "action_comprar") {
-            const player = await shop_findByNameInClient(requestedPlayer, client);
-            if(!player) return interaction.reply({ content: `<:Negado:1023390188782751836> | **O jogador requisitado não existe.**`, ephemeral: true });
-            const resolvePlayerPrice_compra = calculatePlayer(player, "compra");
-            const resolvePlayerPrice_venda = calculatePlayer(player, "venda");
-            const resolvePlayerPrice_xdiff = calculatePlayer(player, "compra").value;
-            const positionResolved = resolvePlayerPosition(player);
-            let calculatePlayerDiff;
-            if(findUser.money > resolvePlayerPrice_compra.value) {
-                calculatePlayerDiff = (0).toLocaleString("pt-BR", {style: "currency",currency: "EUR"});
-            } else {
-                calculatePlayerDiff = (resolvePlayerPrice_xdiff - findUser.money).toLocaleString("pt-BR", {style: "currency",currency: "EUR",});
+        if (action === "action_comprar") {
+            if (isShopBlocked(player)) return replyError(interaction, "Esta carta não está à venda na loja.");
+            if (owned) return replyError(interaction, "Você já possui este jogador no elenco.");
+            if (user.money < BigInt(buy.value)) {
+                return replyError(interaction, `Saldo insuficiente: faltam ${formatMoney(BigInt(buy.value) - user.money)}.`);
             }
+        }
+        if (action === "action_vender" && !owned) return replyError(interaction, "Você não possui este jogador no elenco.");
 
-            const _compraEmbed = new EmbedBuilder()
-            .setTitle(`(${player.id}) ${player.nome} [${player.overall}] `)
-            .setColor("White")
-            .setFooter({text:"Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)"})
-            .setImage(player.foto_card)
-            .setThumbnail('https://images-ext-1.discordapp.net/external/DpQ5QGKD4oBCKOTT4FVwVDbJs41rdu5VTTWiIPlk-Mc/%3Fsize%3D4096/https/cdn.discordapp.com/icons/981273594963300382/6b4e86edcf8345d1fedb7af4fa7846dd.png?width=480&height=480');
-            const generateButtonID_1 = uuid();
-            const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Comprar Jogador").setStyle(ButtonStyle.Danger)
-            const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button);
-            if(findUser.money < resolvePlayerPrice_compra.value) {
-                _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***`)
-               return interaction.reply({ embeds: [_compraEmbed] });
-            };
+        const selling = action === "action_vender";
+        const confirmId = randomUUID();
+        const cancelId = randomUUID();
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(confirmId)
+                .setLabel(selling ? `Vender por ${sell.format}` : `Comprar por ${buy.format}`)
+                .setStyle(selling ? ButtonStyle.Danger : ButtonStyle.Success),
+            new ButtonBuilder().setCustomId(cancelId).setLabel("Cancelar").setStyle(ButtonStyle.Secondary),
+        );
+        const prompt = selling
+            ? "Confirme a venda. A carta sai do elenco e da escalação."
+            : `Confirme a compra. Saldo depois: **${formatMoney(user.money - BigInt(buy.value))}**.`;
+        const response = await interaction.reply({
+            embeds: [shopEmbed(client, player, [prompt])],
+            components: [row],
+            flags: MessageFlags.Ephemeral,
+            withResponse: true,
+        });
+        const message = response.resource?.message;
+        if (!message) return;
 
-            if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
-               return interaction.reply({ embeds: [_compraEmbed] });
-            };
-            _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a comprar este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`)
-            const _compraMessage = await interaction.reply({ embeds: [_compraEmbed], components: [row] });
-            const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
-            const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
-            buttonCollector.createCollector(interaction.user.id, async(user: User, buttonInteraction: ButtonInteraction) => { 
-                if(buttonInteraction.customId === generateButtonID_1) {
-                    const result = await buyPlayer(client, interaction.user.id, player.id, resolvePlayerPrice_compra.value);
-                    if (result.ok === false) {
-                        const message = result.reason === "already_owned"
-                            ? `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Você já possui este jogador no elenco.**`
-                            : `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra: saldo insuficiente ou usuário inexistente.**`;
-                        return _compraMessage.edit({ content: message, embeds: [], components: []});
-                    }
-                    try {
-                        _compraEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***__O jogador foi comprado com sucesso.__***`)
-                        await _compraMessage.edit({ embeds: [_compraEmbed], components: []});
-                    } catch {
-                        return _compraMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a compra neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
-                    }
+        collectButtons({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            customIds: [confirmId, cancelId],
+            time: 60_000,
+            onCollect: async (button) => {
+                if (button.customId === cancelId) {
+                    await button.editReply({ content: "Operação cancelada.", embeds: [], components: [] });
+                    return;
                 }
-            });
-        };
-
-        if(user_action === "action_vender") {
-            const player = await shop_findByNameInClient(requestedPlayer, client);
-            if(!player) return interaction.reply({ content: `<:Negado:1023390188782751836> | **O jogador requisitado não existe.**`, ephemeral: true });
-            const resolvePlayerPrice_compra = calculatePlayer(player, "compra");
-            const resolvePlayerPrice_venda = calculatePlayer(player, "venda");
-            const resolvePlayerPrice_xdiff = calculatePlayer(player, "compra").value;
-            const positionResolved = resolvePlayerPosition(player);
-            let calculatePlayerDiff;
-            if(findUser.money > resolvePlayerPrice_compra.value) {
-                calculatePlayerDiff = (0).toLocaleString("pt-BR", {style: "currency",currency: "EUR"});
-            } else {
-                calculatePlayerDiff = (resolvePlayerPrice_xdiff - findUser.money).toLocaleString("pt-BR", {style: "currency",currency: "EUR",});
-            };
-
-            const _vendaEmbed = new EmbedBuilder()
-            .setTitle(`(${player.id}) ${player.nome} [${player.overall}] `)
-            .setColor("White")
-            .setFooter({text:"Made with ❤ by flaxeeydeveloper (Insp.: Dream Team/Soccer Guru.)"})
-            .setImage(player.foto_card)
-            .setThumbnail('https://images-ext-1.discordapp.net/external/DpQ5QGKD4oBCKOTT4FVwVDbJs41rdu5VTTWiIPlk-Mc/%3Fsize%3D4096/https/cdn.discordapp.com/icons/981273594963300382/6b4e86edcf8345d1fedb7af4fa7846dd.png?width=480&height=480');
-            const generateButtonID_1 = uuid();
-            const generateButtonID_1Button = new ButtonBuilder().setCustomId(generateButtonID_1).setLabel("Vender Jogador").setStyle(ButtonStyle.Danger)
-            const row = new ActionRowBuilder<ButtonBuilder>().addComponents(generateButtonID_1Button);
-
-            if(findUser.elenco.includes(player.id)) {
-                if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                    _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
-                } else {
-                _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você está prestes a vender este jogador, deseja confirmar essa ação? (Esta ação é irreversível)***`);
-                };
-                var _vendaMessage = await interaction.reply({ embeds: [_vendaEmbed], components: [row]});
-                const buttonFilter = (buttonInteraction: ButtonInteraction) => buttonInteraction.customId === generateButtonID_1;
-                const buttonCollector = new ButtonCollector(interaction as unknown as ButtonInteraction, buttonFilter, client);
-                buttonCollector.createCollector(interaction.user.id, async(user: User, buttonInteraction: ButtonInteraction) => { 
-                    const result = await sellPlayer(client, interaction.user.id, player.id, resolvePlayerPrice_venda.value);
-                    if (!result.ok) {
-                        return _vendaMessage.edit({
-                            content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Este jogador já não está no seu elenco.**`,
-                            embeds: [],
-                            components: [],
-                        });
-                    }
-                    try {
-                        _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***O jogador foi vendido com sucesso.***`);
-                        await _vendaMessage.edit({ embeds: [_vendaEmbed], components: []});
-                    } catch {
-                        return _vendaMessage.edit({ content: `<:Negado:1023390188782751836> | **<@${interaction.user.id}> Não foi possível realizar a venda neste momento, tente novamente mais tarde.**`, embeds: [], components: []});
-                    }
-                });
-
-            } else {
-                if(["flaxeey", "tudo estranho"].includes(player.nome.toLowerCase())) {
-                    _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n\n***Você não pode comprar este jogador. Você pode apenas obter em packs ou no comando obter.***`)
-                    return interaction.reply({ embeds: [_vendaEmbed], components: []});
-                } else {
-                _vendaEmbed.setDescription(`${shopPlayerHeader(player, positionResolved)}\n\n***Preço (Compra): ${resolvePlayerPrice_compra.format}***\n***Preço (Venda): ${resolvePlayerPrice_venda.format}***\n***Você precisa de ${calculatePlayerDiff} para comprar este jogador.***\n\n***Você não possui este jogador no elenco.***`);
-                return interaction.reply({ embeds: [_vendaEmbed], components: [] });
-                };
-            };
-        };
+                const result = selling
+                    ? await sellPlayer(client, interaction.user.id, player.id, sell.value)
+                    : await buyPlayer(client, interaction.user.id, player.id, buy.value);
+                if (result.ok === false) {
+                    const reasons: Record<EconomyFailure, string> = {
+                        not_found: MESSAGES.notRegistered,
+                        insufficient_funds: "Saldo insuficiente.",
+                        already_owned: "Você já possui este jogador no elenco.",
+                        not_owned: "Este jogador já não está no seu elenco.",
+                        conflict: "Outra operação estava em andamento. Tente de novo.",
+                    };
+                    await button.editReply({ content: denyText(reasons[result.reason]), embeds: [], components: [] });
+                    return;
+                }
+                const done = selling ? `Vendido por **${sell.format}**.` : "Comprado! A carta já está no seu elenco.";
+                await button.editReply({ embeds: [shopEmbed(client, player, [`✅ ${done}`])], components: [] });
+            },
+            onEnd: async (_collected, reason) => {
+                if (reason === "time") await interaction.editReply({ components: [] });
+            },
+        });
     }
 }

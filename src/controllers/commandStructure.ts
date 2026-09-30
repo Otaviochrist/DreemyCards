@@ -1,4 +1,11 @@
-import { ChatInputCommandInteraction, PermissionResolvable, PermissionsBitField, SlashCommandBuilder } from "discord.js";
+import {
+    AutocompleteInteraction,
+    ChatInputCommandInteraction,
+    InteractionContextType,
+    PermissionResolvable,
+    PermissionsBitField,
+    SlashCommandBuilder,
+} from "discord.js";
 import type DreemyClient from "../client";
 
 export default abstract class Command {
@@ -10,13 +17,16 @@ export default abstract class Command {
     ) {
         this.builder.setName(name).setDescription(description);
         if (memberPermissions.length > 0) {
-            this.builder.setDefaultMemberPermissions(
-                new PermissionsBitField(memberPermissions).bitfield.toString(),
-            );
+            this.builder.setDefaultMemberPermissions(new PermissionsBitField(memberPermissions).bitfield.toString());
         }
         this.buildCommand();
     }
 
+    protected guildOnly(): SlashCommandBuilder {
+        return this.builder.setContexts(InteractionContextType.Guild);
+    }
+
     abstract buildCommand(): void;
     abstract handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction): Promise<unknown>;
+    handleAutocomplete?(client: DreemyClient, interaction: AutocompleteInteraction): Promise<void>;
 }

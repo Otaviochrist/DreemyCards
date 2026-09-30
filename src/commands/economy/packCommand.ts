@@ -1,218 +1,192 @@
-import { CommandInteraction, StringSelectMenuBuilder, ActionRowBuilder, StringSelectMenuOptionBuilder, User, SelectMenuInteraction } from 'discord.js';
-import { calculateRaridades, definePrice, generatePlayers, calculatePlayer } from '../../controllers/playersManager';
-import { SelectMenuCollector } from '../../controllers/collectorController';
-import Command from '../../controllers/commandStructure';
-import DreemyClient from '../../client';
-import { randomUUID } from 'crypto';
-import { addPackPlayer, chargePackAndAwardPlayers, claimCooldown } from '../../controllers/economyManager';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, StringSelectMenuBuilder } from "discord.js";
+import { randomUUID } from "node:crypto";
+import DreemyClient from "../../client";
+import Command from "../../controllers/commandStructure";
 import {
-    PACK_TIER_COLOR,
+    DAILY_COOLDOWN_MS,
+    DAILY_PACKS,
+    PACK_REVEAL_DELAY_MS,
+    PAID_PACKS,
+    type CooldownField,
+    type DailyPackId,
+    type PackDefinition,
+    type PaidPackId,
+} from "../../config/economy";
+import { collectButtons, collectSelect } from "../../controllers/collectorController";
+import { awardCards, claimCooldown, refundCooldown } from "../../controllers/economyManager";
+import { calculatePlayer, generatePlayers } from "../../controllers/playersManager";
+import {
     formatCooldown,
-    formatMoney,
     packCardEmbed,
     packHubEmbed,
     packImage,
+    packMenuOptions,
     packOpeningEmbed,
     packSummaryEmbed,
-} from '../../controllers/packUi';
+} from "../../controllers/packUi";
+import type { Player } from "../../types/player";
+import { MESSAGES, denyText, formatMoney, replyError } from "../../ui/theme";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Espera `ms` ou até o sinal de pular ser disparado. */
+function waitOrSkip(ms: number, skip: { skipped: boolean; wake?: () => void }): Promise<void> {
+    if (skip.skipped) return Promise.resolve();
+    return new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        skip.wake = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+    });
+}
 
 export default class extends Command {
-    constructor() { super('pack', 'Pegue seus packs diarios ou compre-os.', ['SendMessages']); }
-    buildCommand() { this.builder.setDMPermission(false); }
-    getTimeRemaining(lastCommandUsage: number, cooldownTime: number): number {
-        return cooldownTime - (Date.now() - lastCommandUsage);
+    constructor() {
+        super("pack", "Abra seus packs diários ou compre packs na loja.", ["SendMessages"]);
     }
 
-    async revealCards(
-        interaction: CommandInteraction,
-        findUser: { elenco: string[] },
-        players: any[],
-        label: string,
-        color: number,
-        footerIcon: string | undefined,
-        onCard?: (player: any, duplicate: boolean) => Promise<void>,
+    buildCommand() {
+        this.guildOnly();
+    }
+
+    async reveal(
+        client: DreemyClient,
+        interaction: ChatInputCommandInteraction,
+        pack: PackDefinition,
+        players: Player[],
+        duplicates: ReadonlySet<string>,
     ) {
-        const owned = findUser.elenco;
-        const delay = 5000;
-        for (const [index, player] of players.entries()) {
-            await new Promise((resolve) => setTimeout(resolve, delay));
-            const duplicate = owned.includes(player.id);
-            if (onCard) await onCard(player, duplicate);
-            const embed = packCardEmbed({
-                label,
-                color,
-                player,
-                index: index + 1,
-                total: players.length,
-                duplicate,
-                footerIcon,
-            });
-            await interaction.editReply({ content: "", embeds: [embed], components: [], attachments: [] });
-        }
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        const summary = packSummaryEmbed({
-            label,
-            color,
-            players,
-            ownedIds: owned,
-            footerIcon,
+        const skipId = randomUUID();
+        const skipRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder().setCustomId(skipId).setLabel("Pular").setStyle(ButtonStyle.Secondary),
+        );
+        const message = await interaction.editReply({
+            content: "",
+            embeds: [packOpeningEmbed({ label: pack.label, color: pack.color, imageName: pack.image, client })],
+            components: [skipRow],
+            files: [packImage(pack.image)],
         });
-        await interaction.editReply({ embeds: [summary], attachments: [] });
+
+        const skip: { skipped: boolean; wake?: () => void } = { skipped: false };
+        const collector = collectButtons({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            customIds: [skipId],
+            time: PACK_REVEAL_DELAY_MS * (players.length + 2),
+            onCollect: async () => {
+                skip.skipped = true;
+                skip.wake?.();
+            },
+        });
+
+        for (const [index, player] of players.entries()) {
+            await waitOrSkip(PACK_REVEAL_DELAY_MS, skip);
+            if (skip.skipped) break;
+            await interaction.editReply({
+                embeds: [
+                    packCardEmbed({
+                        label: pack.label,
+                        color: pack.color,
+                        player,
+                        index: index + 1,
+                        total: players.length,
+                        duplicate: duplicates.has(player.id),
+                        client,
+                    }),
+                ],
+                components: [skipRow],
+                attachments: [],
+            });
+        }
+        if (!skip.skipped) await waitOrSkip(PACK_REVEAL_DELAY_MS, skip);
+        collector.stop("done");
+        await interaction.editReply({
+            embeds: [packSummaryEmbed({ label: pack.label, color: pack.color, players, duplicates, client })],
+            components: [],
+            attachments: [],
+        });
     }
 
-    async handleExecution(client: DreemyClient, interaction: CommandInteraction) {
-        await interaction.deferReply();
-        const findUser = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
-        if (!findUser) {
-            return interaction.editReply({ content: `<:Negado:1023390188782751836> | **Não foi possível concluir a execução deste comando, você precisa criar um time utilizando \`/registrar\`.**` });
+    async openPaid(client: DreemyClient, interaction: ChatInputCommandInteraction, id: PaidPackId) {
+        const pack = PAID_PACKS[id];
+        const players = generatePlayers(client.catalog, pack.chances, pack.count);
+        const result = await awardCards(
+            client,
+            interaction.user.id,
+            players.map((player) => ({ id: player.id, resaleValue: calculatePlayer(player, "venda").value })),
+            pack.price,
+        );
+        if (!result) {
+            return interaction.editReply({
+                content: denyText(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`),
+                embeds: [],
+                components: [],
+            });
+        }
+        return this.reveal(client, interaction, pack, players, result.duplicates);
+    }
+
+    async openDaily(
+        client: DreemyClient,
+        interaction: ChatInputCommandInteraction,
+        id: DailyPackId,
+        user: { vantages: unknown } & Record<CooldownField, bigint>,
+    ) {
+        const pack = DAILY_PACKS[id];
+        const vantages = (user.vantages ?? {}) as Record<string, unknown>;
+        if (pack.requires && vantages[pack.requires] !== true) {
+            const label = pack.requires === "premium" ? "assinante" : "booster";
+            return interaction.editReply({
+                content: denyText(`Você precisa da vantagem ${label} para abrir este pack.`),
+                embeds: [],
+                components: [],
+            });
         }
 
-        const footerIcon = client.user?.displayAvatarURL({ size: 128, extension: "png" });
-        const hub = packHubEmbed(findUser.money, footerIcon);
-        const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId(randomUUID())
-                .setPlaceholder('Escolhe o pack')
-                .addOptions(
-                    new StringSelectMenuOptionBuilder().setLabel('Bronze').setDescription('3 cartas  ·  15 milhões').setValue('pack_bronze'),
-                    new StringSelectMenuOptionBuilder().setLabel('Prata').setDescription('3 cartas  ·  30 milhões').setValue('pack_raro'),
-                    new StringSelectMenuOptionBuilder().setLabel('Ouro').setDescription('4 cartas  ·  50 milhões').setValue('pack_epico'),
-                    new StringSelectMenuOptionBuilder().setLabel('Lendário').setDescription('5 cartas  ·  75 milhões').setValue('pack_lendario'),
-                    new StringSelectMenuOptionBuilder().setLabel('Diário').setDescription('3 cartas  ·  grátis a cada 24h').setValue('pack_daily_common'),
-                    new StringSelectMenuOptionBuilder().setLabel('Assinante').setDescription('3 cartas  ·  vantagem').setValue('pack_daily_assinante'),
-                    new StringSelectMenuOptionBuilder().setLabel('Booster').setDescription('3 cartas  ·  vantagem').setValue('pack_daily_booster'),
-                ),
-        );
-
-        const message = await interaction.editReply({ embeds: [hub], components: [row] });
-        const selectMenuCollector = new SelectMenuCollector(message, client);
-
-        const denyMoney = (price: number) => {
-            const diff = price - findUser.money;
+        const players = generatePlayers(client.catalog, pack.chances, pack.count);
+        if (!(await claimCooldown(client, interaction.user.id, pack.cooldownField, DAILY_COOLDOWN_MS))) {
+            const remaining = Number(user[pack.cooldownField]) - Date.now();
             return interaction.editReply({
-                content: `<:Negado:1023390188782751836> | **Saldo insuficiente.** Falta ${formatMoney(diff)}.`,
-                components: [],
+                content: denyText(`Pack ${pack.label} disponível em ${formatCooldown(remaining)}.`),
                 embeds: [],
-            });
-        };
-
-        const startPaid = async (opts: {
-            priceKey: string;
-            label: string;
-            color: number;
-            count: number;
-            imageFile: string;
-        }) => {
-            const price = await definePrice(opts.priceKey);
-            if (findUser.money < price) return denyMoney(price);
-            const raridades = await calculateRaridades(opts.priceKey);
-            const players = await generatePlayers(raridades, client, opts.count);
-            if (!await chargePackAndAwardPlayers(client, interaction.user.id, price, players.map((player) => ({
-                id: player.id,
-                resaleValue: calculatePlayer(player, "venda").value,
-            })))) {
-                return interaction.editReply({
-                    content: `<:Negado:1023390188782751836> | **Saldo insuficiente.**`,
-                    components: [],
-                    embeds: [],
-                });
-            }
-            const file = packImage(opts.imageFile);
-            await interaction.editReply({
-                content: "",
                 components: [],
-                embeds: [packOpeningEmbed({ label: opts.label, color: opts.color, imageName: opts.imageFile, footerIcon })],
-                files: [file],
             });
-            await this.revealCards(interaction, findUser, players, opts.label, opts.color, footerIcon);
-        };
+        }
+        const result = await awardCards(
+            client,
+            interaction.user.id,
+            players.map((player) => ({ id: player.id, resaleValue: calculatePlayer(player, "venda").value })),
+        );
+        if (!result) {
+            await refundCooldown(client, interaction.user.id, pack.cooldownField);
+            return interaction.editReply({ content: denyText(MESSAGES.generic), embeds: [], components: [] });
+        }
+        return this.reveal(client, interaction, pack, players, result.duplicates);
+    }
 
-        const startDaily = async (opts: {
-            cooldownField: "dailyCommonCooldown" | "dailyAssinanteCooldown" | "dailyBoosterCooldown";
-            lastUsed: bigint;
-            gate?: () => string | null;
-            priceKey: string;
-            label: string;
-            color: number;
-            imageFile: string;
-        }) => {
-            const blocked = opts.gate?.();
-            if (blocked) {
-                return interaction.editReply({ content: `<:Negado:1023390188782751836> | **${blocked}**`, components: [], embeds: [] });
-            }
-            if (!await claimCooldown(client, interaction.user.id, opts.cooldownField, DAY_MS)) {
-                const remaining = this.getTimeRemaining(Number(opts.lastUsed), DAY_MS);
-                return interaction.editReply({
-                    content: `<:Negado:1023390188782751836> | **Disponível em ${formatCooldown(remaining)}.**`,
-                    components: [],
-                    embeds: [],
-                });
-            }
-            const raridades = await calculateRaridades(opts.priceKey);
-            const players = await generatePlayers(raridades, client, 3);
-            const file = packImage(opts.imageFile);
-            await interaction.editReply({
-                content: "",
-                components: [],
-                embeds: [packOpeningEmbed({ label: opts.label, color: opts.color, imageName: opts.imageFile, footerIcon })],
-                files: [file],
-            });
-            await this.revealCards(interaction, findUser, players, opts.label, opts.color, footerIcon, async (player, duplicate) => {
-                const sell = calculatePlayer(player, "venda").value;
-                await addPackPlayer(client, interaction.user.id, player.id, duplicate ? sell : 0);
-            });
-        };
+    async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
+        if (!user) return replyError(interaction, MESSAGES.notRegistered);
+        await interaction.deferReply();
 
-        selectMenuCollector.createCollector(interaction.user.id, async (_user: User, select: SelectMenuInteraction) => {
-            const choice = select.values[0];
-            const vantages = findUser.vantages as Record<string, unknown>;
+        const menu = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+            new StringSelectMenuBuilder().setCustomId(randomUUID()).setPlaceholder("Escolha o pack").addOptions(packMenuOptions()),
+        );
+        const message = await interaction.editReply({ embeds: [packHubEmbed(user.money, client)], components: [menu] });
 
-            if (choice === 'pack_bronze') {
-                return startPaid({ priceKey: "bronze", label: "Bronze", color: PACK_TIER_COLOR.bronze, count: 3, imageFile: "bronze-pack.png" });
-            }
-            if (choice === 'pack_raro') {
-                return startPaid({ priceKey: "raro", label: "Prata", color: PACK_TIER_COLOR.prata, count: 3, imageFile: "silver-pack.png" });
-            }
-            if (choice === 'pack_epico') {
-                return startPaid({ priceKey: "épico", label: "Ouro", color: PACK_TIER_COLOR.ouro, count: 4, imageFile: "gold-pack.png" });
-            }
-            if (choice === 'pack_lendario') {
-                return startPaid({ priceKey: "lendário", label: "Lendário", color: PACK_TIER_COLOR.lendario, count: 5, imageFile: "legendary-pack.png" });
-            }
-            if (choice === 'pack_daily_common') {
-                return startDaily({
-                    cooldownField: "dailyCommonCooldown",
-                    lastUsed: findUser.dailyCommonCooldown,
-                    priceKey: "bronze",
-                    label: "Diário",
-                    color: PACK_TIER_COLOR.bronze,
-                    imageFile: "bronze-pack.png",
-                });
-            }
-            if (choice === 'pack_daily_assinante') {
-                return startDaily({
-                    cooldownField: "dailyAssinanteCooldown",
-                    lastUsed: findUser.dailyAssinanteCooldown,
-                    gate: () => (vantages.premium === false ? "Precisas da vantagem assinante." : null),
-                    priceKey: "raro",
-                    label: "Assinante",
-                    color: PACK_TIER_COLOR.prata,
-                    imageFile: "silver-pack.png",
-                });
-            }
-            if (choice === 'pack_daily_booster') {
-                return startDaily({
-                    cooldownField: "dailyBoosterCooldown",
-                    lastUsed: findUser.dailyBoosterCooldown,
-                    gate: () => (vantages.booster === false ? "Precisas da vantagem booster." : null),
-                    priceKey: "bronze",
-                    label: "Booster",
-                    color: PACK_TIER_COLOR.bronze,
-                    imageFile: "bronze-pack.png",
-                });
-            }
+        collectSelect({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            time: 60_000,
+            onCollect: async (select) => {
+                const [kind, id] = select.values[0].split(":");
+                if (kind === "paid" && id in PAID_PACKS) return this.openPaid(client, interaction, id as PaidPackId);
+                if (kind === "daily" && id in DAILY_PACKS) return this.openDaily(client, interaction, id as DailyPackId, user);
+            },
+            onEnd: async (_collected, reason) => {
+                if (reason === "time") await interaction.editReply({ components: [] });
+            },
         });
     }
 }

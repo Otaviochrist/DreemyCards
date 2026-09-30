@@ -31,7 +31,7 @@ model dreemycards_users {
   vantages        Json
   functionalities Json
   elenco          String[]
-  money           Int
+  money           BigInt
   timeSigla       String
   blacklist       Boolean  @default(false)
   obterCooldown   BigInt   @default(0)
@@ -67,4 +67,95 @@ model dreemycards_matches {
   opponentGoals    Int
   winnerId         String?
   createdAt        DateTime @default(now())
+
+  @@index([challengerId, createdAt])
+  @@index([opponentId, createdAt])
+  @@index([createdAt])
+}
+
+model dreemycards_audit {
+  uuid      String   @id @default(cuid())
+  actorId   String
+  action    String
+  targetId  String?
+  details   Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
+}
+
+model dreemyrp_sheets {
+  uuid           String    @id @default(cuid())
+  discordId      String    @unique
+  position       String
+  dice           Json
+  fintas         Int
+  skillId        String?
+  trained        String[]
+  xp             Int       @default(0)
+  xpDay          String    @default("")
+  xpToday        Int       @default(0)
+  respecs        Int       @default(0)
+  injuryGames    Int       @default(0)
+  lastOfficialAt DateTime?
+  officialStreak Int       @default(0)
+  stats          Json      @default("{}")
+  createdAt      DateTime  @default(now())
+}
+
+model dreemyrp_clubs {
+  uuid     String @id @default(cuid())
+  name     String @unique
+  ownerId  String
+  npcConst Int    @default(0)
+}
+
+model dreemyrp_members {
+  uuid      String    @id @default(cuid())
+  clubId    String
+  sheetId   String
+  discordId String
+  role      String    @default("player")
+  joinedAt  DateTime  @default(now())
+  leftAt    DateTime?
+
+  @@index([clubId, leftAt])
+  @@index([sheetId, leftAt])
+  @@index([discordId, leftAt])
+}
+
+model dreemyrp_invites {
+  uuid        String   @id @default(cuid())
+  clubId      String
+  fromId      String
+  toDiscordId String
+  kind        String
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+
+  @@index([toDiscordId, status])
+}
+
+model dreemyrp_fixtures {
+  uuid        String   @id @default(cuid())
+  competition String
+  round       String
+  clubId      String
+  npcName     String
+  npcConst    Int      @default(0)
+  status      String   @default("open")
+  liveId      String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  @@index([clubId, status])
+}
+
+model dreemyrp_lives {
+  uuid      String   @id @default(cuid())
+  fixtureId String   @unique
+  clubId    String
+  state     Json
+  updatedAt DateTime @updatedAt
 }
