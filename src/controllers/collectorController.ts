@@ -17,6 +17,8 @@ type CollectOptions<T extends ComponentInteraction> = {
     time?: number;
     /** Continua coletando depois da primeira interação. */
     multiple?: boolean;
+    /** Se true, não chama deferUpdate (ex.: abrir modal). */
+    skipDefer?: boolean;
     onCollect: (interaction: T, handle: CollectorHandle) => Promise<unknown>;
     onEnd?: (collected: Collection<string, T>, reason: string) => Promise<unknown> | unknown;
 };
@@ -47,11 +49,11 @@ function collect<T extends ComponentInteraction>(
             }
             // Evita processar dois cliques simultâneos (duplo clique no mesmo botão).
             if (busy) {
-                await interaction.deferUpdate();
+                if (!options.skipDefer) await interaction.deferUpdate();
                 return;
             }
             busy = true;
-            await interaction.deferUpdate();
+            if (!options.skipDefer) await interaction.deferUpdate();
             if (!options.multiple) collector.stop("collected");
             await options.onCollect(interaction, handle);
         } catch (error) {

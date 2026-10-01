@@ -18,6 +18,7 @@ import { calculatePlayer, generatePlayers } from "../../controllers/playersManag
 import {
     formatCooldown,
     packCardEmbed,
+    packFailEmbed,
     packHubEmbed,
     packImage,
     packMenuOptions,
@@ -25,7 +26,7 @@ import {
     packSummaryEmbed,
 } from "../../controllers/packUi";
 import type { Player } from "../../types/player";
-import { MESSAGES, denyText, formatMoney, replyError } from "../../ui/theme";
+import { MESSAGES, formatMoney, replyError } from "../../ui/theme";
 
 /** Espera `ms` ou até o sinal de pular ser disparado. */
 function waitOrSkip(ms: number, skip: { skipped: boolean; wake?: () => void }): Promise<void> {
@@ -118,9 +119,12 @@ export default class extends Command {
         );
         if (!result) {
             return interaction.editReply({
-                content: denyText(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`),
-                embeds: [],
+                content: "",
+                embeds: [
+                    packFailEmbed(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`),
+                ],
                 components: [],
+                files: [],
             });
         }
         return this.reveal(client, interaction, pack, players, result.duplicates);
@@ -137,9 +141,10 @@ export default class extends Command {
         if (pack.requires && vantages[pack.requires] !== true) {
             const label = pack.requires === "premium" ? "assinante" : "booster";
             return interaction.editReply({
-                content: denyText(`Você precisa da vantagem ${label} para abrir este pack.`),
-                embeds: [],
+                content: "",
+                embeds: [packFailEmbed(`Você precisa da vantagem ${label} para abrir este pack.`)],
                 components: [],
+                files: [],
             });
         }
 
@@ -147,9 +152,10 @@ export default class extends Command {
         if (!(await claimCooldown(client, interaction.user.id, pack.cooldownField, DAILY_COOLDOWN_MS))) {
             const remaining = Number(user[pack.cooldownField]) - Date.now();
             return interaction.editReply({
-                content: denyText(`Pack ${pack.label} disponível em ${formatCooldown(remaining)}.`),
-                embeds: [],
+                content: "",
+                embeds: [packFailEmbed(`Pack ${pack.label} disponível em ${formatCooldown(remaining)}.`)],
                 components: [],
+                files: [],
             });
         }
         const result = await awardCards(
@@ -159,7 +165,7 @@ export default class extends Command {
         );
         if (!result) {
             await refundCooldown(client, interaction.user.id, pack.cooldownField);
-            return interaction.editReply({ content: denyText(MESSAGES.generic), embeds: [], components: [] });
+            return interaction.editReply({ content: "", embeds: [packFailEmbed(MESSAGES.generic)], components: [], files: [] });
         }
         return this.reveal(client, interaction, pack, players, result.duplicates);
     }
@@ -170,9 +176,13 @@ export default class extends Command {
         await interaction.deferReply();
 
         const menu = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-            new StringSelectMenuBuilder().setCustomId(randomUUID()).setPlaceholder("Escolha o pack").addOptions(packMenuOptions()),
+            new StringSelectMenuBuilder().setCustomId(randomUUID()).setPlaceholder("Escolher pack...").addOptions(packMenuOptions()),
         );
-        const message = await interaction.editReply({ embeds: [packHubEmbed(user.money, client)], components: [menu] });
+        const message = await interaction.editReply({
+            embeds: [packHubEmbed(user.money, client)],
+            components: [menu],
+            files: [packImage("pack-hub-banner.jpg")],
+        });
 
         collectSelect({
             client,

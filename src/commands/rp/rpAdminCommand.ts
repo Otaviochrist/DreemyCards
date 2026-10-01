@@ -5,6 +5,7 @@ import Command from "../../controllers/commandStructure";
 import { NPC_DEFAULT_CONST, starsFromCreationRoll } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
 import { sheetEmbed } from "../../rp/sheetUi";
+import { fichaBannerAttachment } from "../../ui/fichaBanner";
 import { emptyDice } from "../../rp/types";
 import { audit } from "../../security/audit";
 import { isAdminInteraction } from "../../security/authorization";
@@ -142,6 +143,7 @@ export default class extends Command {
                     .addFields({ name: "Jogador", value: `<@${user.id}>` }),
                 sheetEmbed(client, user, next),
             ],
+            files: [fichaBannerAttachment()],
         });
     }
 }

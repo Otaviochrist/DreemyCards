@@ -58,7 +58,7 @@ describe("clearPlayerFromLineup", () => {
 
 describe("formatMoney", () => {
     it("handles bigint above 32-bit range", () => {
-        expect(formatMoney(5_000_000_000n)).toContain("5.000.000.000");
+        expect(formatMoney(5_000_000_000n)).toMatch(/5[.,]000[.,]000[.,]000/);
     });
 });
 

@@ -1,4 +1,12 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, type User } from "discord.js";
+import {
+    ActionRowBuilder,
+    AttachmentBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    EmbedBuilder,
+    StringSelectMenuBuilder,
+    type User,
+} from "discord.js";
 import type { dreemyrp_sheets } from "@prisma/client";
 import {
     ATTR_GROUPS,
@@ -12,50 +20,116 @@ import {
     type RpPosition,
     type RpSkillId,
 } from "../config/rp";
-import { COLORS, brandFooter } from "../ui/theme";
+import { COLORS, brandFooter, sceneErrorEmbed } from "../ui/theme";
+import { FICHA_BANNER_FILE, fichaBannerAttachment } from "../ui/fichaBanner";
+import { FICHA_LOOK_BUTTON, parseSheetLook } from "./sheetLook";
 import { parseDice } from "./store";
 import type DreemyClient from "../client";
+
+const POSITION_EMOJI: Record<RpPosition, string> = {
+    gk: "🧤",
+    zag: "🛡️",
+    mc: "🎯",
+    p: "💨",
+    ca: "⚽",
+};
+
+/** Título do Discord não muda de fonte — negrito matemático deixa o nome mais grosso. */
+function heroName(text: string): string {
+    const upper = "𝗔".codePointAt(0)!;
+    const lower = "𝗮".codePointAt(0)!;
+    return [...text]
+        .map((char) => {
+            if (char >= "A" && char <= "Z") return String.fromCodePoint(upper + (char.charCodeAt(0) - 65));
+            if (char >= "a" && char <= "z") return String.fromCodePoint(lower + (char.charCodeAt(0) - 97));
+            return char;
+        })
+        .join("");
+}
+
+function heroTitle(position: RpPosition | string): string {
+    const key = position in POSITION_EMOJI ? (position as RpPosition) : null;
+    const label = key ? RP_POSITION_LABEL[key] : String(position);
+    const emoji = key ? POSITION_EMOJI[key] : "⚽";
+    return `𝐳ᶻ﹒꒷꒦﹑${heroName(label)}﹐\`${emoji}\`﹒水`;
+}
+
+export const FICHA_PAGE_COUNT = 2;
+const PAGE_GROUPS = [
+    [ATTR_GROUPS[0], ATTR_GROUPS[1]],
+    [ATTR_GROUPS[2], ATTR_GROUPS[3]],
+] as const;
+
+function attrIndex(attr: RpAttr): number {
+    let index = 1;
+    for (const group of ATTR_GROUPS) {
+        for (const item of group.attrs) {
+            if (item === attr) return index;
+            index += 1;
+        }
+    }
+    return index;
+}
 
 function attrLine(sheet: dreemyrp_sheets, attr: RpAttr): string {
     const dice = parseDice(sheet.dice);
     const trained = sheet.trained.includes(attr);
-    const label = RP_ATTR_LABEL[attr];
-    return trained ? `${label}  ·  d${dice[attr]}  ·  treinado` : `${label}  ·  d${dice[attr]}`;
+    const chip = trained ? "  `T`" : "";
+    return `${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}  ·  d${dice[attr]}${chip}`;
 }
 
-export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_sheets): EmbedBuilder {
-    const position = RP_POSITION_LABEL[sheet.position as RpPosition] ?? sheet.position;
+export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_sheets, page = 0): EmbedBuilder {
+    const safePage = page === 1 ? 1 : 0;
+    const position = (sheet.position as RpPosition) ?? sheet.position;
     const skill = sheet.skillId ? skillCaption(sheet.skillId as RpSkillId) : "Sem habilidade";
-    const stateParts = [`XP **${sheet.xp}**`, `treináveis **${sheet.trained.length}/${TRAINABLE_SLOTS}**`];
-    if (sheet.injuryGames > 0) stateParts.push(`lesão **${sheet.injuryGames}** jogo(s)`);
+    const look = parseSheetLook(sheet);
+    const head = [
+        user.displayName,
+        `${sheet.fintas}★`,
+        skill,
+        `treináveis **${sheet.trained.length}/${TRAINABLE_SLOTS}**`,
+        sheet.injuryGames > 0 ? `lesão **${sheet.injuryGames}**` : null,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const groups = PAGE_GROUPS[safePage]
+        .map((group) => `*_${group.name}\n${group.attrs.map((attr) => attrLine(sheet, attr)).join("\n")}_*`)
+        .join("\n\n");
 
-    const embed = new EmbedBuilder()
-        .setTitle(position)
-        .setColor(COLORS.win)
-        .setAuthor({ name: user.displayName, iconURL: user.displayAvatarURL({ size: 64 }) })
-        .setDescription(`${sheet.fintas}★ · ${skill}`)
-        .addFields({ name: "Estado", value: stateParts.join(" · ") })
+    return new EmbedBuilder()
+        .setTitle(heroTitle(position))
+        .setColor(look.embedColor)
+        .setDescription(`*_${head}_*\n\n${groups}`)
+        .setImage(look.bannerUrl ?? `attachment://${FICHA_BANNER_FILE}`)
         .setFooter(
             brandFooter(
                 client,
-                sheet.xp >= 1
-                    ? `${sheet.xpToday}/${XP_DAILY_CAP} XP hoje`
-                    : `0 XP hoje · ganha ao terminar jogo oficial (teto ${XP_DAILY_CAP})`,
+                `${safePage + 1}/${FICHA_PAGE_COUNT} · ${
+                    sheet.xp >= 1
+                        ? `${sheet.xpToday}/${XP_DAILY_CAP} XP hoje`
+                        : `0 XP hoje · teto ${XP_DAILY_CAP}`
+                }`,
             ),
         );
-
-    for (const group of ATTR_GROUPS) {
-        embed.addFields({
-            name: group.name,
-            value: group.attrs.map((attr) => attrLine(sheet, attr)).join("\n"),
-        });
-    }
-    return embed;
 }
 
-export function trainButton(customId: string): ActionRowBuilder<ButtonBuilder> {
+export function sheetPageButtons(prevId: string, nextId: string, page: number): ActionRowBuilder<ButtonBuilder> {
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(customId).setLabel("Treinar").setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId(prevId)
+            .setLabel("‹")
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(page <= 0),
+        new ButtonBuilder()
+            .setCustomId(`${nextId}:label`)
+            .setLabel(`${page + 1}/${FICHA_PAGE_COUNT}`)
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(true),
+        new ButtonBuilder()
+            .setCustomId(nextId)
+            .setLabel("›")
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(page >= FICHA_PAGE_COUNT - 1),
     );
 }
 
@@ -64,13 +138,49 @@ export function trainSelect(customId: string, sheet: dreemyrp_sheets): ActionRow
     const options = (Object.keys(RP_ATTR_LABEL) as RpAttr[])
         .filter((attr) => dice[attr] < DIE_MAX_TRAINED)
         .map((attr) => ({
-            label: RP_ATTR_LABEL[attr].slice(0, 100),
+            label: `${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}`.slice(0, 100),
             value: attr,
-            description: sheet.trained.includes(attr) ? `d${dice[attr]} · já treinado`.slice(0, 100) : `d${dice[attr]}`.slice(0, 100),
+            description: (sheet.trained.includes(attr) ? `d${dice[attr]} · T` : `d${dice[attr]}`).slice(0, 100),
         }));
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder("Qual atributo subir?").addOptions(options),
+        new StringSelectMenuBuilder()
+            .setCustomId(customId)
+            .setPlaceholder("Selecionar atributo para treinar...")
+            .addOptions(options),
     );
+}
+
+export function sheetPayload(
+    client: DreemyClient,
+    user: User,
+    sheet: dreemyrp_sheets,
+    ids: { prev: string; next: string; select: string },
+    page: number,
+    canTrain: boolean,
+    ownSheet: boolean,
+): {
+    embeds: EmbedBuilder[];
+    files: AttachmentBuilder[];
+    components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[];
+} {
+    const look = parseSheetLook(sheet);
+    const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [sheetPageButtons(ids.prev, ids.next, page)];
+    if (ownSheet) {
+        rows.push(
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder().setCustomId(FICHA_LOOK_BUTTON).setLabel("Visual").setStyle(ButtonStyle.Secondary),
+            ),
+        );
+    }
+    if (canTrain && sheet.xp >= 1) {
+        const select = trainSelect(ids.select, sheet);
+        if (select.components[0].options.length > 0) rows.push(select);
+    }
+    return {
+        embeds: [sheetEmbed(client, user, sheet, page)],
+        files: look.bannerUrl ? [] : [fichaBannerAttachment()],
+        components: rows,
+    };
 }
 
 export function confirmThirdSlot(confirmId: string, cancelId: string): ActionRowBuilder<ButtonBuilder> {
@@ -81,8 +191,13 @@ export function confirmThirdSlot(confirmId: string, cancelId: string): ActionRow
 }
 
 export function thirdSlotEmbed(attr: RpAttr): EmbedBuilder {
-    return new EmbedBuilder()
-        .setColor(COLORS.danger)
-        .setTitle("Terceiro atributo treinável")
-        .setDescription(`**${RP_ATTR_LABEL[attr]}** vai ocupar o último slot. Não volta atrás sem redistribuir.\nConfirma?`);
+    return sceneErrorEmbed({
+        title: "Terceiro atributo treinável",
+        cause: `**${RP_ATTR_LABEL[attr]}** vai ocupar o último slot. Não volta atrás sem redistribuir.`,
+        command: "/ficha treinar",
+    }).setColor(COLORS.warning);
+}
+
+export function trainErrorEmbed(cause: string): EmbedBuilder {
+    return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha treinar" });
 }

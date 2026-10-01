@@ -1,6 +1,7 @@
 import { Interaction } from "discord.js";
 import DreemyClient from "../client";
 import { handleRegisterButton, handleRegisterModal } from "../components/registerComponents";
+import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFichaLookModal } from "../rp/sheetLook";
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
 import { isUserBlacklisted } from "../security/authorization";
 import { consumeCooldown } from "../security/rateLimit";
@@ -55,8 +56,16 @@ export default class InteractionCreateEvent {
             await handleRegisterButton(this.client, interaction);
             return;
         }
+        if (interaction.isButton() && interaction.customId === FICHA_LOOK_BUTTON) {
+            await handleFichaLookButton(this.client, interaction);
+            return;
+        }
         if (interaction.isModalSubmit() && interaction.customId === "register:modal") {
             await handleRegisterModal(this.client, interaction);
+            return;
+        }
+        if (interaction.isModalSubmit() && interaction.customId === FICHA_LOOK_MODAL) {
+            await handleFichaLookModal(this.client, interaction);
         }
     }
 }

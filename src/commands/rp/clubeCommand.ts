@@ -1,7 +1,8 @@
-import { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
+import { AutocompleteInteraction, ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { CLUB_HUMANS_MAX } from "../../config/rp";
+import { canonSerieAClub, suggestSerieA } from "../../config/serieA";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
 import { COLORS, brandFooter, replyError, replySuccess } from "../../ui/theme";
 
@@ -16,8 +17,10 @@ export default class extends Command {
             .addSubcommand((sub) =>
                 sub
                     .setName("assumir")
-                    .setDescription("Assumir um clube novo (você vira dono)")
-                    .addStringOption((op) => op.setName("nome").setDescription("Nome do clube").setRequired(true).setMaxLength(40)),
+                    .setDescription("Assumir um clube da Série A (você vira dono)")
+                    .addStringOption((op) =>
+                        op.setName("nome").setDescription("Clube da Série A").setRequired(true).setAutocomplete(true).setMaxLength(40),
+                    ),
             )
             .addSubcommand((sub) =>
                 sub
@@ -55,6 +58,13 @@ export default class extends Command {
         return this.view(client, interaction);
     }
 
+    override async handleAutocomplete(client: DreemyClient, interaction: AutocompleteInteraction) {
+        const focused = interaction.options.getFocused();
+        const existing = await client.prisma.dreemyrp_clubs.findMany({ select: { name: true } });
+        const taken = new Set(existing.map((row) => row.name));
+        await interaction.respond(suggestSerieA(focused, taken));
+    }
+
     private async view(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Você não está num clube. Use `/clube assumir` ou aceite um convite.");
@@ -74,7 +84,8 @@ export default class extends Command {
         if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
         if (await activeClubFor(client, interaction.user.id))
             return replyError(interaction, "Saia do clube atual antes (peça o dono para liberar).");
-        const name = interaction.options.getString("nome", true).trim();
+        const name = canonSerieAClub(interaction.options.getString("nome", true));
+        if (!name) return replyError(interaction, "Só clubes da Série A brasileira. Digite no autocomplete.");
         const taken = await client.prisma.dreemyrp_clubs.findUnique({ where: { name } });
         if (taken) return replyError(interaction, "Esse nome já existe.");
         const club = await client.prisma.dreemyrp_clubs.create({ data: { name, ownerId: interaction.user.id } });

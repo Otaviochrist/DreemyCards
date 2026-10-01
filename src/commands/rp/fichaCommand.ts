@@ -16,14 +16,22 @@ import {
     type RpSkillId,
 } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
-import { confirmThirdSlot, sheetEmbed, thirdSlotEmbed, trainButton, trainSelect } from "../../rp/sheetUi";
+import {
+    FICHA_PAGE_COUNT,
+    confirmThirdSlot,
+    sheetPayload,
+    thirdSlotEmbed,
+    trainErrorEmbed,
+} from "../../rp/sheetUi";
 import { applyTrainPoint, getSheet } from "../../rp/store";
 import { emptyDice } from "../../rp/types";
-import { replyError } from "../../ui/theme";
+import { replySceneError } from "../../ui/theme";
 
 function skillChoices() {
     return (Object.keys(RP_SKILLS) as RpSkillId[]).slice(0, 25).map((id) => ({ name: RP_SKILLS[id].name.slice(0, 100), value: id }));
 }
+
+type SheetIds = { prev: string; next: string; select: string; confirm: string; cancel: string };
 
 export default class extends Command {
     constructor() {
@@ -80,65 +88,84 @@ export default class extends Command {
         return this.view(client, interaction);
     }
 
-    private async replySheet(client: DreemyClient, interaction: ChatInputCommandInteraction, discordId: string) {
-        const sheet = await getSheet(client, discordId);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
-        const user = interaction.user.id === discordId ? interaction.user : await client.users.fetch(discordId);
-        const ids = { train: randomUUID(), select: randomUUID(), confirm: randomUUID(), cancel: randomUUID() };
-        const components = sheet.xp >= 1 && interaction.user.id === discordId ? [trainButton(ids.train)] : [];
-        const embed = sheetEmbed(client, user, sheet);
-        const message =
-            interaction.deferred || interaction.replied
-                ? await interaction.editReply({ embeds: [embed], components })
-                : (await interaction.reply({ embeds: [embed], components, withResponse: true })).resource?.message;
-        if (message && components.length > 0) this.bindTrain(client, interaction, message, ids);
+    private ids(): SheetIds {
+        return {
+            prev: randomUUID(),
+            next: randomUUID(),
+            select: randomUUID(),
+            confirm: randomUUID(),
+            cancel: randomUUID(),
+        };
     }
 
-    private bindTrain(
+    private async replySheet(client: DreemyClient, interaction: ChatInputCommandInteraction, discordId: string) {
+        const sheet = await getSheet(client, discordId);
+        if (!sheet) {
+            return replySceneError(interaction, {
+                title: "Sem ficha",
+                cause: "Não há ficha neste Discord.",
+                command: "/ficha criar",
+            });
+        }
+        const user = interaction.user.id === discordId ? interaction.user : await client.users.fetch(discordId);
+        const ids = this.ids();
+        const canTrain = interaction.user.id === discordId;
+    const payload = sheetPayload(client, user, sheet, ids, 0, canTrain, canTrain);
+    const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
+    const message =
+        interaction.deferred || interaction.replied
+            ? await interaction.editReply(body)
+            : (await interaction.reply({ ...body, withResponse: true })).resource?.message;
+        if (message) this.bindSheet(client, interaction, message, ids, canTrain);
+    }
+
+    private bindSheet(
         client: DreemyClient,
         interaction: ChatInputCommandInteraction,
         message: import("discord.js").Message,
-        ids: { train: string; select: string; confirm: string; cancel: string },
+        ids: SheetIds,
+        canTrain: boolean,
     ) {
+        let page = 0;
         let pending: RpAttr | null = null;
+
+        const render = async (buttonOrSelect: { editReply: (data: object) => Promise<unknown> }, sheet: NonNullable<Awaited<ReturnType<typeof getSheet>>>) => {
+            await buttonOrSelect.editReply(sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain));
+        };
+
         collectButtons({
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.train, ids.confirm, ids.cancel],
+            customIds: [ids.prev, ids.next, ids.confirm, ids.cancel],
             time: 120_000,
             multiple: true,
             onCollect: async (button) => {
                 const sheet = await getSheet(client, interaction.user.id);
                 if (!sheet) return;
-                if (button.customId === ids.train) {
-                    const select = trainSelect(ids.select, sheet);
-                    if (select.components[0].options.length === 0) {
-                        await button.followUp({ content: "Nada para treinar (tudo em d17).", flags: MessageFlags.Ephemeral });
-                        return;
-                    }
-                    await button.editReply({ components: [select] });
+                if (button.customId === ids.prev) {
+                    page = Math.max(0, page - 1);
+                    await render(button, sheet);
+                    return;
+                }
+                if (button.customId === ids.next) {
+                    page = Math.min(FICHA_PAGE_COUNT - 1, page + 1);
+                    await render(button, sheet);
                     return;
                 }
                 if (button.customId === ids.cancel) {
                     pending = null;
-                    await button.editReply({
-                        embeds: [sheetEmbed(client, interaction.user, sheet)],
-                        components: sheet.xp >= 1 ? [trainButton(ids.train)] : [],
-                    });
+                    await render(button, sheet);
                     return;
                 }
                 if (button.customId === ids.confirm && pending) {
                     const result = await applyTrainPoint(client, sheet, pending, true);
                     pending = null;
                     if (!result.ok) {
-                        await button.followUp({ content: result.error, flags: MessageFlags.Ephemeral });
+                        await button.followUp({ embeds: [trainErrorEmbed(result.error)], flags: MessageFlags.Ephemeral });
                         return;
                     }
-                    await button.editReply({
-                        embeds: [sheetEmbed(client, interaction.user, result.sheet)],
-                        components: result.sheet.xp >= 1 ? [trainButton(ids.train)] : [],
-                    });
+                    await render(button, result.sheet);
                 }
             },
             onEnd: async () => {
@@ -162,24 +189,28 @@ export default class extends Command {
                     await select.editReply({
                         embeds: [thirdSlotEmbed(result.needsConfirm)],
                         components: [confirmThirdSlot(ids.confirm, ids.cancel)],
+                        files: [],
                     });
                     return;
                 }
                 if (!result.ok) {
-                    await select.followUp({ content: result.error, flags: MessageFlags.Ephemeral });
+                    await select.followUp({ embeds: [trainErrorEmbed(result.error)], flags: MessageFlags.Ephemeral });
                     return;
                 }
-                await select.editReply({
-                    embeds: [sheetEmbed(client, interaction.user, result.sheet)],
-                    components: result.sheet.xp >= 1 ? [trainButton(ids.train)] : [],
-                });
+                await render(select, result.sheet);
             },
         });
     }
 
     private async create(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const existing = await getSheet(client, interaction.user.id);
-        if (existing) return replyError(interaction, "Você já tem ficha. Use `/ficha ver`.");
+        if (existing) {
+            return replySceneError(interaction, {
+                title: "Ficha já existe",
+                cause: "Você já tem ficha neste Discord.",
+                command: "/ficha ver",
+            });
+        }
         const position = interaction.options.getString("posicao", true) as RpPosition;
         const skillId = interaction.options.getString("habilidade", true) as RpSkillId;
         const fintas = starsFromCreationRoll(rollDie(12));
@@ -202,31 +233,51 @@ export default class extends Command {
 
     private async train(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!sheet) {
+            return replySceneError(interaction, {
+                title: "Sem ficha",
+                cause: "Não há ficha neste Discord.",
+                command: "/ficha criar",
+            });
+        }
         const attr = interaction.options.getString("atributo", true) as RpAttr;
         const result = await applyTrainPoint(client, sheet, attr, false);
         if (!result.ok && result.needsConfirm) {
-            const ids = { train: randomUUID(), select: randomUUID(), confirm: randomUUID(), cancel: randomUUID() };
+            const ids = this.ids();
             const message = await interaction.reply({
                 embeds: [thirdSlotEmbed(result.needsConfirm)],
                 components: [confirmThirdSlot(ids.confirm, ids.cancel)],
                 withResponse: true,
             });
             const sent = message.resource?.message;
-            if (sent) this.bindTrain(client, interaction, sent, ids);
+            if (sent) this.bindSheet(client, interaction, sent, ids, true);
             return;
         }
-        if (!result.ok) return replyError(interaction, result.error);
+        if (!result.ok) {
+            return replySceneError(interaction, { title: "Treino bloqueado", cause: result.error, command: "/ficha treinar" });
+        }
         return this.replySheet(client, interaction, interaction.user.id);
     }
 
     private async respec(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!sheet) {
+            return replySceneError(interaction, {
+                title: "Sem ficha",
+                cause: "Não há ficha neste Discord.",
+                command: "/ficha criar",
+            });
+        }
         if (sheet.respecs >= 1) {
             const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
             const price = RESPEC_BASE_PRICE * 2n ** BigInt(sheet.respecs - 1);
-            if (!user || user.money < price) return replyError(interaction, "Saldo insuficiente no DreemyCards para redistribuir de novo.");
+            if (!user || user.money < price) {
+                return replySceneError(interaction, {
+                    title: "Saldo insuficiente",
+                    cause: "Não dá para redistribuir de novo sem euros no DreemyCards.",
+                    command: "/ficha redistribuir",
+                });
+            }
             await client.prisma.dreemycards_users.update({ where: { id: user.id }, data: { money: user.money - price } });
         }
         await client.prisma.dreemyrp_sheets.update({

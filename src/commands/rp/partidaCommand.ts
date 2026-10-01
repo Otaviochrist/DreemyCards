@@ -32,15 +32,21 @@ export default class extends Command {
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Entre num clube primeiro.");
         const roster = await clubRoster(client, pack.club.uuid);
-        if (roster.length < CLUB_HUMANS_MIN) return replyError(interaction, `Mínimo de ${CLUB_HUMANS_MIN} pessoas no clube.`);
         const fixture = await client.prisma.dreemyrp_fixtures.findFirst({
             where: { clubId: pack.club.uuid, status: "open" },
             orderBy: { createdAt: "asc" },
         });
         if (!fixture) return replyError(interaction, "Não há jogo agendado em aberto.");
+        const friendly = fixture.competition === "Amistoso";
+        if (!friendly && roster.length < CLUB_HUMANS_MIN) {
+            return replyError(interaction, `Mínimo de ${CLUB_HUMANS_MIN} pessoas no clube.`);
+        }
         const existing = await client.prisma.dreemyrp_lives.findUnique({ where: { fixtureId: fixture.uuid } });
         if (existing) return replyError(interaction, "Este jogo já foi iniciado.");
-        for (const member of roster) await applyFitnessOnJoin(client, member.discordId);
+        const fitnessIds = friendly
+            ? (fixture.round.split("|")[0]?.replace(/^casa:/, "").split(",").filter(Boolean) ?? [])
+            : roster.map((row) => row.discordId);
+        for (const discordId of fitnessIds) await applyFitnessOnJoin(client, discordId);
         const state = kickoffState(fixture.uuid, fixture.npcConst);
         const live = await client.prisma.dreemyrp_lives.create({
             data: { fixtureId: fixture.uuid, clubId: pack.club.uuid, state: state as unknown as InputJsonValue },

@@ -25,7 +25,7 @@ export const HELP_PAGES = {
     },
     rp: {
         name: "RP",
-        value: "`/ficha criar|ver|treinar` · `/clube` · `/partida iniciar`\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: `/rp-admin agendar`",
+        value: "`/ficha criar|ver|treinar` · `/clube` · `/amistoso` · `/partida iniciar`\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: `/rp-admin agendar`",
     },
 } as const;
 

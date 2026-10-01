@@ -1,4 +1,11 @@
-import { Client, MessageFlags, type EmbedFooterOptions, type InteractionReplyOptions, type RepliableInteraction } from "discord.js";
+import {
+    Client,
+    EmbedBuilder,
+    MessageFlags,
+    type EmbedFooterOptions,
+    type InteractionReplyOptions,
+    type RepliableInteraction,
+} from "discord.js";
 import type { Raridade } from "../types/player";
 
 export const BRAND = "DreemyCards";
@@ -11,7 +18,21 @@ export const COLORS = {
     danger: 0xe74c3c,
     win: 0xc4a35a,
     draw: 0x8b9199,
+    sceneError: 0xb03a2e,
 } as const;
+
+/** Uma frase + bloco de números (cena / carta / ficha). */
+export function sceneBody(sentence: string, lines: string[]): string {
+    const block = lines.filter(Boolean).join("\n");
+    return block ? `${sentence}\n\n${block}` : sentence;
+}
+
+export function sceneErrorEmbed(opts: { title: string; cause: string; command: string }): EmbedBuilder {
+    return new EmbedBuilder()
+        .setColor(COLORS.sceneError)
+        .setTitle(opts.title)
+        .setDescription(`${opts.cause}\n\ncomando: \`${opts.command}\``);
+}
 
 export const RARITY_COLORS: Record<Raridade, number> = {
     bronze: 0xb87333,
@@ -68,6 +89,19 @@ async function respond(interaction: RepliableInteraction, content: string): Prom
 
 export function replyError(interaction: RepliableInteraction, message: string): Promise<unknown> {
     return respond(interaction, denyText(message));
+}
+
+export async function replySceneError(
+    interaction: RepliableInteraction,
+    opts: { title: string; cause: string; command: string },
+): Promise<unknown> {
+    const embed = sceneErrorEmbed(opts);
+    const payload: InteractionReplyOptions = { content: "", embeds: [embed], components: [], flags: MessageFlags.Ephemeral };
+    if (interaction.deferred && !interaction.replied) {
+        return interaction.editReply({ content: "", embeds: [embed], components: [], files: [] });
+    }
+    if (interaction.replied) return interaction.followUp(payload);
+    return interaction.reply(payload);
 }
 
 export function replySuccess(interaction: RepliableInteraction, message: string): Promise<unknown> {
