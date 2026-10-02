@@ -44,7 +44,11 @@ export default class extends Command {
         const existing = await client.prisma.dreemyrp_lives.findUnique({ where: { fixtureId: fixture.uuid } });
         if (existing) return replyError(interaction, "Este jogo já foi iniciado.");
         const fitnessIds = friendly
-            ? (fixture.round.split("|")[0]?.replace(/^casa:/, "").split(",").filter(Boolean) ?? [])
+            ? (fixture.round
+                  .split("|")[0]
+                  ?.replace(/^casa:/, "")
+                  .split(",")
+                  .filter(Boolean) ?? [])
             : roster.map((row) => row.discordId);
         for (const discordId of fitnessIds) await applyFitnessOnJoin(client, discordId);
         const state = kickoffState(fixture.uuid, fixture.npcConst);

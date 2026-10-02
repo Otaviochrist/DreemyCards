@@ -15,16 +15,12 @@ export function euroDots(value: number | bigint): string {
 export const PACK_RULE = "_**〣ㆍ—  ┈┈ ┈ ┈ ┈ ㆍ◜`⚽`◞ㆍ┈ ┈ ┈ ┈┈  —ㆍ〣**_";
 
 export function packHubEmbed(saldo: bigint, client: Client): EmbedBuilder {
-    const paid = Object.values(PAID_PACKS).map(
-        (pack) => `${pack.label} · ${euroDots(pack.price)}`,
-    );
+    const paid = Object.values(PAID_PACKS).map((pack) => `${pack.label} · ${euroDots(pack.price)}`);
     const lines = [...paid, "Diário · A cada 24 hora"];
     return new EmbedBuilder()
         .setTitle("﹑◟`📣`﹒Loja de Pacotes - DreemyCards﹐﹢")
         .setColor(COLORS.win)
-        .setDescription(
-            `${PACK_RULE}\n\n**Seu saldo:**  ${euroDots(saldo)}\n\n*_ ${lines.join("\n")}\n_*\n\n${PACK_RULE}`,
-        )
+        .setDescription(`${PACK_RULE}\n\n**Seu saldo:**  ${euroDots(saldo)}\n\n*_ ${lines.join("\n")}\n_*\n\n${PACK_RULE}`)
         .setImage("attachment://pack-hub-banner.jpg")
         .setFooter(brandFooter(client, "repetidas vendidas"));
 }

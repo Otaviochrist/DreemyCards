@@ -105,9 +105,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
             brandFooter(
                 client,
                 `${safePage + 1}/${FICHA_PAGE_COUNT} · ${
-                    sheet.xp >= 1
-                        ? `${sheet.xpToday}/${XP_DAILY_CAP} XP hoje`
-                        : `0 XP hoje · teto ${XP_DAILY_CAP}`
+                    sheet.xp >= 1 ? `${sheet.xpToday}/${XP_DAILY_CAP} XP hoje` : `0 XP hoje · teto ${XP_DAILY_CAP}`
                 }`,
             ),
         );
@@ -143,10 +141,7 @@ export function trainSelect(customId: string, sheet: dreemyrp_sheets): ActionRow
             description: (sheet.trained.includes(attr) ? `d${dice[attr]} · T` : `d${dice[attr]}`).slice(0, 100),
         }));
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-            .setCustomId(customId)
-            .setPlaceholder("Selecionar atributo para treinar...")
-            .addOptions(options),
+        new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder("Selecionar atributo para treinar...").addOptions(options),
     );
 }
 

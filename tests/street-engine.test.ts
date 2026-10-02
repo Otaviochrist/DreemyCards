@@ -58,7 +58,13 @@ describe("street engine", () => {
     });
 
     it("gives the free kick to the attacking side when the tackle is a foul", () => {
-        const pending = withPending(openPlay({ possession: "npc" }), { side: "home", sheet: sheet("home", "zag") }, "away", { kind: "run" }, 1);
+        const pending = withPending(
+            openPlay({ possession: "npc" }),
+            { side: "home", sheet: sheet("home", "zag") },
+            "away",
+            { kind: "run" },
+            1,
+        );
         const result = resolveStreetPending(pending, sheet("away", "mc"), sheet("home", "zag", 4), "carrinho", () => 0);
         expect(result.ok).toBe(true);
         if (!result.ok) return;

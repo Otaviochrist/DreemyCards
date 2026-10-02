@@ -14,7 +14,7 @@ function isExpiredInteractionError(error: unknown): boolean {
 }
 
 async function safeReplyError(interaction: Interaction, message: string): Promise<void> {
-    if (!interaction.isRepliable() || interaction.replied && !interaction.deferred) return;
+    if (!interaction.isRepliable() || (interaction.replied && !interaction.deferred)) return;
     try {
         await replyError(interaction, message);
     } catch (error) {
@@ -54,7 +54,10 @@ export default class InteractionCreateEvent {
                 if (cooldownMs) {
                     const remaining = consumeCooldown(interaction.commandName, interaction.user.id, cooldownMs);
                     if (remaining > 0) {
-                        await safeReplyError(interaction, `Aguarde ${Math.ceil(remaining / 1000)}s para usar /${interaction.commandName} de novo.`);
+                        await safeReplyError(
+                            interaction,
+                            `Aguarde ${Math.ceil(remaining / 1000)}s para usar /${interaction.commandName} de novo.`,
+                        );
                         return;
                     }
                 }

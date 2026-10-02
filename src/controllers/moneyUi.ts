@@ -1,4 +1,15 @@
-import { ActionRowBuilder, AttachmentBuilder, ButtonInteraction, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from "discord.js";
+import {
+    ActionRowBuilder,
+    AttachmentBuilder,
+    ButtonInteraction,
+    ButtonBuilder,
+    ButtonStyle,
+    MessageFlags,
+    ModalBuilder,
+    ModalSubmitInteraction,
+    TextInputBuilder,
+    TextInputStyle,
+} from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import path from "node:path";
 import type DreemyClient from "../client";
@@ -84,7 +95,10 @@ export function moneyLookModal(look: MoneyLook): ModalBuilder {
 }
 
 export async function handleMoneyLookButton(client: DreemyClient, interaction: ButtonInteraction): Promise<void> {
-    const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }, select: { functionalities: true } });
+    const user = await client.prisma.dreemycards_users.findUnique({
+        where: { id: interaction.user.id },
+        select: { functionalities: true },
+    });
     if (!user) {
         await interaction.reply({ content: "Você precisa criar um time com `/registrar`.", flags: MessageFlags.Ephemeral });
         return;
@@ -93,7 +107,10 @@ export async function handleMoneyLookButton(client: DreemyClient, interaction: B
 }
 
 export async function handleMoneyLookModal(client: DreemyClient, interaction: ModalSubmitInteraction): Promise<void> {
-    const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }, select: { uuid: true, functionalities: true } });
+    const user = await client.prisma.dreemycards_users.findUnique({
+        where: { id: interaction.user.id },
+        select: { uuid: true, functionalities: true },
+    });
     if (!user) {
         await interaction.reply({ content: "Você precisa criar um time com `/registrar`.", flags: MessageFlags.Ephemeral });
         return;
@@ -109,6 +126,9 @@ export async function handleMoneyLookModal(client: DreemyClient, interaction: Mo
         return;
     }
     const functionalities = { ...objectValue(user.functionalities), moneyLook: { bannerUrl: banner ?? "", embedColor: color } };
-    await client.prisma.dreemycards_users.update({ where: { uuid: user.uuid }, data: { functionalities: functionalities as InputJsonValue } });
+    await client.prisma.dreemycards_users.update({
+        where: { uuid: user.uuid },
+        data: { functionalities: functionalities as InputJsonValue },
+    });
     await interaction.reply({ content: "Visual do `/money` atualizado.", flags: MessageFlags.Ephemeral });
 }

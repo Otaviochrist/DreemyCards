@@ -16,13 +16,7 @@ import {
     type RpSkillId,
 } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
-import {
-    FICHA_PAGE_COUNT,
-    confirmThirdSlot,
-    sheetPayload,
-    thirdSlotEmbed,
-    trainErrorEmbed,
-} from "../../rp/sheetUi";
+import { FICHA_PAGE_COUNT, confirmThirdSlot, sheetPayload, thirdSlotEmbed, trainErrorEmbed } from "../../rp/sheetUi";
 import { applyTrainPoint, getSheet } from "../../rp/store";
 import { emptyDice } from "../../rp/types";
 import { replySceneError } from "../../ui/theme";
@@ -110,12 +104,12 @@ export default class extends Command {
         const user = interaction.user.id === discordId ? interaction.user : await client.users.fetch(discordId);
         const ids = this.ids();
         const canTrain = interaction.user.id === discordId;
-    const payload = sheetPayload(client, user, sheet, ids, 0, canTrain, canTrain);
-    const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
-    const message =
-        interaction.deferred || interaction.replied
-            ? await interaction.editReply(body)
-            : (await interaction.reply({ ...body, withResponse: true })).resource?.message;
+        const payload = sheetPayload(client, user, sheet, ids, 0, canTrain, canTrain);
+        const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
+        const message =
+            interaction.deferred || interaction.replied
+                ? await interaction.editReply(body)
+                : (await interaction.reply({ ...body, withResponse: true })).resource?.message;
         if (message) this.bindSheet(client, interaction, message, ids, canTrain);
     }
 
@@ -129,7 +123,10 @@ export default class extends Command {
         let page = 0;
         let pending: RpAttr | null = null;
 
-        const render = async (buttonOrSelect: { editReply: (data: object) => Promise<unknown> }, sheet: NonNullable<Awaited<ReturnType<typeof getSheet>>>) => {
+        const render = async (
+            buttonOrSelect: { editReply: (data: object) => Promise<unknown> },
+            sheet: NonNullable<Awaited<ReturnType<typeof getSheet>>>,
+        ) => {
             await buttonOrSelect.editReply(sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain));
         };
 

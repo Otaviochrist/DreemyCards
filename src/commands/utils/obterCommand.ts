@@ -17,10 +17,10 @@ function cardEmbed(client: DreemyClient, player: Player, extra: string[] = [], c
         .setTitle("﹑◟`🎴`﹒Obter - DreemyCards﹐﹢")
         .setColor(color ?? RARITY_COLORS[player.raridade] ?? COLORS.win)
         .setDescription(
-            `${PACK_RULE}\n\n*_ ${player.nome} · ${rarity} · ${player.overall} OVR _*\n\n${sceneBody(`${player.nome} entra para a coleção.`, [
-                `${pos} · ${player.pais}`,
-                ...extra,
-            ])}\n\n${PACK_RULE}`,
+            `${PACK_RULE}\n\n*_ ${player.nome} · ${rarity} · ${player.overall} OVR _*\n\n${sceneBody(
+                `${player.nome} entra para a coleção.`,
+                [`${pos} · ${player.pais}`, ...extra],
+            )}\n\n${PACK_RULE}`,
         )
         .setImage(player.foto_card || null)
         .setFooter(brandFooter(client, footerSuffix));
@@ -45,7 +45,9 @@ export default class extends Command {
         if (!(await claimCooldown(client, interaction.user.id, "obterCooldown", OBTER.cooldownMs))) {
             const remaining = Number(user.obterCooldown) - Date.now();
             return interaction.reply({
-                embeds: [sceneErrorEmbed({ title: "Obter bloqueado", cause: `Disponível em ${formatCooldown(remaining)}.`, command: "/obter" })],
+                embeds: [
+                    sceneErrorEmbed({ title: "Obter bloqueado", cause: `Disponível em ${formatCooldown(remaining)}.`, command: "/obter" }),
+                ],
             });
         }
 
@@ -58,10 +60,16 @@ export default class extends Command {
                 .setCustomId(saveId)
                 .setLabel(alreadyOwned ? "Salvar (repetida)" : "Salvar no elenco")
                 .setStyle(ButtonStyle.Primary),
-            new ButtonBuilder().setCustomId(sellId).setLabel(`Vender por ${euroDots(sell.value)}`).setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+                .setCustomId(sellId)
+                .setLabel(`Vender por ${euroDots(sell.value)}`)
+                .setStyle(ButtonStyle.Secondary),
         );
         const seconds = OBTER.decisionTimeoutMs / 1000;
-        const offerNotes = [`Venda **${euroDots(sell.value)}**`, ...(alreadyOwned ? ["Já tens esta carta: salvar vende automaticamente."] : [])];
+        const offerNotes = [
+            `Venda **${euroDots(sell.value)}**`,
+            ...(alreadyOwned ? ["Já tens esta carta: salvar vende automaticamente."] : []),
+        ];
         const response = await interaction.reply({
             embeds: [cardEmbed(client, player, offerNotes, undefined, `Obter · ${seconds}s para decidir`)],
             components: [row],

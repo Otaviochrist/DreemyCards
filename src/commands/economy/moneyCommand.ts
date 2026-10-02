@@ -25,7 +25,11 @@ async function findBalance(client: DreemyClient, userId: string): Promise<{ mone
         });
         const user = await Promise.race([query, timeoutPromise]);
         if (!user) return null;
-        balanceCache.set(userId, { money: user.money, functionalities: user.functionalities, expiresAt: Date.now() + BALANCE_CACHE_TTL_MS });
+        balanceCache.set(userId, {
+            money: user.money,
+            functionalities: user.functionalities,
+            expiresAt: Date.now() + BALANCE_CACHE_TTL_MS,
+        });
         return user;
     } finally {
         clearTimeout(timeout!);

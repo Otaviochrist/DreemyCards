@@ -1,4 +1,12 @@
-import { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, type ButtonInteraction, type ModalSubmitInteraction } from "discord.js";
+import {
+    ActionRowBuilder,
+    MessageFlags,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    type ButtonInteraction,
+    type ModalSubmitInteraction,
+} from "discord.js";
 import type { dreemyrp_sheets as Sheet } from "@prisma/client";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type DreemyClient from "../client";
@@ -88,12 +96,7 @@ export async function handleFichaLookButton(client: DreemyClient, interaction: B
     await interaction.showModal(lookModal(sheet));
 }
 
-export async function saveSheetLook(
-    client: DreemyClient,
-    sheet: Sheet,
-    bannerUrl: string | null,
-    embedColor: number,
-): Promise<Sheet> {
+export async function saveSheetLook(client: DreemyClient, sheet: Sheet, bannerUrl: string | null, embedColor: number): Promise<Sheet> {
     const stats = { ...statsObject(sheet.stats), bannerUrl: bannerUrl ?? "", embedColor };
     return client.prisma.dreemyrp_sheets.update({
         where: { uuid: sheet.uuid },

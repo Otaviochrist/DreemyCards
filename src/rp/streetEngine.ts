@@ -93,7 +93,13 @@ export function runStreetAction(
     }
 }
 
-export function withPending(state: StreetMatchState, defender: StreetController, actorId: string, action: StreetAction, now = Date.now()): StreetMatchState {
+export function withPending(
+    state: StreetMatchState,
+    defender: StreetController,
+    actorId: string,
+    action: StreetAction,
+    now = Date.now(),
+): StreetMatchState {
     return {
         ...state,
         pendingControllerId: defender.sheet.discordId,
@@ -139,7 +145,11 @@ export function resolveStreetPending(
         if (!hitsMin(tackle.total, MINIMA.carrinho)) {
             const foul: MatchState = { ...view, deadBall: "fk", phase: "dead", possession: "human", ballHolder: null, lastActionAt: now };
             const next = fromSideView(foul, attackingSide, cleared);
-            return { ok: true, state: next, text: streetText(next, `Carrinho de <@${roller.discordId}> em falta (${tackle.total}). Falta para o ataque.`) };
+            return {
+                ok: true,
+                state: next,
+                text: streetText(next, `Carrinho de <@${roller.discordId}> em falta (${tackle.total}). Falta para o ataque.`),
+            };
         }
     }
     const result = runStreetAction(view, attacker, pending.action, random, roller, kind === "bloqueio");

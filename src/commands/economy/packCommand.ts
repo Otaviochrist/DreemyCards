@@ -120,9 +120,7 @@ export default class extends Command {
         if (!result) {
             return interaction.editReply({
                 content: "",
-                embeds: [
-                    packFailEmbed(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`),
-                ],
+                embeds: [packFailEmbed(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`)],
                 components: [],
                 files: [],
             });
