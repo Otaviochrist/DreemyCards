@@ -2,8 +2,9 @@ import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { dreemyrp_sheets } from "@prisma/client";
 import type DreemyClient from "../client";
 import { ATTR_DEFAULT, DIE_MAX_TRAINED, DIE_MIN, RP_ATTRS, TRAINABLE_SLOTS, type RpAttr } from "../config/rp";
-import type { DiceMap, MatchState } from "./types";
+import type { DiceMap, MatchState, StreetMatchState } from "./types";
 import { emptyDice } from "./types";
+import { isStreetLiveId, rawStreetId, saveStreetState } from "./streetMatch";
 
 export function parseDice(json: unknown): DiceMap {
     const base = emptyDice(ATTR_DEFAULT);
@@ -35,6 +36,10 @@ export async function clubRoster(client: DreemyClient, clubId: string) {
 }
 
 export async function saveMatch(client: DreemyClient, liveId: string, state: MatchState) {
+    if (isStreetLiveId(liveId)) {
+        await saveStreetState(client, rawStreetId(liveId), state as StreetMatchState);
+        return;
+    }
     await client.prisma.dreemyrp_lives.update({
         where: { uuid: liveId },
         data: { state: state as unknown as InputJsonValue },

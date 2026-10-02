@@ -1,11 +1,26 @@
 import { Interaction } from "discord.js";
 import DreemyClient from "../client";
 import { handleRegisterButton, handleRegisterModal } from "../components/registerComponents";
+import { MONEY_LOOK_BUTTON, MONEY_LOOK_MODAL, handleMoneyLookButton, handleMoneyLookModal } from "../controllers/moneyUi";
 import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFichaLookModal } from "../rp/sheetLook";
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
 import { isUserBlacklisted } from "../security/authorization";
 import { consumeCooldown } from "../security/rateLimit";
 import { MESSAGES, replyError } from "../ui/theme";
+import { handleStreetComponent } from "../commands/rp/amistosoCommand";
+
+function isExpiredInteractionError(error: unknown): boolean {
+    return error instanceof Error && "code" in error && (error as { code?: number }).code === 10062;
+}
+
+async function safeReplyError(interaction: Interaction, message: string): Promise<void> {
+    if (!interaction.isRepliable() || interaction.replied && !interaction.deferred) return;
+    try {
+        await replyError(interaction, message);
+    } catch (error) {
+        if (!isExpiredInteractionError(error)) console.error("Erro ao enviar resposta de erro:", error);
+    }
+}
 
 export default class InteractionCreateEvent {
     constructor(private readonly client: DreemyClient) {}
@@ -23,31 +38,35 @@ export default class InteractionCreateEvent {
         }
 
         if (interaction.isChatInputCommand()) {
-            if (await isUserBlacklisted(this.client, interaction.user.id)) {
-                await replyError(interaction, MESSAGES.blacklisted);
-                return;
-            }
-
-            const command = this.client.slash_commands.get(interaction.commandName);
-            if (!command) {
-                await replyError(interaction, "Este comando não está disponível.");
-                return;
-            }
-
-            const cooldownMs = COMMAND_COOLDOWNS_MS[interaction.commandName];
-            if (cooldownMs) {
-                const remaining = consumeCooldown(interaction.commandName, interaction.user.id, cooldownMs);
-                if (remaining > 0) {
-                    await replyError(interaction, `Aguarde ${Math.ceil(remaining / 1000)}s para usar /${interaction.commandName} de novo.`);
+            try {
+                if (await isUserBlacklisted(this.client, interaction.user.id)) {
+                    await safeReplyError(interaction, MESSAGES.blacklisted);
                     return;
                 }
-            }
 
-            try {
+                const command = this.client.slash_commands.get(interaction.commandName);
+                if (!command) {
+                    await safeReplyError(interaction, "Este comando não está disponível.");
+                    return;
+                }
+
+                const cooldownMs = COMMAND_COOLDOWNS_MS[interaction.commandName];
+                if (cooldownMs) {
+                    const remaining = consumeCooldown(interaction.commandName, interaction.user.id, cooldownMs);
+                    if (remaining > 0) {
+                        await safeReplyError(interaction, `Aguarde ${Math.ceil(remaining / 1000)}s para usar /${interaction.commandName} de novo.`);
+                        return;
+                    }
+                }
+
                 await command.handleExecution(this.client, interaction);
             } catch (error) {
+                if (isExpiredInteractionError(error)) {
+                    console.warn(`Interação expirada em /${interaction.commandName}.`);
+                    return;
+                }
                 console.error(`Erro no comando /${interaction.commandName}:`, error);
-                await replyError(interaction, "Ocorreu um erro ao executar este comando.").catch(() => undefined);
+                await safeReplyError(interaction, "Ocorreu um erro ao executar este comando.");
             }
             return;
         }
@@ -56,8 +75,20 @@ export default class InteractionCreateEvent {
             await handleRegisterButton(this.client, interaction);
             return;
         }
+        try {
+            if (await handleStreetComponent(this.client, interaction)) return;
+        } catch (error) {
+            if (isExpiredInteractionError(error)) return;
+            console.error("Erro no amistoso de rua:", error);
+            await safeReplyError(interaction, "Ocorreu um erro no amistoso.");
+            return;
+        }
         if (interaction.isButton() && interaction.customId === FICHA_LOOK_BUTTON) {
             await handleFichaLookButton(this.client, interaction);
+            return;
+        }
+        if (interaction.isButton() && interaction.customId === MONEY_LOOK_BUTTON) {
+            await handleMoneyLookButton(this.client, interaction);
             return;
         }
         if (interaction.isModalSubmit() && interaction.customId === "register:modal") {
@@ -66,6 +97,10 @@ export default class InteractionCreateEvent {
         }
         if (interaction.isModalSubmit() && interaction.customId === FICHA_LOOK_MODAL) {
             await handleFichaLookModal(this.client, interaction);
+            return;
+        }
+        if (interaction.isModalSubmit() && interaction.customId === MONEY_LOOK_MODAL) {
+            await handleMoneyLookModal(this.client, interaction);
         }
     }
 }

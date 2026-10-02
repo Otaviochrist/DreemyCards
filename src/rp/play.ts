@@ -5,6 +5,7 @@ import type { RpSkillId } from "../config/rp";
 import { applyFitness, rollInjury } from "./engine";
 import { liveForUser } from "./live";
 import { getSheet, parseDice, saveMatch } from "./store";
+import { isStreetLiveId } from "./streetMatch";
 import type { MatchState, SheetView } from "./types";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 
@@ -36,6 +37,7 @@ export async function persistAndReply(
 }
 
 export async function finishMatch(client: DreemyClient, liveId: string, state: MatchState): Promise<void> {
+    if (isStreetLiveId(liveId)) return;
     const live = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
     if (!live) return;
     await client.prisma.dreemyrp_fixtures.update({
@@ -77,10 +79,10 @@ export async function requireLive(
 ): Promise<{ error: string } | { sheet: SheetView; liveId: string; state: MatchState; clubId: string }> {
     const sheet = await loadSheetView(client, _interaction.user.id);
     if (!sheet) return { error: "Crie a ficha com `/ficha criar`." };
-    const row = await getSheet(client, _interaction.user.id);
-    if (row && row.injuryGames > 0) return { error: `Você está lesionado por mais ${row.injuryGames} jogo(s).` };
     const live = await liveForUser(client, _interaction.user.id);
     if (!live) return { error: "Seu clube não tem partida ao vivo. Use `/partida iniciar`." };
+    const row = await getSheet(client, _interaction.user.id);
+    if (!live.street && row && row.injuryGames > 0) return { error: `Você está lesionado por mais ${row.injuryGames} jogo(s).` };
     return { sheet, ...live };
 }
 

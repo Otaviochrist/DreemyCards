@@ -159,3 +159,25 @@ model dreemyrp_lives {
   state     Json
   updatedAt DateTime @updatedAt
 }
+
+model dreemyrp_street_matches {
+  uuid         String   @id @default(cuid())
+  challengerId String
+  challengedId String?
+  homeCaptain  String
+  awayCaptain  String?
+  homePlayers  String[]
+  awayPlayers  String[]
+  npcConst     Int      @default(0)
+  state        Json?
+  status       String   @default("lobby")
+  messageId    String?
+  channelId    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([challengerId, status])
+  @@index([challengedId, status])
+  @@index([homeCaptain, status])
+  @@index([awayCaptain, status])
+}

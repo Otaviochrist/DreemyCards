@@ -5,9 +5,10 @@ import Command from "../../controllers/commandStructure";
 import { RARITY_LABEL } from "../../config/economy";
 import { collectButtons } from "../../controllers/collectorController";
 import { POSITION_NAMES } from "../../controllers/formationController";
-import { calculatePlayer, ownedPlayers, resolvePlayerPosition } from "../../controllers/playersManager";
+import { calculatePlayer, ownedPlayers } from "../../controllers/playersManager";
 import { RARIDADES, type Player, type Posicao, type Raridade } from "../../types/player";
 import { COLORS, MESSAGES, brandFooter, replyError } from "../../ui/theme";
+import { euroDots, PACK_RULE } from "../../controllers/packUi";
 
 const PAGE_SIZE = 8;
 
@@ -39,14 +40,13 @@ export default class extends Command {
             .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
             .map(
                 (player) =>
-                    `**${player.nome}** · ${RARITY_LABEL[player.raridade] ?? player.raridade} · ${player.overall}\n` +
-                    `\`ID ${player.id}\` · ${resolvePlayerPosition(player)} · ${calculatePlayer(player, "compra").format}`,
+                    `${player.nome} · ${player.overall} OVR · ${RARITY_LABEL[player.raridade] ?? player.raridade} · ${euroDots(calculatePlayer(player, "compra").value)}`,
             );
         return new EmbedBuilder()
-            .setTitle(`[${team.timeSigla}] ${team.timeName}`)
+            .setTitle("﹑◟`📋`﹒Elenco - DreemyCards﹐﹢")
             .setColor(COLORS.neutral)
             .setDescription(
-                `Página ${page}/${totalPages} · ${players.length} cartas${filterLabel}\n\n${lines.join("\n\n") || "Nenhuma carta."}`,
+                `${PACK_RULE}\n\n**[${team.timeSigla}] ${team.timeName}** · ${players.length} cartas${filterLabel} · ${page}/${totalPages}\n\n*_ ${lines.join("\n")}\n_*\n\n${PACK_RULE}`,
             )
             .setFooter(brandFooter(client, "Venda com /shop vender"));
     }

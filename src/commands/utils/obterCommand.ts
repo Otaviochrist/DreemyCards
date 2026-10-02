@@ -6,20 +6,21 @@ import { OBTER, RARITY_LABEL } from "../../config/economy";
 import { collectButtons } from "../../controllers/collectorController";
 import { addMoney, awardCards, claimCooldown } from "../../controllers/economyManager";
 import { calculatePlayer, generatePlayers, resolvePlayerPosition } from "../../controllers/playersManager";
-import { formatCooldown } from "../../controllers/packUi";
+import { formatCooldown, euroDots, PACK_RULE } from "../../controllers/packUi";
 import type { Player } from "../../types/player";
-import { COLORS, MESSAGES, RARITY_COLORS, brandFooter, replyError } from "../../ui/theme";
+import { COLORS, MESSAGES, RARITY_COLORS, brandFooter, replyError, sceneBody, sceneErrorEmbed } from "../../ui/theme";
 
 function cardEmbed(client: DreemyClient, player: Player, extra: string[] = [], color?: number, footerSuffix = "Obter"): EmbedBuilder {
+    const rarity = RARITY_LABEL[player.raridade] ?? player.raridade;
+    const pos = resolvePlayerPosition(player);
     return new EmbedBuilder()
-        .setTitle(`${player.nome} · ${player.overall}`)
-        .setColor(color ?? RARITY_COLORS[player.raridade] ?? COLORS.brand)
+        .setTitle("﹑◟`🎴`﹒Obter - DreemyCards﹐﹢")
+        .setColor(color ?? RARITY_COLORS[player.raridade] ?? COLORS.win)
         .setDescription(
-            [
-                `${RARITY_LABEL[player.raridade] ?? player.raridade} · ${resolvePlayerPosition(player)} · ${player.pais}`,
-                `Habilidade **${player.habilidade}** · ID \`${player.id}\``,
-                ...(extra.length ? ["", ...extra] : []),
-            ].join("\n"),
+            `${PACK_RULE}\n\n*_ ${player.nome} · ${rarity} · ${player.overall} OVR _*\n\n${sceneBody(`${player.nome} entra para a coleção.`, [
+                `${pos} · ${player.pais}`,
+                ...extra,
+            ])}\n\n${PACK_RULE}`,
         )
         .setImage(player.foto_card || null)
         .setFooter(brandFooter(client, footerSuffix));
@@ -43,7 +44,9 @@ export default class extends Command {
 
         if (!(await claimCooldown(client, interaction.user.id, "obterCooldown", OBTER.cooldownMs))) {
             const remaining = Number(user.obterCooldown) - Date.now();
-            return replyError(interaction, `Você está em cooldown. Disponível em ${formatCooldown(remaining)}.`);
+            return interaction.reply({
+                embeds: [sceneErrorEmbed({ title: "Obter bloqueado", cause: `Disponível em ${formatCooldown(remaining)}.`, command: "/obter" })],
+            });
         }
 
         const sell = calculatePlayer(player, "venda");
@@ -55,23 +58,24 @@ export default class extends Command {
                 .setCustomId(saveId)
                 .setLabel(alreadyOwned ? "Salvar (repetida)" : "Salvar no elenco")
                 .setStyle(ButtonStyle.Primary),
-            new ButtonBuilder().setCustomId(sellId).setLabel(`Vender por ${sell.format}`).setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(sellId).setLabel(`Vender por ${euroDots(sell.value)}`).setStyle(ButtonStyle.Secondary),
         );
         const seconds = OBTER.decisionTimeoutMs / 1000;
-        const offerNotes = [`Venda **${sell.format}**`, ...(alreadyOwned ? ["Já tens esta carta: salvar vende automaticamente."] : [])];
+        const offerNotes = [`Venda **${euroDots(sell.value)}**`, ...(alreadyOwned ? ["Já tens esta carta: salvar vende automaticamente."] : [])];
         const response = await interaction.reply({
-            embeds: [cardEmbed(client, player, offerNotes, undefined, `Obter · ${seconds}s sem escolha, guarda`)],
+            embeds: [cardEmbed(client, player, offerNotes, undefined, `Obter · ${seconds}s para decidir`)],
             components: [row],
             withResponse: true,
         });
         const message = response.resource?.message;
         if (!message) return;
 
+        let settled = false;
         const save = async () => {
             const result = await awardCards(client, interaction.user.id, [{ id: player.id, resaleValue: sell.value }]);
             const duplicate = result?.duplicates.has(player.id) ?? false;
             return duplicate
-                ? cardEmbed(client, player, [`Repetida · vendida por **${sell.format}**.`], COLORS.warning)
+                ? cardEmbed(client, player, [`Repetida · vendida por **${euroDots(sell.value)}**.`], COLORS.warning)
                 : cardEmbed(client, player, ["Entrou na sua coleção."], COLORS.success);
         };
 
@@ -82,18 +86,21 @@ export default class extends Command {
             customIds: [saveId, sellId],
             time: OBTER.decisionTimeoutMs,
             onCollect: async (button) => {
+                if (settled) return;
+                settled = true;
                 if (button.customId === saveId) {
                     await button.editReply({ embeds: [await save()], components: [] });
                     return;
                 }
                 await addMoney(client, interaction.user.id, sell.value);
                 await button.editReply({
-                    embeds: [cardEmbed(client, player, [`Vendida por **${sell.format}**.`], COLORS.success)],
+                    embeds: [cardEmbed(client, player, [`Vendida por **${euroDots(sell.value)}**.`], COLORS.success)],
                     components: [],
                 });
             },
             onEnd: async (_collected, reason) => {
-                if (reason !== "time") return;
+                if (reason !== "time" || settled) return;
+                settled = true;
                 await interaction.editReply({ embeds: [await save()], components: [] });
             },
         });

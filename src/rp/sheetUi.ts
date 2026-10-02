@@ -75,7 +75,7 @@ function attrLine(sheet: dreemyrp_sheets, attr: RpAttr): string {
     const dice = parseDice(sheet.dice);
     const trained = sheet.trained.includes(attr);
     const chip = trained ? "  `T`" : "";
-    return `${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}  ·  d${dice[attr]}${chip}`;
+    return `> ${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}  ·  d${dice[attr]}${chip}`;
 }
 
 export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_sheets, page = 0): EmbedBuilder {

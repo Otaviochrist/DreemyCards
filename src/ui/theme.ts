@@ -13,6 +13,7 @@ export const BRAND = "DreemyCards";
 export const COLORS = {
     brand: 0x6c5ce7,
     neutral: 0x1c1c1c,
+    money: 0x1f8f5f,
     success: 0x2ecc71,
     warning: 0xf39c12,
     danger: 0xe74c3c,

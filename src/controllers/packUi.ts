@@ -7,12 +7,12 @@ import { calculatePlayer, resolvePlayerPosition } from "./playersManager";
 
 export { formatMoney };
 
-function euroDots(value: number | bigint): string {
+export function euroDots(value: number | bigint): string {
     const digits = value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
     return `€ ${digits}`;
 }
 
-const PACK_RULE = "_**〣ㆍ—  ┈┈ ┈ ┈ ┈ ㆍ◜`⚽`◞ㆍ┈ ┈ ┈ ┈┈  —ㆍ〣**_";
+export const PACK_RULE = "_**〣ㆍ—  ┈┈ ┈ ┈ ┈ ㆍ◜`⚽`◞ㆍ┈ ┈ ┈ ┈┈  —ㆍ〣**_";
 
 export function packHubEmbed(saldo: bigint, client: Client): EmbedBuilder {
     const paid = Object.values(PAID_PACKS).map(

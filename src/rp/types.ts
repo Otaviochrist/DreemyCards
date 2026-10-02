@@ -1,6 +1,13 @@
-import type { RpAttr, RpPosition, RpSkillId } from "../config/rp";
+import type { DRIBBLE_STARS, RpAttr, RpPosition, RpSkillId } from "../config/rp";
 
 export type Side = "human" | "npc";
+
+export type StreetSide = "home" | "away";
+
+export type StreetLobbyState = {
+    ready: { home: boolean; away: boolean };
+    invited: Record<string, StreetSide>;
+};
 
 export type DiceMap = Record<RpAttr, number>;
 
@@ -42,6 +49,30 @@ export type MatchState = {
     npcConst: number;
     endedReason: "fulltime" | "wo" | null;
 };
+
+export type StreetMatchState = MatchState & {
+    matchType: "street";
+    homePlayers: string[];
+    awayPlayers: string[];
+    homeCaptain: string;
+    awayCaptain: string;
+    pendingControllerId: string | null;
+    pendingSide: StreetSide | null;
+    pendingSince: number | null;
+    pendingAction: StreetPendingAction | null;
+    rolloverOffered: boolean;
+};
+
+export type StreetAction =
+    | { kind: "pass"; pass: "short" | "long" }
+    | { kind: "run" }
+    | { kind: "control" }
+    | { kind: "dribble"; dribble: keyof typeof DRIBBLE_STARS }
+    | { kind: "shot"; placed: boolean }
+    | { kind: "header"; header: "chute" | "dominio" | "passe" }
+    | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "gkLaunch" };
+
+export type StreetPendingAction = { actorId: string; action: StreetAction };
 
 export function emptyDice(value = 12): DiceMap {
     return {
@@ -88,5 +119,29 @@ export function kickoffState(scheduledId: string, npcConst: number, now = Date.n
         lastActionAt: now,
         npcConst,
         endedReason: null,
+    };
+}
+
+export function streetKickoffState(
+    matchId: string,
+    homeCaptain: string,
+    awayCaptain: string,
+    homePlayers: string[],
+    awayPlayers: string[],
+    npcConst: number,
+    now = Date.now(),
+): StreetMatchState {
+    return {
+        ...kickoffState(matchId, npcConst, now),
+        matchType: "street",
+        homePlayers,
+        awayPlayers,
+        homeCaptain,
+        awayCaptain,
+        pendingControllerId: null,
+        pendingSide: null,
+        pendingSince: null,
+        pendingAction: null,
+        rolloverOffered: false,
     };
 }

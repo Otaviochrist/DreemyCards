@@ -46,6 +46,12 @@ function npcFaces(sheet: SheetView, attr: RpAttr, npcConst: number): number {
     return npcDie(faces(sheet, attr), npcConst);
 }
 
+/** Opposing roll: the human defender's sheet when given, otherwise the NPC die. */
+function oppose(sheet: SheetView, attr: RpAttr, state: MatchState, opponent: SheetView | null): { faces: number; bonus: number } {
+    if (opponent) return { faces: faces(opponent, attr), bonus: bonus(opponent, attr, state.sector) };
+    return { faces: npcFaces(sheet, attr, state.npcConst), bonus: 0 };
+}
+
 function actorOf(sheet: SheetView): ActorRef {
     return { kind: "sheet", sheetId: sheet.id, controllerId: sheet.discordId };
 }
@@ -68,6 +74,7 @@ export function applyPass(
     kind: "short" | "long",
     target: ActorRef | null,
     random: () => number = Math.random,
+    opponent: SheetView | null = null,
 ): EngineResult {
     if (kind === "long" && state.consecutiveLongPass)
         return { ok: false, error: "Passe longo não pode ser usado duas vezes seguidas.", state };
@@ -77,7 +84,8 @@ export function applyPass(
         return { ok: true, state: woIfStale(state, Date.now(), WO_MS), text: narrate(woIfStale(state, Date.now(), WO_MS), LINES.wo()) };
     if (blocked) return { ok: false, error: blocked, state };
     const pass = totalRoll(faces(sheet, "passe"), bonus(sheet, "passe", state.sector), random);
-    const npcBlock = totalRoll(npcFaces(sheet, "desarme", state.npcConst), 0, random);
+    const block = oppose(sheet, "desarme", state, opponent);
+    const npcBlock = totalRoll(block.faces, block.bonus, random);
     const { state: next, outcome } = completePass(state, actorOf(sheet), kind, pass.total, npcBlock.total, target);
     if (outcome === "complete")
         return { ok: true, state: next, text: narrate(next, LINES.passOk(kind === "short" ? "curto" : "longo", pass.total)) };
@@ -85,7 +93,12 @@ export function applyPass(
     return { ok: true, state: next, text: narrate(next, LINES.passOut(pass.total)) };
 }
 
-export function applyRun(state: MatchState, sheet: SheetView, random: () => number = Math.random): EngineResult {
+export function applyRun(
+    state: MatchState,
+    sheet: SheetView,
+    random: () => number = Math.random,
+    opponent: SheetView | null = null,
+): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
     if (blocked === "wo")
@@ -97,7 +110,8 @@ export function applyRun(state: MatchState, sheet: SheetView, random: () => numb
         return { ok: true, state: next, text: narrate(next, LINES.runFail(run.total)) };
     }
     const next = succeedRun(state, actorOf(sheet));
-    const duel = duelHigher(faces(sheet, "drible"), npcFaces(sheet, "desarme", state.npcConst), bonus(sheet, "drible"), 0, random);
+    const tackle = oppose(sheet, "desarme", state, opponent);
+    const duel = duelHigher(faces(sheet, "drible"), tackle.faces, bonus(sheet, "drible"), tackle.bonus, random);
     if (duel.winner === "a") {
         const won = winDribble(next, actorOf(sheet), "pos-correr");
         return { ok: true, state: won, text: narrate(won, `${LINES.runOk(run.total)} ${LINES.dribbleWin(duel.a)}`) };
@@ -154,6 +168,7 @@ export function applyShot(
     placed: boolean,
     defenderBlocks: boolean,
     random: () => number = Math.random,
+    opponent: SheetView | null = null,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -167,7 +182,8 @@ export function applyShot(
         const next = isolatedShot(state, defenderBlocks);
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
-    const gk = totalRoll(npcDie(faces(sheet, "defesaGk"), state.npcConst), 0, random);
+    const keeper = oppose(sheet, "defesaGk", state, opponent);
+    const gk = totalRoll(keeper.faces, keeper.bonus, random);
     const next = finishShot(state, shot.total, gk.total);
     const kind = resolveGk(shot.total, gk.total);
     const line =
@@ -184,6 +200,7 @@ export function applyHeader(
     sheet: SheetView,
     kind: "chute" | "dominio" | "passe",
     random: () => number = Math.random,
+    opponent: SheetView | null = null,
 ): EngineResult {
     if (!legalHeader(state)) return { ok: false, error: "Cabeceio só após lançamento do GK ou passe longo (bola alta).", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -216,7 +233,8 @@ export function applyHeader(
         const next = isolatedShot(tickOffensive({ ...state, needsControl: false }), false);
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
-    const gk = totalRoll(npcDie(faces(sheet, "defesaGk"), state.npcConst), 0, random);
+    const keeper = oppose(sheet, "defesaGk", state, opponent);
+    const gk = totalRoll(keeper.faces, keeper.bonus, random);
     const next = finishShot({ ...state, needsControl: false, aerial: false }, roll.total, gk.total);
     const kindGk = resolveGk(roll.total, gk.total);
     const line =
@@ -233,6 +251,7 @@ export function applySetPiece(
     sheet: SheetView,
     kind: "fk" | "pen" | "throwin" | "gkLaunch",
     random: () => number = Math.random,
+    opponent: SheetView | null = null,
 ): EngineResult {
     if (kind === "throwin" && state.deadBall !== "throwin" && state.deadBall !== "kickoff") {
         /* lateral also allowed after throwin flag */
@@ -276,7 +295,8 @@ export function applySetPiece(
         if (state.deadBall !== "pen" && state.sector !== 6 && state.sector !== 7)
             return { ok: false, error: "Não há pênalti agora.", state };
         const roll = totalRoll(faces(sheet, "penalti"), bonus(sheet, "penalti"), random);
-        const gk = totalRoll(npcDie(faces(sheet, "defesaPenalti"), state.npcConst), 0, random);
+        const keeper = oppose(sheet, "defesaPenalti", state, opponent);
+        const gk = totalRoll(keeper.faces, keeper.bonus, random);
         if (!hitsMin(roll.total, MINIMA.penalti))
             return {
                 ok: true,
@@ -295,7 +315,8 @@ export function applySetPiece(
                 state: turnover(tickOffensive({ ...state, deadBall: null })),
                 text: narrate(turnover(tickOffensive(state)), `Falta para fora (${roll.total}).`),
             };
-        const gk = totalRoll(npcDie(faces(sheet, "defesaFalta"), state.npcConst), 0, random);
+        const keeper = oppose(sheet, "defesaFalta", state, opponent);
+        const gk = totalRoll(keeper.faces, keeper.bonus, random);
         const next = finishShot({ ...state, deadBall: null, phase: "open" }, roll.total, gk.total);
         return { ok: true, state: next, text: narrate(next, `Cobrança ${roll.total} vs ${gk.total}.`) };
     }
