@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">DreemyCards A Sol</title>
+  <g id="symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="172.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M84.98 157.19L18.96 113.52L33.85 71.11L93.66 142.15ZM98.15 137.66L44.00 56.98L83.98 27.19L113.19 128.98ZM119.32 127.34L101.91 21.14L154.09 21.14L136.68 127.34ZM142.81 128.98L172.02 27.19L212.00 56.98L157.85 137.66ZM162.34 142.15L222.15 71.11L237.04 113.52L171.02 157.19Z"/>
+  </g>
+</svg>

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="840" viewBox="0 0 1600 840"><defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="1600" height="840" fill="#f7f7f4"/><text x="60" y="78" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#161616">DreemyCards — conceitos 2 (abstrato BR)</text><text x="60" y="116" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="20" fill="#6b6b6b">Concepts for review — pick a direction (or tell me what you like in each).</text><rect x="60" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#161616" stroke-width="2"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="90" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title id="c0-title">DreemyCards A Sol</title>
+  <g id="c0-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="172.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M84.98 157.19L18.96 113.52L33.85 71.11L93.66 142.15ZM98.15 137.66L44.00 56.98L83.98 27.19L113.19 128.98ZM119.32 127.34L101.91 21.14L154.09 21.14L136.68 127.34ZM142.81 128.98L172.02 27.19L212.00 56.98L157.85 137.66ZM162.34 142.15L222.15 71.11L237.04 113.52L171.02 157.19Z"/>
+  </g>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="90" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="s064-title">DreemyCards A Sol</title>
+  <g id="s064-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="172.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M84.98 157.19L18.96 113.52L33.85 71.11L93.66 142.15ZM98.15 137.66L44.00 56.98L83.98 27.19L113.19 128.98ZM119.32 127.34L101.91 21.14L154.09 21.14L136.68 127.34ZM142.81 128.98L172.02 27.19L212.00 56.98L157.85 137.66ZM162.34 142.15L222.15 71.11L237.04 113.52L171.02 157.19Z"/>
+  </g>
+</svg>
+</g><text x="122" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="180" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="s032-title">DreemyCards A Sol</title>
+  <g id="s032-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="172.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M84.98 157.19L18.96 113.52L33.85 71.11L93.66 142.15ZM98.15 137.66L44.00 56.98L83.98 27.19L113.19 128.98ZM119.32 127.34L101.91 21.14L154.09 21.14L136.68 127.34ZM142.81 128.98L172.02 27.19L212.00 56.98L157.85 137.66ZM162.34 142.15L222.15 71.11L237.04 113.52L171.02 157.19Z"/>
+  </g>
+</svg>
+</g><text x="196" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="238" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="s016-title">DreemyCards A Sol</title>
+  <g id="s016-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="172.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M84.98 157.19L18.96 113.52L33.85 71.11L93.66 142.15ZM98.15 137.66L44.00 56.98L83.98 27.19L113.19 128.98ZM119.32 127.34L101.91 21.14L154.09 21.14L136.68 127.34ZM142.81 128.98L172.02 27.19L212.00 56.98L157.85 137.66ZM162.34 142.15L222.15 71.11L237.04 113.52L171.02 157.19Z"/>
+  </g>
+</svg>
+</g><text x="246" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="90.0" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">A · Sol</text><text x="90.0" y="664" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#161616" letter-spacing="1.5">RECOMMENDED</text><text x="90.0" y="698" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Sol de horizonte, faixas do pôster no</text><text x="90.0" y="724" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">disco.</text><rect x="562.667" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="592.667" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title id="c1-title">DreemyCards B Semente</title>
+  <g id="c1-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<path fill="#F4F0E4" d="M128.00 56.00A78.0 78.0 0 0 1 128.00 200.00A78.0 78.0 0 0 1 128.00 56.00Z"/>
+  </g>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="592.667" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="s164-title">DreemyCards B Semente</title>
+  <g id="s164-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<path fill="#F4F0E4" d="M128.00 56.00A78.0 78.0 0 0 1 128.00 200.00A78.0 78.0 0 0 1 128.00 56.00Z"/>
+  </g>
+</svg>
+</g><text x="624.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="682.667" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="s132-title">DreemyCards B Semente</title>
+  <g id="s132-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<path fill="#F4F0E4" d="M128.00 56.00A78.0 78.0 0 0 1 128.00 200.00A78.0 78.0 0 0 1 128.00 56.00Z"/>
+  </g>
+</svg>
+</g><text x="698.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="740.667" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="s116-title">DreemyCards B Semente</title>
+  <g id="s116-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<path fill="#F4F0E4" d="M128.00 56.00A78.0 78.0 0 0 1 128.00 200.00A78.0 78.0 0 0 1 128.00 56.00Z"/>
+  </g>
+</svg>
+</g><text x="748.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="592.6666666666667" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">B · Semente</text><text x="592.6666666666667" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Vesica: semente/quedas, sem fruto.</text><rect x="1065.33" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1095.33" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title id="c2-title">DreemyCards C Cartaz</title>
+  <g id="c2-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="84.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M171.02 98.81L237.04 142.48L222.15 184.89L162.34 113.85ZM157.85 118.34L212.00 199.02L172.02 228.81L142.81 127.02ZM136.68 128.66L154.09 234.86L101.91 234.86L119.32 128.66ZM113.19 127.02L83.98 228.81L44.00 199.02L98.15 118.34ZM93.66 113.85L33.85 184.89L18.96 142.48L84.98 98.81Z"/>
+  </g>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1095.33" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title id="s264-title">DreemyCards C Cartaz</title>
+  <g id="s264-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="84.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M171.02 98.81L237.04 142.48L222.15 184.89L162.34 113.85ZM157.85 118.34L212.00 199.02L172.02 228.81L142.81 127.02ZM136.68 128.66L154.09 234.86L101.91 234.86L119.32 128.66ZM113.19 127.02L83.98 228.81L44.00 199.02L98.15 118.34ZM93.66 113.85L33.85 184.89L18.96 142.48L84.98 98.81Z"/>
+  </g>
+</svg>
+</g><text x="1127.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1185.33" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title id="s232-title">DreemyCards C Cartaz</title>
+  <g id="s232-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="84.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M171.02 98.81L237.04 142.48L222.15 184.89L162.34 113.85ZM157.85 118.34L212.00 199.02L172.02 228.81L142.81 127.02ZM136.68 128.66L154.09 234.86L101.91 234.86L119.32 128.66ZM113.19 127.02L83.98 228.81L44.00 199.02L98.15 118.34ZM93.66 113.85L33.85 184.89L18.96 142.48L84.98 98.81Z"/>
+  </g>
+</svg>
+</g><text x="1201.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title" viewBox="0 0 256 256" x="1243.33" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title id="s216-title">DreemyCards C Cartaz</title>
+  <g id="s216-symbol">
+    <circle cx="128" cy="128" r="112" fill="#111111"/>
+<circle cx="128.0" cy="84.0" r="46.0" fill="#F4F0E4"/>
+<path fill="#F4F0E4" d="M171.02 98.81L237.04 142.48L222.15 184.89L162.34 113.85ZM157.85 118.34L212.00 199.02L172.02 228.81L142.81 127.02ZM136.68 128.66L154.09 234.86L101.91 234.86L119.32 128.66ZM113.19 127.02L83.98 228.81L44.00 199.02L98.15 118.34ZM93.66 113.85L33.85 184.89L18.96 142.48L84.98 98.81Z"/>
+  </g>
+</svg>
+</g><text x="1251.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="1095.3333333333335" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">C · Cartaz</text><text x="1095.3333333333335" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Sol no alto, o céu da ref.</text></svg>
