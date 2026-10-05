@@ -19,19 +19,18 @@ function replyPublicStatus(interaction: ChatInputCommandInteraction, message: st
     });
 }
 
-function rotationForOfficial(state: MatchState, discordIds: string[]): string {
+function rotationForOfficial(state: MatchState, discordIds: string[], blockedDiscordId: string | null): string {
     if (state.phase === "ended") return "Inaptos: partida encerrada.";
     if (state.possession !== "human") return "Inaptos: seu time está sem posse.";
     if (state.phase === "await_dribble") {
         const actor = state.ballHolder?.kind === "sheet" ? state.ballHolder.controllerId : null;
         return actor ? `Apto para o drible: <@${actor}> · Inaptos: demais jogadores aguardam.` : "Aguardando o jogador da bola.";
     }
-    const blocked = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
-    const apt = discordIds.filter((id) => id !== blocked).map((id) => `<@${id}>`);
-    return `Aptos: ${apt.length ? apt.join(", ") : "ninguém"} · Inaptos pelo rodízio: ${blocked ? `<@${blocked}>` : "ninguém"}.`;
+    const apt = discordIds.filter((id) => id !== blockedDiscordId).map((id) => `<@${id}>`);
+    return `Aptos: ${apt.length ? apt.join(", ") : "ninguém"} · Inaptos pelo rodízio: ${blockedDiscordId ? `<@${blockedDiscordId}>` : "ninguém"}.`;
 }
 
-function rotationForStreet(state: StreetMatchState, side: "home" | "away"): string {
+function rotationForStreet(state: StreetMatchState, side: "home" | "away", blockedDiscordId: string | null): string {
     const players = side === "home" ? state.homePlayers : state.awayPlayers;
     const label = side === "home" ? "Casa" : "Fora";
     if (state.phase === "ended") return `${label}: inaptos, partida encerrada.`;
@@ -43,9 +42,8 @@ function rotationForStreet(state: StreetMatchState, side: "home" | "away"): stri
         const actor = state.ballHolder?.kind === "sheet" ? state.ballHolder.controllerId : null;
         return `${label}: ${actor && players.includes(actor) ? `apto para o drible <@${actor}>` : "aguardando o jogador da bola"}; demais inaptos.`;
     }
-    const blocked = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
-    const apt = players.filter((id) => id !== blocked).map((id) => `<@${id}>`);
-    return `${label}: aptos ${apt.length ? apt.join(", ") : "ninguém"} · inaptos pelo rodízio ${blocked && players.includes(blocked) ? `<@${blocked}>` : "ninguém"}.`;
+    const apt = players.filter((id) => id !== blockedDiscordId).map((id) => `<@${id}>`);
+    return `${label}: aptos ${apt.length ? apt.join(", ") : "ninguém"} · inaptos pelo rodízio ${blockedDiscordId && players.includes(blockedDiscordId) ? `<@${blockedDiscordId}>` : "ninguém"}.`;
 }
 
 export default class extends Command {
@@ -116,13 +114,15 @@ export default class extends Command {
         const roster = await clubRoster(client, pack.club.uuid);
         const sheets = await Promise.all(roster.map((member) => getSheet(client, member.discordId)));
         const injured = sheets.filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames)).map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
+        const blockedSheetId = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
+        const blockedDiscordId = sheets.find((sheet) => sheet?.uuid === blockedSheetId)?.discordId ?? null;
         const next = state.phase === "await_dribble" ? "o mesmo jogador deve usar /drible" : state.phase === "await_control" ? "/dominar ou /cabeceio" : state.phase;
         return replyPublicStatus(
             interaction,
             "**Partida oficial**\n" +
                 `Placar: **${state.humanGoals}–${state.npcGoals}** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Posse: **${state.possession === "human" ? "seu time" : "adversário"}** · Próximo: **${next}**\n` +
-                `Rodízio: ${rotationForOfficial(state, roster.map((member) => member.discordId))}\n` +
+                `Rodízio: ${rotationForOfficial(state, roster.map((member) => member.discordId), blockedDiscordId)}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
                 "Cartões: não há cartões implementados nesta partida.",
         );
@@ -138,6 +138,8 @@ export default class extends Command {
             .map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
         const viewerSide = sideOf(state, interaction.user.id);
         const possessionSide = sideInPossession(state);
+        const blockedSheetId = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
+        const blockedDiscordId = sheets.find((sheet) => sheet?.uuid === blockedSheetId)?.discordId ?? null;
         const pending = state.pendingControllerId
             ? `Defesa de <@${state.pendingControllerId}>: /defender ou botões; após 3 min, um companheiro pode rolar.`
             : "Nenhuma defesa pendente.";
@@ -160,7 +162,7 @@ export default class extends Command {
                 `Placar: **Casa ${state.humanGoals}–${state.npcGoals} Fora** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Sua posição: **${viewerSide === "home" ? "Casa" : "Fora"}** · Posse: **${possessionSide === "home" ? "Casa" : "Fora"}**\n` +
                 `Próxima ação: **${next}**\n` +
-                `Rodízio:\n${rotationForStreet(state, "home")}\n${rotationForStreet(state, "away")}\n` +
+                    `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +
                 `${pending}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
                 "Cartões: não há cartões implementados nesta partida.",
