@@ -4,8 +4,11 @@ import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { CLUB_HUMANS_MIN } from "../../config/rp";
 import { applyFitnessOnJoin } from "../../rp/play";
+import { liveForUser } from "../../rp/live";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
-import { kickoffState } from "../../rp/types";
+import { sideInPossession } from "../../rp/streetEngine";
+import { sideOf, streetMatchById, streetStateOf } from "../../rp/streetMatch";
+import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
 import { replyError, replySuccess } from "../../ui/theme";
 
@@ -66,14 +69,68 @@ export default class extends Command {
     }
 
     private async status(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const current = await liveForUser(client, interaction.user.id);
+        if (current?.street) return this.streetStatus(client, interaction, current.liveId, current.state as StreetMatchState);
+
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Sem clube.");
         const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: pack.club.uuid } });
         if (!live) return replyError(interaction, "Nenhum jogo ao vivo.");
-        const state = live.state as { humanGoals?: number; npcGoals?: number; sector?: number; half?: number; phase?: string };
+        const state = live.state as MatchState;
+        const roster = await clubRoster(client, pack.club.uuid);
+        const sheets = await Promise.all(roster.map((member) => getSheet(client, member.discordId)));
+        const injured = sheets.filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames)).map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
+        const blocked = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
+        const next = state.phase === "await_dribble" ? "o mesmo jogador deve usar /drible" : state.phase === "await_control" ? "/dominar ou /cabeceio" : state.phase;
         return replySuccess(
             interaction,
-            `Ao vivo \`${live.uuid}\`: ${state.humanGoals ?? 0}–${state.npcGoals ?? 0} · T${state.half} setor ${state.sector}/7 · ${state.phase}.`,
+            `**Partida oficial** \`${live.uuid}\`\n` +
+                `Placar: **${state.humanGoals}–${state.npcGoals}** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
+                `Posse: **${state.possession === "human" ? "seu time" : "adversário"}** · Próximo: **${next}**\n` +
+                `Rodízio: ${blocked ? `<@${blocked}> não pode iniciar o próximo lance` : "livre"}\n` +
+                `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
+                "Cartões: não há cartões implementados nesta partida.",
+        );
+    }
+
+    private async streetStatus(client: DreemyClient, interaction: ChatInputCommandInteraction, liveId: string, state: StreetMatchState) {
+        const row = await streetMatchById(client, liveId.slice("street:".length));
+        if (!row) return replyError(interaction, "Amistoso não encontrado.");
+        const allPlayers = [...new Set([...state.homePlayers, ...state.awayPlayers])];
+        const sheets = await Promise.all(allPlayers.map((discordId) => getSheet(client, discordId)));
+        const injured = sheets
+            .filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames))
+            .map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
+        const viewerSide = sideOf(state, interaction.user.id);
+        const possessionSide = sideInPossession(state);
+        const blocked = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
+        const pending = state.pendingControllerId
+            ? `Defesa de <@${state.pendingControllerId}>: /defender ou botões; após 3 min, um companheiro pode rolar.`
+            : "Nenhuma defesa pendente.";
+        const next = state.pendingControllerId
+            ? "aguardar defesa"
+            : state.phase === "await_dribble"
+              ? "o mesmo jogador deve usar /drible"
+              : state.phase === "await_control"
+                ? "/dominar ou /cabeceio"
+                : state.phase === "dead"
+                  ? "/bola-parada"
+                  : state.phase === "ended"
+                    ? "partida encerrada"
+                    : possessionSide === viewerSide
+                      ? "/passe, /correr, /drible, /chute..."
+                      : "aguardar a posse ou defender";
+        const rotation = blocked && !(state.phase === "await_dribble" && state.ballHolder?.kind === "sheet") ? `<@${blocked}> não pode iniciar o próximo lance` : "livre";
+        return replySuccess(
+            interaction,
+            `**Amistoso de rua** \`${row.uuid}\`\n` +
+                `Placar: **Casa ${state.humanGoals}–${state.npcGoals} Fora** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
+                `Sua posição: **${viewerSide === "home" ? "Casa" : "Fora"}** · Posse: **${possessionSide === "home" ? "Casa" : "Fora"}**\n` +
+                `Próxima ação: **${next}**\n` +
+                `Rodízio: ${rotation}\n` +
+                `${pending}\n` +
+                `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
+                "Cartões: não há cartões implementados nesta partida.",
         );
     }
 }
