@@ -1,5 +1,7 @@
 import { validateTeam } from "../src/components/registerComponents";
 import { adminGuildIds, isConfiguredAdminGuild } from "../src/security/authorization";
+import { audit } from "../src/security/audit";
+import { checkRateLimit, resetRateLimit } from "../src/security/rateLimit.redis";
 import { consumeCooldown, resetCooldown } from "../src/security/rateLimit";
 
 describe("validateTeam", () => {
@@ -54,5 +56,48 @@ describe("consumeCooldown", () => {
         consumeCooldown("r", "u1", 1000, 0);
         resetCooldown("r", "u1");
         expect(consumeCooldown("r", "u1", 1000, 10)).toBe(0);
+    });
+});
+
+describe("audit", () => {
+    it("does not leak raw user ids in logs", async () => {
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+        const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+        const client = {
+            prisma: {
+                dreemycards_audit: { create: jest.fn().mockResolvedValue({}) },
+            },
+        } as any;
+
+        await audit(client, {
+            actorId: "user-123",
+            action: "match.result",
+            targetId: "target-456",
+            details: { matchId: "match-789" },
+        });
+
+        expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("[audit] match.result -> [REDACTED]"));
+        expect(logSpy.mock.calls[0][0]).not.toContain("user-123");
+        expect(logSpy.mock.calls[0][0]).not.toContain("target-456");
+        expect(errorSpy).not.toHaveBeenCalled();
+
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+    });
+});
+
+describe("checkRateLimit", () => {
+    it("works with the in-memory fallback when Redis is unavailable", async () => {
+        await resetRateLimit("match", "u1");
+        const first = await checkRateLimit({ action: "match", userId: "u1", limit: 2, windowMs: 1000 });
+        const second = await checkRateLimit({ action: "match", userId: "u1", limit: 2, windowMs: 1000 });
+        const third = await checkRateLimit({ action: "match", userId: "u1", limit: 2, windowMs: 1000 });
+
+        expect(first.allowed).toBe(true);
+        expect(second.allowed).toBe(true);
+        expect(third.allowed).toBe(false);
+        expect(third.resetIn).toBeGreaterThan(0);
+
+        await resetRateLimit("match", "u1");
     });
 });
