@@ -4,9 +4,9 @@ import path from "node:path";
 import DreemyClient from "./client";
 import { connect, prisma } from "./controllers/databaseProvider";
 import { cards2client } from "./controllers/playersManager";
+import { validateRuntimeEnvironment } from "./security/env";
 
-const token = process.env.DISCORD_TOKEN ?? process.env.MAIN_TOKEN;
-if (!token) throw new Error("DISCORD_TOKEN ou MAIN_TOKEN não foi definido.");
+const { token } = validateRuntimeEnvironment();
 
 process.on("unhandledRejection", (reason: unknown) => {
     console.error("[process] promessa rejeitada sem tratamento:", reason);

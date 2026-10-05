@@ -1,6 +1,7 @@
 import { validateTeam } from "../src/components/registerComponents";
-import { adminGuildIds, isConfiguredAdminGuild } from "../src/security/authorization";
+import { adminGuildIds, isConfiguredAdminGuild, isDiscordSnowflake } from "../src/security/authorization";
 import { audit } from "../src/security/audit";
+import { validateRuntimeEnvironment } from "../src/security/env";
 import { checkRateLimit, resetRateLimit } from "../src/security/rateLimit.redis";
 import { consumeCooldown, resetCooldown } from "../src/security/rateLimit";
 
@@ -29,11 +30,11 @@ describe("admin guilds", () => {
     });
 
     it("combines DISCORD_GUILD_ID and ADMIN_GUILD_IDS", () => {
-        process.env.DISCORD_GUILD_ID = "1";
-        process.env.ADMIN_GUILD_IDS = "2, 3,";
-        expect([...adminGuildIds()]).toEqual(["1", "2", "3"]);
-        expect(isConfiguredAdminGuild("3")).toBe(true);
-        expect(isConfiguredAdminGuild("4")).toBe(false);
+        process.env.DISCORD_GUILD_ID = "1234567890";
+        process.env.ADMIN_GUILD_IDS = "2234567890, 3234567890,";
+        expect([...adminGuildIds()]).toEqual(["1234567890", "2234567890", "3234567890"]);
+        expect(isConfiguredAdminGuild("3234567890")).toBe(true);
+        expect(isConfiguredAdminGuild("4234567890")).toBe(false);
         expect(isConfiguredAdminGuild(null)).toBe(false);
     });
 
@@ -41,6 +42,22 @@ describe("admin guilds", () => {
         delete process.env.DISCORD_GUILD_ID;
         delete process.env.ADMIN_GUILD_IDS;
         expect(isConfiguredAdminGuild("1")).toBe(false);
+    });
+
+    it("ignores malformed or empty guild ids", () => {
+        process.env.DISCORD_GUILD_ID = "abc";
+        process.env.ADMIN_GUILD_IDS = " , 12345, 9876543210, not-a-guild";
+        expect([...adminGuildIds()]).toEqual(["9876543210"]);
+        expect(isConfiguredAdminGuild("abc")).toBe(false);
+        expect(isConfiguredAdminGuild("9876543210")).toBe(true);
+    });
+
+    it("accepts valid Discord snowflakes and rejects malformed IDs", () => {
+        expect(isDiscordSnowflake("1234567890")).toBe(true);
+        expect(isDiscordSnowflake("9876543210")).toBe(true);
+        expect(isDiscordSnowflake("abc")).toBe(false);
+        expect(isDiscordSnowflake("12345")).toBe(false);
+        expect(isDiscordSnowflake(null)).toBe(false);
     });
 });
 
@@ -99,5 +116,25 @@ describe("checkRateLimit", () => {
         expect(third.resetIn).toBeGreaterThan(0);
 
         await resetRateLimit("match", "u1");
+    });
+});
+
+describe("validateRuntimeEnvironment", () => {
+    const originalEnv = { ...process.env };
+
+    afterEach(() => {
+        process.env = { ...originalEnv };
+    });
+
+    it("requires all critical runtime values and does not echo secrets in the error", () => {
+        delete process.env.DISCORD_TOKEN;
+        delete process.env.MAIN_TOKEN;
+        delete process.env.DATABASE_URL;
+        expect(() => validateRuntimeEnvironment()).toThrow(/DISCORD_TOKEN|DATABASE_URL/);
+        expect(() => validateRuntimeEnvironment()).not.toThrow(/bot-.*token|postgres/);
+
+        process.env.DISCORD_TOKEN = "bot-secret-token";
+        process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/db";
+        expect(() => validateRuntimeEnvironment()).not.toThrow();
     });
 });

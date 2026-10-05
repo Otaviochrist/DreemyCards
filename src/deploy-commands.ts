@@ -4,14 +4,10 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type Command from "./controllers/commandStructure";
+import { validateDeployEnvironment } from "./security/env";
 
 function requireEnv(): { token: string; clientId: string; guildId?: string } {
-    const token = process.env.DISCORD_TOKEN ?? process.env.MAIN_TOKEN;
-    const clientId = process.env.DISCORD_CLIENT_ID;
-    if (!token || !clientId) {
-        throw new Error("DISCORD_TOKEN/MAIN_TOKEN e DISCORD_CLIENT_ID são obrigatórios para npm run deploy.");
-    }
-    return { token, clientId, guildId: process.env.DISCORD_GUILD_ID || undefined };
+    return validateDeployEnvironment();
 }
 
 async function loadCommands(directory: string): Promise<Command[]> {

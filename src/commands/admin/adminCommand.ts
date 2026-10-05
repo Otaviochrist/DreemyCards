@@ -5,7 +5,7 @@ import { ADMIN_MONEY_MAX } from "../../config/economy";
 import { clearPlayerFromLineup } from "../../controllers/economyManager";
 import { formatMatchLine, listMatchesForUser, listRecentMatches } from "../../controllers/matchHistory";
 import { audit } from "../../security/audit";
-import { isAdminInteraction } from "../../security/authorization";
+import { isAdminInteraction, isDiscordSnowflake } from "../../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, okText } from "../../ui/theme";
 
 export default class extends Command {
@@ -102,6 +102,7 @@ export default class extends Command {
         try {
             if (subCommand === "blacklist") {
                 const targetId = interaction.options.getString("blacklist_id", true).trim();
+                if (!isDiscordSnowflake(targetId)) return fail("ID de usuário inválido.");
                 const value = interaction.options.getBoolean("blacklist_boolean", true);
                 const updated = await client.prisma.dreemycards_users.updateMany({ where: { id: targetId }, data: { blacklist: value } });
                 if (updated.count === 0) return fail("Este usuário não possui um time criado.");
@@ -111,6 +112,7 @@ export default class extends Command {
 
             if (subCommand === "money") {
                 const targetId = interaction.options.getString("money_id", true).trim();
+                if (!isDiscordSnowflake(targetId)) return fail("ID de usuário inválido.");
                 const action = interaction.options.getString("money_choice", true);
                 const amount = BigInt(interaction.options.getInteger("money_amount", true));
                 const updated =
@@ -138,6 +140,7 @@ export default class extends Command {
 
             if (subCommand === "player") {
                 const targetId = interaction.options.getString("player_id", true).trim();
+                if (!isDiscordSnowflake(targetId)) return fail("ID de usuário inválido.");
                 const action = interaction.options.getString("player_choice", true);
                 const cardId = interaction.options.getString("player_rid", true).trim();
                 const user = await client.prisma.dreemycards_users.findUnique({ where: { id: targetId } });
