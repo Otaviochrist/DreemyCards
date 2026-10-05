@@ -10,7 +10,11 @@ import { sideInPossession } from "../../rp/streetEngine";
 import { sideOf, streetMatchById, streetStateOf } from "../../rp/streetMatch";
 import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
-import { replyError, replySuccess } from "../../ui/theme";
+import { okText, replyError, replySuccess } from "../../ui/theme";
+
+function replyPublicStatus(interaction: ChatInputCommandInteraction, message: string): Promise<unknown> {
+    return interaction.reply({ content: okText(message), allowedMentions: { parse: [] } });
+}
 
 export default class extends Command {
     constructor() {
@@ -62,7 +66,7 @@ export default class extends Command {
             where: { uuid: fixture.uuid },
             data: { status: "live", liveId: live.uuid },
         });
-        return replySuccess(
+        return replyPublicStatus(
             interaction,
             narrate(state, `${LINES.kickoff()} vs **${fixture.npcName}** (${fixture.competition} ${fixture.round}). ID \`${live.uuid}\`.`),
         );
@@ -82,7 +86,7 @@ export default class extends Command {
         const injured = sheets.filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames)).map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
         const blocked = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
         const next = state.phase === "await_dribble" ? "o mesmo jogador deve usar /drible" : state.phase === "await_control" ? "/dominar ou /cabeceio" : state.phase;
-        return replySuccess(
+        return replyPublicStatus(
             interaction,
             `**Partida oficial** \`${live.uuid}\`\n` +
                 `Placar: **${state.humanGoals}–${state.npcGoals}** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
