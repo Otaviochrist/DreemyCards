@@ -1,4 +1,4 @@
-import { ChatInputCommandInteraction } from "discord.js";
+import { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
@@ -10,10 +10,13 @@ import { sideInPossession } from "../../rp/streetEngine";
 import { sideOf, streetMatchById, streetStateOf } from "../../rp/streetMatch";
 import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
-import { okText, replyError, replySuccess } from "../../ui/theme";
+import { COLORS, replyError } from "../../ui/theme";
 
 function replyPublicStatus(interaction: ChatInputCommandInteraction, message: string): Promise<unknown> {
-    return interaction.reply({ content: okText(message), allowedMentions: { parse: [] } });
+    return interaction.reply({
+        embeds: [new EmbedBuilder().setTitle("Status da partida").setColor(COLORS.brand).setDescription(message)],
+        allowedMentions: { parse: [] },
+    });
 }
 
 export default class extends Command {
@@ -88,7 +91,7 @@ export default class extends Command {
         const next = state.phase === "await_dribble" ? "o mesmo jogador deve usar /drible" : state.phase === "await_control" ? "/dominar ou /cabeceio" : state.phase;
         return replyPublicStatus(
             interaction,
-            `**Partida oficial** \`${live.uuid}\`\n` +
+            "**Partida oficial**\n" +
                 `Placar: **${state.humanGoals}–${state.npcGoals}** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Posse: **${state.possession === "human" ? "seu time" : "adversário"}** · Próximo: **${next}**\n` +
                 `Rodízio: ${blocked ? `<@${blocked}> não pode iniciar o próximo lance` : "livre"}\n` +
@@ -125,9 +128,9 @@ export default class extends Command {
                       ? "/passe, /correr, /drible, /chute..."
                       : "aguardar a posse ou defender";
         const rotation = blocked && !(state.phase === "await_dribble" && state.ballHolder?.kind === "sheet") ? `<@${blocked}> não pode iniciar o próximo lance` : "livre";
-        return replySuccess(
+        return replyPublicStatus(
             interaction,
-            `**Amistoso de rua** \`${row.uuid}\`\n` +
+            "**Amistoso de rua**\n" +
                 `Placar: **Casa ${state.humanGoals}–${state.npcGoals} Fora** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Sua posição: **${viewerSide === "home" ? "Casa" : "Fora"}** · Posse: **${possessionSide === "home" ? "Casa" : "Fora"}**\n` +
                 `Próxima ação: **${next}**\n` +
