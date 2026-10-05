@@ -37,11 +37,11 @@ function collect<T extends ComponentInteraction>(
 
     collector.on("collect", async (raw) => {
         const interaction = raw as T;
+        if (!options.allowedUserIds.includes(interaction.user.id)) {
+            await interaction.reply({ content: denyText(MESSAGES.notYourButton), flags: MessageFlags.Ephemeral });
+            return;
+        }
         try {
-            if (!options.allowedUserIds.includes(interaction.user.id)) {
-                await interaction.reply({ content: denyText(MESSAGES.notYourButton), flags: MessageFlags.Ephemeral });
-                return;
-            }
             if (await isUserBlacklisted(options.client, interaction.user.id)) {
                 await interaction.reply({ content: denyText(MESSAGES.blacklisted), flags: MessageFlags.Ephemeral });
                 collector.stop("blacklisted");
@@ -57,7 +57,8 @@ function collect<T extends ComponentInteraction>(
             if (!options.multiple) collector.stop("collected");
             await options.onCollect(interaction, handle);
         } catch (error) {
-            console.error("[collector] falha ao processar componente:", error);
+            const sanitizedError = error instanceof Error ? error.message : "Erro desconhecido";
+            console.error("[collector] falha ao processar componente");
             try {
                 const payload = { content: denyText(MESSAGES.generic), flags: MessageFlags.Ephemeral } as const;
                 if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
@@ -73,7 +74,7 @@ function collect<T extends ComponentInteraction>(
     collector.on("end", (collected, reason) => {
         if (!options.onEnd) return;
         void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch((error: unknown) => {
-            console.error("[collector] falha no onEnd:", error);
+            console.error("[collector] falha no onEnd");
         });
     });
 

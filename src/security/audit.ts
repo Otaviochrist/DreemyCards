@@ -21,5 +21,6 @@ export async function audit(
     } catch (error) {
         console.error("[audit] não foi possível registrar a ação:", entry, error);
     }
-    console.log(`[audit] ${entry.actorId} ${entry.action}${entry.targetId ? ` -> ${entry.targetId}` : ""}`);
+    const sanitizedLog = `${entry.action}${entry.targetId ? ` -> ${entry.targetId}` : ""}`;
+    console.log(`[audit] ${sanitizedLog}`);
 }
