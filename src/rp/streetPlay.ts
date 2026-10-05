@@ -36,6 +36,14 @@ const ACTION_LABEL: Record<StreetAction["kind"], string> = {
     setPiece: "uma bola parada",
 };
 
+function defenseButtons(uuid: string): ActionRowBuilder<ButtonBuilder> {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Desarme").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:bloqueio`).setLabel("Bloqueio").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Carrinho").setStyle(ButtonStyle.Danger),
+    );
+}
+
 export function rolloverButton(uuid: string): ActionRowBuilder<ButtonBuilder> {
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`${ROLLOVER_PREFIX}${uuid}`).setLabel("Rolar no lugar").setStyle(ButtonStyle.Secondary),
@@ -197,7 +205,8 @@ export async function streetAct(
         return interaction.reply({
             content:
                 `<@${defender.sheet.discordId}>, <@${interaction.user.id}> tenta ${ACTION_LABEL[action.kind]}. ` +
-                "Reaja com `/defender` (desarme, bloqueio ou carrinho) em até 3 min.",
+                "Escolha a defesa em até 3 min. Depois disso, um companheiro poderá rolar no seu lugar.",
+            components: [defenseButtons(uuid)],
             allowedMentions: { users: [defender.sheet.discordId] },
         });
     }

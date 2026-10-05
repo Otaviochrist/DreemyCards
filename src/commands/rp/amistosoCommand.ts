@@ -29,6 +29,7 @@ import {
 } from "../../rp/streetMatch";
 import { isRolloverId, resolvePending, rolloverUuid } from "../../rp/streetPlay";
 import { streetKickoffState, type StreetLobbyState, type StreetSide } from "../../rp/types";
+import type { StreetDefenseKind } from "../../rp/streetEngine";
 import { replyError } from "../../ui/theme";
 
 const NPC_CONST_MAX = 5;
@@ -361,8 +362,19 @@ async function onRollover(client: DreemyClient, interaction: ButtonInteraction):
     return true;
 }
 
+async function onDefense(client: DreemyClient, interaction: ButtonInteraction, uuid: string, kind: StreetDefenseKind): Promise<boolean> {
+    const result = await resolvePending(client, uuid, interaction.user.id, kind);
+    if (!result.ok) return ephemeral(interaction, result.error);
+    await interaction.update({ content: result.text, components: [], allowedMentions: { parse: [] } });
+    return true;
+}
+
 function parseSide(value: string | undefined): StreetSide | null {
     return value === "home" || value === "away" ? value : null;
+}
+
+function parseDefenseKind(value: string | undefined): StreetDefenseKind | null {
+    return value === "desarme" || value === "bloqueio" || value === "carrinho" ? value : null;
 }
 
 /** Routes every `street:*` component; returns false when the interaction is not ours. */
@@ -371,6 +383,10 @@ export async function handleStreetComponent(client: DreemyClient, interaction: I
     if (!interaction.customId.startsWith("street:")) return false;
     if (interaction.isButton() && isRolloverId(interaction.customId)) return onRollover(client, interaction);
     const [, kind, uuid, rawSide] = interaction.customId.split(":");
+    if (interaction.isButton() && kind === "defend") {
+        const defenseKind = parseDefenseKind(rawSide);
+        return defenseKind ? onDefense(client, interaction, uuid, defenseKind) : false;
+    }
     const side = parseSide(rawSide);
     if (!uuid) return false;
     if (interaction.isUserSelectMenu()) return kind === "pick" && side ? onPick(client, interaction, uuid, side) : false;
