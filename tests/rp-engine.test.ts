@@ -1,6 +1,6 @@
 import { ACTIONS_PER_HALF, MINIMA } from "../src/config/rp";
 import { npcDie, positionDie, resolveGk, resolvePass } from "../src/rp/dice";
-import { applyFitness } from "../src/rp/engine";
+import { applyDribble, applyFitness } from "../src/rp/engine";
 import {
     applyDominar,
     completePass,
@@ -99,6 +99,21 @@ describe("rp actions", () => {
         const lost = loseDribbleAfterRun(run, 3);
         expect(lost.possession).toBe("npc");
         expect(lost.sector).toBe(3);
+    });
+
+    it("lets the runner take the follow-up dribble", () => {
+        const sheet = {
+            id: "p1",
+            discordId: "u1",
+            position: "mc" as const,
+            dice: emptyDice(12),
+            fintas: 3,
+            skillId: null,
+            trained: [],
+        };
+        const afterRun = { ...succeedRun(base(), player, Date.now()), lastActionAt: Date.now() };
+        const dribble = applyDribble(afterRun, sheet, "avancar", () => 0.99);
+        expect(dribble.ok).toBe(true);
     });
 
     it("only allows placed shots in sector 5 and headers on aerial balls", () => {
