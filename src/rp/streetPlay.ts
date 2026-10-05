@@ -13,6 +13,7 @@ import {
     resolveStreetPending,
     runStreetAction,
     sideInPossession,
+    streetCanRepeatRotation,
     STREET_AUTO_MS,
     STREET_REACTION_MS,
     streetDefenderFor,
@@ -188,7 +189,8 @@ export async function streetAct(
     if (!sheet) return fail("Crie a ficha com `/ficha criar`.");
 
     const view = toSideView(state, side);
-    const check = runStreetAction(view, sheet, action, () => 0.5);
+    const actionView = streetCanRepeatRotation(state, side) ? { ...view, lastActorKey: null } : view;
+    const check = runStreetAction(actionView, sheet, action, () => 0.5);
     if (!check.ok) return fail(check.error);
 
     const attr = oppositionAttr(action);
@@ -215,7 +217,9 @@ export async function streetAct(
     const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
         const latest = streetStateOf(current);
         if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
-        const result = runStreetAction(toSideView(latest, side), sheet, action);
+        const latestView = toSideView(latest, side);
+        const actionState = streetCanRepeatRotation(latest, side) ? { ...latestView, lastActorKey: null } : latestView;
+        const result = runStreetAction(actionState, sheet, action);
         if (!result.ok) return result.error;
         const next = fromSideView(result.state, side, clearPending(latest));
         text = streetText(next, engineLine(result.text));

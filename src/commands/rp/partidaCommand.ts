@@ -6,7 +6,7 @@ import { CLUB_HUMANS_MIN } from "../../config/rp";
 import { applyFitnessOnJoin } from "../../rp/play";
 import { liveForUser } from "../../rp/live";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
-import { sideInPossession } from "../../rp/streetEngine";
+import { sideInPossession, streetCanRepeatRotation } from "../../rp/streetEngine";
 import { sideOf, streetMatchById, streetStateOf } from "../../rp/streetMatch";
 import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
@@ -38,6 +38,9 @@ function rotationForStreet(state: StreetMatchState, side: "home" | "away", block
         return `${label}: ${players.includes(state.pendingControllerId) ? `defensor <@${state.pendingControllerId}> deve reagir` : "aguardando defesa"}.`;
     }
     if (sideInPossession(state) !== side) return `${label}: inaptos, sem posse.`;
+    if (streetCanRepeatRotation(state, side)) {
+        return `${label}: aptos ${players.map((id) => `<@${id}>`).join(", ")} · NPCs completam o time; o humano pode agir novamente.`;
+    }
     if (state.phase === "await_dribble") {
         const actor = state.ballHolder?.kind === "sheet" ? state.ballHolder.controllerId : null;
         return `${label}: ${actor && players.includes(actor) ? `apto para o drible <@${actor}>` : "aguardando o jogador da bola"}; demais inaptos.`;
