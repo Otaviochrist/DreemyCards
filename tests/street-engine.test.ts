@@ -3,6 +3,7 @@ import {
     fromSideView,
     resolveStreetPending,
     runStreetAction,
+    streetCanRepeatRotation,
     streetDefenderFor,
     streetPendingExpired,
     toSideView,
@@ -31,6 +32,12 @@ describe("street engine", () => {
         const state = openPlay({ possession: "npc" });
         expect(runStreetAction(state, sheet("away", "mc"), { kind: "pass", pass: "short" }).ok).toBe(false);
         expect(runStreetAction(toSideView(state, "away"), sheet("away", "mc"), { kind: "pass", pass: "short" }, () => 0.5).ok).toBe(true);
+    });
+
+    it("allows the only human on a side to act again when NPCs fill the team", () => {
+        const state = openPlay({ lastActorKey: "s:sheet-home" });
+        expect(streetCanRepeatRotation(state, "home")).toBe(true);
+        expect(streetCanRepeatRotation({ ...state, homePlayers: ["home", "home-2"] }, "home")).toBe(false);
     });
 
     it("picks the sector defender of the side without the ball, or the goalkeeper for saves", () => {

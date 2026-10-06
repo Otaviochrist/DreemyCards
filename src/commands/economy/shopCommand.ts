@@ -21,6 +21,7 @@ import {
     resolvePlayerPosition,
     searchPlayers,
 } from "../../controllers/playersManager";
+import { lineupHasPlayer, normalizeLineup } from "../../controllers/formationController";
 import type { Player } from "../../types/player";
 import { MESSAGES, RARITY_COLORS, COLORS, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
 
@@ -116,7 +117,12 @@ export default class extends Command {
                 return replyError(interaction, `Saldo insuficiente: faltam ${formatMoney(BigInt(buy.value) - user.money)}.`);
             }
         }
-        if (action === "action_vender" && !owned) return replyError(interaction, "Você não possui este jogador no elenco.");
+        if (action === "action_vender") {
+            if (!owned) return replyError(interaction, "Você não possui este jogador no elenco.");
+            if (lineupHasPlayer(normalizeLineup(user.jogadores), player.id)) {
+                return replyError(interaction, "Você não pode vender um jogador que está escalado no seu time ativo.");
+            }
+        }
 
         const selling = action === "action_vender";
         const confirmId = randomUUID();

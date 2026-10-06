@@ -61,7 +61,8 @@ function assertHumanOnBall(state: MatchState, sheet: SheetView): string | null {
     if (stale.phase === "ended" && stale.endedReason === "wo") return "wo";
     if (state.phase === "ended") return "A partida já acabou.";
     if (state.possession !== "human") return "A bola está com o adversário. Use defesa quando o bot pedir, ou aguarde a posse.";
-    if (state.lastActorKey === actorKey(actorOf(sheet))) return "Rodízio: quem acabou de agir não joga este lance.";
+    if (state.phase !== "await_dribble" && state.lastActorKey === actorKey(actorOf(sheet)))
+        return "Rodízio: quem acabou de agir não joga este lance.";
     if (state.ballHolder && actorKey(state.ballHolder) !== actorKey(actorOf(sheet))) {
         return "A bola está com outro corpo.";
     }

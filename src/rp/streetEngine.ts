@@ -20,6 +20,11 @@ export function sideInPossession(state: MatchState): StreetSide {
     return state.possession === "human" ? "home" : "away";
 }
 
+export function streetCanRepeatRotation(state: StreetMatchState, side: StreetSide): boolean {
+    const players = side === "home" ? state.homePlayers : state.awayPlayers;
+    return sideInPossession(state) === side && players.length <= 1 && state.phase !== "await_dribble";
+}
+
 /** The engine always plays as "human"; the away side sees a mirrored possession and score. */
 export function toSideView(state: StreetMatchState, side: StreetSide): StreetMatchState {
     if (side === "home") return state;

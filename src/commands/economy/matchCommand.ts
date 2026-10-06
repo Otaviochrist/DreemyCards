@@ -224,7 +224,7 @@ export default class extends Command {
                     });
                     savedId = saved.uuid;
                 } catch (error) {
-                    console.error("[match] não foi possível gravar o resultado da partida:", error);
+                    console.error("[match] falha ao gravar resultado da partida");
                 }
                 await show(
                     scoreboard({

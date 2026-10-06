@@ -5,7 +5,7 @@ import { MONEY_LOOK_BUTTON, MONEY_LOOK_MODAL, handleMoneyLookButton, handleMoney
 import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFichaLookModal } from "../rp/sheetLook";
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
 import { isUserBlacklisted } from "../security/authorization";
-import { consumeCooldown } from "../security/rateLimit";
+import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, replyError } from "../ui/theme";
 import { handleStreetComponent } from "../commands/rp/amistosoCommand";
 
@@ -52,11 +52,16 @@ export default class InteractionCreateEvent {
 
                 const cooldownMs = COMMAND_COOLDOWNS_MS[interaction.commandName];
                 if (cooldownMs) {
-                    const remaining = consumeCooldown(interaction.commandName, interaction.user.id, cooldownMs);
-                    if (remaining > 0) {
+                    const rateLimit = await checkRateLimit({
+                        action: interaction.commandName,
+                        userId: interaction.user.id,
+                        limit: 1,
+                        windowMs: cooldownMs,
+                    });
+                    if (!rateLimit.allowed) {
                         await safeReplyError(
                             interaction,
-                            `Aguarde ${Math.ceil(remaining / 1000)}s para usar /${interaction.commandName} de novo.`,
+                            `Aguarde ${Math.ceil(rateLimit.resetIn / 1000)}s para usar /${interaction.commandName} de novo.`,
                         );
                         return;
                     }

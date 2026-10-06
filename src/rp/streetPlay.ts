@@ -13,6 +13,7 @@ import {
     resolveStreetPending,
     runStreetAction,
     sideInPossession,
+    streetCanRepeatRotation,
     STREET_AUTO_MS,
     STREET_REACTION_MS,
     streetDefenderFor,
@@ -35,6 +36,14 @@ const ACTION_LABEL: Record<StreetAction["kind"], string> = {
     header: "um cabeceio",
     setPiece: "uma bola parada",
 };
+
+function defenseButtons(uuid: string): ActionRowBuilder<ButtonBuilder> {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Desarme").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:bloqueio`).setLabel("Bloqueio").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Carrinho").setStyle(ButtonStyle.Danger),
+    );
+}
 
 export function rolloverButton(uuid: string): ActionRowBuilder<ButtonBuilder> {
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -180,7 +189,8 @@ export async function streetAct(
     if (!sheet) return fail("Crie a ficha com `/ficha criar`.");
 
     const view = toSideView(state, side);
-    const check = runStreetAction(view, sheet, action, () => 0.5);
+    const actionView = streetCanRepeatRotation(state, side) ? { ...view, lastActorKey: null } : view;
+    const check = runStreetAction(actionView, sheet, action, () => 0.5);
     if (!check.ok) return fail(check.error);
 
     const attr = oppositionAttr(action);
@@ -197,7 +207,8 @@ export async function streetAct(
         return interaction.reply({
             content:
                 `<@${defender.sheet.discordId}>, <@${interaction.user.id}> tenta ${ACTION_LABEL[action.kind]}. ` +
-                "Reaja com `/defender` (desarme, bloqueio ou carrinho) em até 3 min.",
+                "Escolha a defesa em até 3 min. Depois disso, um companheiro poderá rolar no seu lugar.",
+            components: [defenseButtons(uuid)],
             allowedMentions: { users: [defender.sheet.discordId] },
         });
     }
@@ -206,7 +217,9 @@ export async function streetAct(
     const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
         const latest = streetStateOf(current);
         if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
-        const result = runStreetAction(toSideView(latest, side), sheet, action);
+        const latestView = toSideView(latest, side);
+        const actionState = streetCanRepeatRotation(latest, side) ? { ...latestView, lastActorKey: null } : latestView;
+        const result = runStreetAction(actionState, sheet, action);
         if (!result.ok) return result.error;
         const next = fromSideView(result.state, side, clearPending(latest));
         text = streetText(next, engineLine(result.text));
