@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">DreemyCards A Anel</title>
-  <g id="symbol">
-    <circle cx="128" cy="128" r="112" fill="#111111"/>
-    <path fill="#F4F0E4" fill-rule="evenodd" d="M191.1 82.15A78 78 0 1 0 191.1 173.85L170.07 158.56A52 52 0 1 1 170.07 97.44Z"/>
-    <path fill="#F4F0E4" fill-rule="evenodd" d="M94 98H109A30 30 0 0 1 109 158H94ZM109 113.0A15 15 0 0 1 109 143.0H99.25V113.0Z"/>
-  </g>
-</svg>

@@ -25,7 +25,7 @@ export const HELP_PAGES = {
     },
     rp: {
         name: "RP",
-        value: "`/ficha criar|ver|treinar` · `/clube` · `/amistoso @capitão constante` · `/partida iniciar|status`\nUse `/partida status` para ver placar, posse, próxima ação, rodízio, defesa pendente e lesões.\nAmistoso de rua: sem clube; cada capitão convida até 7 (vagas viram NPC) e os dois clicam Pronto. O defensor do setor reage com `/defender` em 3 min.\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: `/rp-admin agendar`",
+        value: "`/ficha` · `/clube` · `/amistoso @capitão constante` · `/partida iniciar|status`\nUse `/partida status` para ver placar, posse, próxima ação, rodízio, defesa pendente e lesões.\nAmistoso de rua: sem clube; cada capitão convida até 7 (vagas viram NPC) e os dois clicam Pronto. O defensor do setor reage com `/defender` em 3 min.\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: `/rp-admin agendar`",
     },
 } as const;
 

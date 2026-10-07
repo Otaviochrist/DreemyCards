@@ -12,7 +12,9 @@ import {
     ATTR_GROUPS,
     DIE_MAX_TRAINED,
     RP_ATTR_LABEL,
+    RP_POSITIONS,
     RP_POSITION_LABEL,
+    RP_SKILLS,
     TRAINABLE_SLOTS,
     XP_DAILY_CAP,
     skillCaption,
@@ -25,6 +27,10 @@ import { FICHA_BANNER_FILE, fichaBannerAttachment } from "../ui/fichaBanner";
 import { FICHA_LOOK_BUTTON, parseSheetLook } from "./sheetLook";
 import { parseDice } from "./store";
 import type DreemyClient from "../client";
+import { FICHA_HUB_OPTIONS, fichaHubChoices } from "./fichaHub";
+
+export type { FichaHubAction } from "./fichaHub";
+export { FICHA_HUB_OPTIONS, fichaHubChoices };
 
 const POSITION_EMOJI: Record<RpPosition, string> = {
     gk: "🧤",
@@ -178,21 +184,80 @@ export function sheetPayload(
     };
 }
 
-export function confirmThirdSlot(confirmId: string, cancelId: string): ActionRowBuilder<ButtonBuilder> {
+export function confirmRow(confirmId: string, cancelId: string, confirmLabel: string): ActionRowBuilder<ButtonBuilder> {
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(confirmId).setLabel("Confirmar 3º treino").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(confirmId).setLabel(confirmLabel).setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(cancelId).setLabel("Cancelar").setStyle(ButtonStyle.Secondary),
     );
+}
+
+export function confirmThirdSlot(confirmId: string, cancelId: string): ActionRowBuilder<ButtonBuilder> {
+    return confirmRow(confirmId, cancelId, "Confirmar 3º treino");
 }
 
 export function thirdSlotEmbed(attr: RpAttr): EmbedBuilder {
     return sceneErrorEmbed({
         title: "Terceiro atributo treinável",
         cause: `**${RP_ATTR_LABEL[attr]}** vai ocupar o último slot. Não volta atrás sem redistribuir.`,
-        command: "/ficha treinar",
+        command: "/ficha",
     }).setColor(COLORS.warning);
 }
 
 export function trainErrorEmbed(cause: string): EmbedBuilder {
-    return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha treinar" });
+    return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha" });
+}
+
+export function sheetHubEmbed(hasSheet: boolean): EmbedBuilder {
+    return new EmbedBuilder()
+        .setTitle(hasSheet ? "Ficha" : "Começar no RP")
+        .setColor(COLORS.win)
+        .setDescription(hasSheet ? "Escolha o que fazer com a sua ficha." : "Você ainda não tem ficha. Crie a sua para jogar amistoso, clube e partida.");
+}
+
+export function sheetHubSelect(customId: string, hasSheet: boolean): ActionRowBuilder<StringSelectMenuBuilder> {
+    const choices = fichaHubChoices(hasSheet);
+    return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+            .setCustomId(customId)
+            .setPlaceholder(hasSheet ? "O que você quer fazer?" : "Criar ficha")
+            .addOptions(
+                choices.map((option) => ({
+                    label: option.label,
+                    value: option.value,
+                    description: option.description.slice(0, 100),
+                })),
+            ),
+    );
+}
+
+export function createPositionSelect(customId: string): ActionRowBuilder<StringSelectMenuBuilder> {
+    return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+            .setCustomId(customId)
+            .setPlaceholder("Escolher posição")
+            .addOptions(RP_POSITIONS.map((pos) => ({ label: RP_POSITION_LABEL[pos], value: pos }))),
+    );
+}
+
+export function createSkillSelect(customId: string): ActionRowBuilder<StringSelectMenuBuilder> {
+    const ids = Object.keys(RP_SKILLS) as RpSkillId[];
+    return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+            .setCustomId(customId)
+            .setPlaceholder("Escolher habilidade")
+            .addOptions(
+                ids.slice(0, 25).map((id) => ({
+                    label: RP_SKILLS[id].name.slice(0, 100),
+                    value: id,
+                    description: skillCaption(id).slice(0, 100),
+                })),
+            ),
+    );
+}
+
+export function createStepEmbed(step: "posicao" | "habilidade"): EmbedBuilder {
+    return new EmbedBuilder()
+        .setTitle(step === "posicao" ? "Nova ficha · posição" : "Nova ficha · habilidade")
+        .setColor(COLORS.win)
+        .setDescription(step === "posicao" ? "A posição é fixa depois de criar." : "Uma habilidade inicial. Dá para treinar atributos depois.");
 }

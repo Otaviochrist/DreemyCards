@@ -122,7 +122,7 @@ export async function handleFichaLookModal(client: DreemyClient, interaction: Mo
     }
     await saveSheetLook(client, sheet, banner ?? null, color);
     await interaction.reply({
-        content: "Visual da ficha atualizado. Abre `/ficha ver` de novo para ver.",
+        content: "Visual da ficha atualizado. Abre `/ficha` de novo para ver.",
         flags: MessageFlags.Ephemeral,
     });
 }
