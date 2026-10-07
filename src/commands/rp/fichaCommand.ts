@@ -1,10 +1,4 @@
-import {
-    ChatInputCommandInteraction,
-    EmbedBuilder,
-    MessageFlags,
-    type Message,
-    type MessageComponentInteraction,
-} from "discord.js";
+import { ChatInputCommandInteraction, EmbedBuilder, MessageFlags, type Message, type MessageComponentInteraction } from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { randomUUID } from "node:crypto";
 import DreemyClient from "../../client";
@@ -44,14 +38,15 @@ export default class extends Command {
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
         const hasSheet = Boolean(sheet);
+        const needsSetup = Boolean(sheet && !sheet.skillId);
         const hubId = randomUUID();
         const posId = randomUUID();
         const skillId = randomUUID();
         const respecConfirm = randomUUID();
         const respecCancel = randomUUID();
         const body = {
-            embeds: [sheetHubEmbed(hasSheet)],
-            components: [sheetHubSelect(hubId, hasSheet)],
+            embeds: [sheetHubEmbed(hasSheet, needsSetup)],
+            components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
         };
         const message =
             interaction.deferred || interaction.replied
@@ -96,7 +91,10 @@ export default class extends Command {
                     if (action === "treinar") {
                         const sheet = await getSheet(client, interaction.user.id);
                         if (!sheet) {
-                            await select.followUp({ embeds: [trainErrorEmbed("Não há ficha neste Discord.")], flags: MessageFlags.Ephemeral });
+                            await select.followUp({
+                                embeds: [trainErrorEmbed("Não há ficha neste Discord.")],
+                                flags: MessageFlags.Ephemeral,
+                            });
                             return;
                         }
                         if (sheet.xp < 1) {
@@ -141,23 +139,30 @@ export default class extends Command {
                         return;
                     }
                     const existing = await getSheet(client, interaction.user.id);
-                    if (existing) {
+                    if (existing?.skillId) {
                         await select.followUp({
                             embeds: [trainErrorEmbed("Você já tem ficha neste Discord.")],
                             flags: MessageFlags.Ephemeral,
                         });
                         return;
                     }
-                    await client.prisma.dreemyrp_sheets.create({
-                        data: {
-                            discordId: interaction.user.id,
-                            position: pendingPosition,
-                            dice: emptyDice() as unknown as InputJsonValue,
-                            fintas: starsFromCreationRoll(rollDie(12)),
-                            skillId: select.values[0] as RpSkillId,
-                            trained: [],
-                        },
-                    });
+                    if (existing) {
+                        await client.prisma.dreemyrp_sheets.update({
+                            where: { uuid: existing.uuid },
+                            data: { position: pendingPosition, skillId: select.values[0] as RpSkillId },
+                        });
+                    } else {
+                        await client.prisma.dreemyrp_sheets.create({
+                            data: {
+                                discordId: interaction.user.id,
+                                position: pendingPosition,
+                                dice: emptyDice() as unknown as InputJsonValue,
+                                fintas: starsFromCreationRoll(rollDie(12)),
+                                skillId: select.values[0] as RpSkillId,
+                                trained: [],
+                            },
+                        });
+                    }
                     leftHub = true;
                     return this.replySheet(client, select, interaction.user.id, message);
                 }

@@ -40,6 +40,13 @@ export async function finishMatch(client: DreemyClient, liveId: string, state: M
     if (isStreetLiveId(liveId)) return;
     const live = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
     if (!live) return;
+    if (state.endedReason === "cancelled") {
+        await client.prisma.dreemyrp_fixtures.update({
+            where: { uuid: live.fixtureId },
+            data: { status: "cancelled", liveId: live.uuid },
+        });
+        return;
+    }
     await client.prisma.dreemyrp_fixtures.update({
         where: { uuid: live.fixtureId },
         data: { status: state.endedReason === "wo" ? "wo" : "done", liveId: live.uuid },

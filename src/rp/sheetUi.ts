@@ -207,19 +207,25 @@ export function trainErrorEmbed(cause: string): EmbedBuilder {
     return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha" });
 }
 
-export function sheetHubEmbed(hasSheet: boolean): EmbedBuilder {
+export function sheetHubEmbed(hasSheet: boolean, needsSetup = false): EmbedBuilder {
     return new EmbedBuilder()
-        .setTitle(hasSheet ? "Ficha" : "Começar no RP")
+        .setTitle(needsSetup ? "Configurar ficha" : hasSheet ? "Ficha" : "Começar no RP")
         .setColor(COLORS.win)
-        .setDescription(hasSheet ? "Escolha o que fazer com a sua ficha." : "Você ainda não tem ficha. Crie a sua para jogar amistoso, clube e partida.");
+        .setDescription(
+            needsSetup
+                ? "Seu progresso foi resetado. Escolha uma posição e uma habilidade para voltar a jogar."
+                : hasSheet
+                  ? "Escolha o que fazer com a sua ficha."
+                  : "Você ainda não tem ficha. Crie a sua para jogar amistoso, clube e partida.",
+        );
 }
 
-export function sheetHubSelect(customId: string, hasSheet: boolean): ActionRowBuilder<StringSelectMenuBuilder> {
-    const choices = fichaHubChoices(hasSheet);
+export function sheetHubSelect(customId: string, hasSheet: boolean, needsSetup = false): ActionRowBuilder<StringSelectMenuBuilder> {
+    const choices = fichaHubChoices(hasSheet, needsSetup);
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
             .setCustomId(customId)
-            .setPlaceholder(hasSheet ? "O que você quer fazer?" : "Criar ficha")
+            .setPlaceholder(needsSetup ? "Configurar ficha" : hasSheet ? "O que você quer fazer?" : "Criar ficha")
             .addOptions(
                 choices.map((option) => ({
                     label: option.label,
@@ -259,5 +265,7 @@ export function createStepEmbed(step: "posicao" | "habilidade"): EmbedBuilder {
     return new EmbedBuilder()
         .setTitle(step === "posicao" ? "Nova ficha · posição" : "Nova ficha · habilidade")
         .setColor(COLORS.win)
-        .setDescription(step === "posicao" ? "A posição é fixa depois de criar." : "Uma habilidade inicial. Dá para treinar atributos depois.");
+        .setDescription(
+            step === "posicao" ? "A posição é fixa depois de criar." : "Uma habilidade inicial. Dá para treinar atributos depois.",
+        );
 }

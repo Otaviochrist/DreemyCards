@@ -1,4 +1,4 @@
-import { PermissionFlagsBits, type ChatInputCommandInteraction } from "discord.js";
+import { PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import type DreemyClient from "../client";
 
 export async function isUserBlacklisted(client: DreemyClient, userId: string): Promise<boolean> {
@@ -29,6 +29,10 @@ export function isConfiguredAdminGuild(guildId: string | null): boolean {
     return Boolean(guildId && isSnowflake(guildId) && adminGuildIds().has(guildId));
 }
 
-export function isAdminInteraction(interaction: ChatInputCommandInteraction): boolean {
+/** Aceita qualquer interação de guild (slash command, botão, select, modal). */
+export function isAdminInteraction(interaction: {
+    guildId: string | null;
+    memberPermissions: Readonly<PermissionsBitField> | null;
+}): boolean {
     return isConfiguredAdminGuild(interaction.guildId) && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) === true;
 }

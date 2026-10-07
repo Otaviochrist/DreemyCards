@@ -4,6 +4,8 @@ import { handleRegisterButton, handleRegisterModal } from "../components/registe
 import { MONEY_LOOK_BUTTON, MONEY_LOOK_MODAL, handleMoneyLookButton, handleMoneyLookModal } from "../controllers/moneyUi";
 import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFichaLookModal } from "../rp/sheetLook";
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
+import { handleAdminButton, handleAdminModal } from "../controllers/adminFlow";
+import { ADMIN_MODAL_PREFIX } from "../controllers/adminUi";
 import { isUserBlacklisted } from "../security/authorization";
 import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, replyError } from "../ui/theme";
@@ -79,6 +81,10 @@ export default class InteractionCreateEvent {
             return;
         }
 
+        if (interaction.isButton() && interaction.customId.startsWith("admin:")) {
+            await handleAdminButton(this.client, interaction);
+            return;
+        }
         if (interaction.isButton() && interaction.customId === "register:open") {
             await handleRegisterButton(this.client, interaction);
             return;
@@ -97,6 +103,10 @@ export default class InteractionCreateEvent {
         }
         if (interaction.isButton() && interaction.customId === MONEY_LOOK_BUTTON) {
             await handleMoneyLookButton(this.client, interaction);
+            return;
+        }
+        if (interaction.isModalSubmit() && interaction.customId.startsWith(ADMIN_MODAL_PREFIX)) {
+            await handleAdminModal(this.client, interaction);
             return;
         }
         if (interaction.isModalSubmit() && interaction.customId === "register:modal") {

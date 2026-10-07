@@ -59,9 +59,9 @@ src/
     interactionCreate.ts   # ÚNICO ponto de roteamento de interações
     clientReady.ts         # presença + log
   commands/
-    admin/                 # /admin, /reloadplayers (staff)
+    admin/                 # /admin (painel da staff: embed + menu + modais)
     economy/               # /match, /money, /pack, /shop, /historico
-    rp/                    # /ficha, /clube, /amistoso, /partida, /rp-admin + comandos de bola
+    rp/                    # /ficha, /clube, /amistoso, /partida + comandos de bola
     utils/                 # /registrar, /time, /position, /elenco, /obter, /help
     (pastas com "_" são ignoradas pelo loader)
   controllers/
@@ -74,6 +74,7 @@ src/
     formationController.ts # escalação (Jogadores: p[2], ca, mc[3], gol, zag[4])
     playersManager.ts      # catálogo em memória (cards2client)
     packUi.ts / moneyUi.ts # visual de packs e de money (euroDots, PACK_RULE, looks)
+    adminUi.ts / adminFlow.ts # painel /admin: embed+menu, modais por ação e confirmações
     helpUi.ts              # páginas do /help
     databaseProvider.ts    # PrismaClient singleton
   rp/
@@ -107,8 +108,8 @@ docs/                      # documentações (inclui esta varredura)
 4. `events/interactionCreate.ts` roteia tudo:
    - **Autocomplete** → `command.handleAutocomplete`
    - **Slash command** → blacklist check → busca em `client.slash_commands` → cooldown (`COMMAND_COOLDOWNS_MS`) → `handleExecution`; erro vira `replyError` efêmero ("Ocorreu um erro ao executar este comando.")
-   - **Botões**: `register:open` (modal de registro de time), `street:*` (amistoso de rua — `handleStreetComponent` exportado pelo `amistosoCommand.ts`), `ficha:look`, `money:look`
-   - **Modais**: `register:modal`, `ficha:look:modal`, `money:look:modal`
+   - **Botões**: `register:open` (modal de registro de time), `street:*` (amistoso de rua — `handleStreetComponent` exportado pelo `amistosoCommand.ts`), `ficha:look`, `money:look`, `admin:*` (confirmações do painel `/admin`)
+   - **Modais**: `register:modal`, `ficha:look:modal`, `money:look:modal`, `admin:modal:*` (ações do painel `/admin`)
 5. Componentes persistentes (botões/menu em mensagens) usam `collectorController.ts`: `allowedUserIds`, `customIds`, `time` (default 60s), guarda `busy` anti duplo-clique, `multiple`, `onEnd`.
 
 ## 6. Mapa de comandos
@@ -130,9 +131,9 @@ docs/                      # documentações (inclui esta varredura)
 - `/amistoso desafiado constante` — **amistoso de rua (PvP, sem clube)**: desafio por botão → lobby com convites (UserSelectMenu) e "Pronto" dos capitães → live; vagas vazias viram NPC com a `constante` (0–5)
 - `/partida iniciar|status` — inicia a partida agendada do seu clube (PvE vs NPC)
 - Na bola: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/bola-parada`; defesa: `/defender` (desarme/bloqueio/carrinho, 3 min para reagir)
-- `/rp-admin agendar|wo|lesao|ficha-resetar` — staff (guild admin + permissão Administrator)
+- (as ações de staff do RP viraram parte do painel `/admin`)
 
-**Staff geral**: `/admin` (blacklist, dinheiro, cartas, escalar/resetar), `/reloadplayers`
+**Staff geral**: `/admin` — painel público (10 min) com menu de ações: blacklist, dinheiro, cartas, partidas (listar/remover/resetar), RP (agendar/wo/lesão/resetar ficha) e recarregar catálogo; inputs via modal, ações destrutivas pedem confirmação por botão
 **Ajuda**: `/help` com menu de páginas (`helpUi.ts`)
 
 ## 7. Sistema 1 — Cartas (economia)
@@ -147,7 +148,7 @@ docs/                      # documentações (inclui esta varredura)
 
 - **Ficha** (`dreemyrp_sheets`): 14 atributos d12 (12 → 17), `trained` (≤ 3 slots), `skillId` (14 habilidades, `RP_SKILLS`), `fintas` (2–4★ por rolagem d12 na criação), XP (2 por jogo, teto 6/dia), lesões, `stats` JSON (guarda também o "look": `bannerUrl` https + `embedColor`, editáveis pelo botão "Visual").
 - **Clubes** (`dreemyrp_clubs` + `dreemyrp_members`): nome único (Série A), `ownerId`, `npcConst`; membros com `role` (owner/player) e `leftAt` (saída).
-- **Partidas PvE**: staff agenda via `/rp-admin agendar` → `dreemyrp_fixtures` (status `open`) → dono do clube faz `/partida iniciar` → `dreemyrp_lives` (1 por fixture) com `state` JSON (`MatchState`).
+- **Partidas PvE**: staff agenda pelo painel `/admin` (ação "Agendar jogo") → `dreemyrp_fixtures` (status `open`) → dono do clube faz `/partida iniciar` → `dreemyrp_lives` (1 por fixture) com `state` JSON (`MatchState`).
 - **Amistoso de rua (PvP)**: `dreemyrp_street_matches` (status `lobby` → `live` → `done`/`cancelled`); lobby com convites e botões `street:*`; `STREET_SIDE_MAX` vagas por lado, sobras = NPC; `liveForUser` faz o bridge: live de rua tem `liveId` prefixado (`isStreetLiveId`/`rawStreetId` em `streetMatch.ts`) e é persistida em `street_matches.state` em vez de `lives`.
 - **Motor do jogo** (`engine.ts` + `matchState.ts` + `dice.ts` + `templates.ts`):
   - 21 ações ofensivas por tempo, setores 1–7 (chute válido em 5/6/7; colocado só no 5), kickoff no setor 4
@@ -178,7 +179,7 @@ docs/                      # documentações (inclui esta varredura)
 ## 11. Segurança
 
 - Blacklist (`users.blacklist`) bloqueia todos os comandos (check no `interactionCreate` e no collector).
-- `/admin` e `/rp-admin`: somente em guild de staff (`DISCORD_GUILD_ID` + `ADMIN_GUILD_IDS`) **e** com permissão Administrator.
+- `/admin`: somente em guild de staff (`DISCORD_GUILD_ID` + `ADMIN_GUILD_IDS`) **e** com permissão Administrator (`isAdminInteraction`, aceita comandos, botões, selects e modais).
 - Anti-spam em memória (`rateLimit.ts`): `/time` 10s, `/match` 15s; `resetCooldown` quando o comando falha cedo.
 - Ações administrativas passam por `audit()` → `dreemycards_audit` (falha de gravação não bloqueia a ação).
 - Banner da ficha: apenas URL `https` (`parseBannerUrl`).
@@ -200,7 +201,7 @@ docs/                      # documentações (inclui esta varredura)
 - **Alta churn** (last 90d): `commands/economy/matchCommand.ts` (12×), `controllers/packUi.ts` (6×), `events/interactionCreate.ts`, `controllers/collectorController.ts`, `commands/utils/positionCommand.ts` (5× cada).
 - **Estado em memória**: cooldowns (`rateLimit.ts`) e timers do amistoso de rua (`streetPlay.ts`) — reinício do bot perde; `settleIfOverdue` cobre lances vencidos no próximo comando.
 - **Sem migrations**: toda mudança de schema exige `prisma db push` no banco de produção.
-- **Catálogo em uma linha** (`fdc="1"`): scripts de seed upsertam nela; `reloadplayers` recarrega o `client.catalog`.
+- **Catálogo em uma linha** (`fdc="1"`): scripts de seed upsertam nela; o painel `/admin` ("Recarregar catálogo") recarrega o `client.catalog`.
 - Coesão de partida: "uma partida por vez" vale para match de cartas (`matchLock`) e para o RP (`busyElsewhere` nos street matches).
 - `package.json` aponta o repo `flaxeeydeveloper/DreemyCards`, mas o remote atual é `Otaviochrist/DreemyCards` — projeto de colaboração (ajuda lista os dois: flaxeey + christ).
 

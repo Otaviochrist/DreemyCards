@@ -12,7 +12,15 @@ export const FICHA_HUB_OPTIONS: {
     { value: "redistribuir", label: "Redistribuir", description: "Zerar treinos (1ª vez grátis)", needsSheet: true },
 ];
 
-/** Iniciante: só "Criar ficha". Com ficha: as outras ações (criar some). */
-export function fichaHubChoices(hasSheet: boolean) {
-    return FICHA_HUB_OPTIONS.filter((option) => (option.value === "criar" ? !hasSheet : hasSheet));
+/** Ficha resetada pede que o jogador escolha novamente posição e habilidade. */
+export function fichaHubChoices(hasSheet: boolean, needsSetup = false) {
+    return FICHA_HUB_OPTIONS.filter((option) => {
+        if (option.value === "criar") return !hasSheet || needsSetup;
+        if (option.value === "ver") return hasSheet;
+        return hasSheet && !needsSetup;
+    }).map((option) =>
+        option.value === "criar" && needsSetup
+            ? { ...option, label: "Configurar ficha", description: "Escolher posição e habilidade" }
+            : option,
+    );
 }

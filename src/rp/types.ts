@@ -47,7 +47,7 @@ export type MatchState = {
     deadBall: DeadBall | null;
     lastActionAt: number;
     npcConst: number;
-    endedReason: "fulltime" | "wo" | null;
+    endedReason: "fulltime" | "wo" | "cancelled" | null;
 };
 
 export type StreetMatchState = MatchState & {
