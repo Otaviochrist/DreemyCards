@@ -255,21 +255,36 @@ export function trainErrorEmbed(cause: string): EmbedBuilder {
     return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha" });
 }
 
-export function sheetHubEmbed(hasSheet: boolean, needsSetup = false): EmbedBuilder {
+export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, sheet?: dreemyrp_sheets | null): EmbedBuilder {
     const onboarding = !hasSheet || needsSetup;
     const setupAction = needsSetup ? "Configurar ficha" : "Criar ficha";
     const setupInstruction = needsSetup
         ? `Seu progresso foi resetado. Escolha **${setupAction}** no menu para configurar sua ficha novamente.`
         : `Para começar, escolha **${setupAction}** no menu abaixo.`;
+    const look = !onboarding && sheet ? parseSheetLook(sheet) : null;
+    const commandGuide = [
+        "*_𑄻𑄾ˋ﹒⌛ ੭   . Comandos - Ficha. 𑈔︐ര ᰍ_*",
+        "> 📘 Lista de comandos para jogadores registrados",
+        "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
+        "> ㅤㅤㅤ凌﹒›  `/ficha` — abrir o menu para visualizar, treinar ou redistribuir sua ficha.",
+        "> ㅤㅤㅤ凌﹒›  `/clube assumir nome:<clube>` — assumir um clube disponível da Série A.",
+        "> ㅤㅤㅤ凌﹒›  `/clube ver` — consultar seu clube e seus membros.",
+        "> ㅤㅤㅤ凌﹒›  `/amistoso desafiado:@jogador constante:0–5` — desafiar alguém para um amistoso.",
+        "> ㅤㅤㅤ凌﹒›  `/partida iniciar` — iniciar uma partida oficial aberta (dono do clube).",
+        "> ㅤㅤㅤ凌﹒›  `/partida status` — consultar o estado da partida ao vivo.",
+        "> ㅤㅤㅤ凌﹒›  Durante a partida: `/passe`, `/dominar`, `/correr`, `/drible`, `/chute`, `/cabeceio`, `/goleiro`, `/bola-parada` e `/defender`.",
+        "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
+    ].join("\n");
     const embed = new EmbedBuilder()
-        .setTitle(onboarding ? "›ㆍ◟⚽ㆍ𝚂eja bem-vindo ao nosso 𝚂ervidor!ㆍ◜" : "Ficha")
-        .setColor(onboarding ? FICHA_WELCOME_COLOR : COLORS.win)
+        .setTitle(onboarding ? "›ㆍ◟⚽ㆍ𝚂eja bem-vindo ao nosso 𝚂ervidor!ㆍ◜" : "𑄻𑄾ˋ﹒⌛ ੭  Comandos - Ficha. 𑈔︐ര ᰍ")
+        .setColor(onboarding ? FICHA_WELCOME_COLOR : (look?.embedColor ?? COLORS.win))
         .setDescription(
             onboarding
                 ? `> _・╰─► ⊹₊ \`⚽\`˚‧ No RP, você cria um jogador de futebol, escolhe posição e habilidade, evolui seus atributos com treinos e participa de partidas narradas com outros membros._\n\n> _・╰─► ⊹₊ \`⚽\`˚‧ ${setupInstruction} Depois, selecione sua posição e habilidade. Com a ficha pronta, use \`/clube assumir\` para entrar em um clube ou peça um convite ao dono. Os jogos oficiais são agendados pela staff; quando houver uma partida aberta, o dono do clube pode iniciar com \`/partida iniciar\`._`
-                : "Escolha o que fazer com a sua ficha.",
+                : `${commandGuide}\n\n> 📖 Selecione uma opção no menu abaixo para abrir sua ficha, treinar ou redistribuir seus atributos.`,
         );
     if (onboarding) embed.setImage(`attachment://${FICHA_WELCOME_FILE}`);
+    else embed.setImage(look?.bannerUrl ?? `attachment://${FICHA_BANNER_FILE}`);
     return embed;
 }
 

@@ -24,7 +24,9 @@ import {
     trainErrorEmbed,
     type FichaHubAction,
 } from "../../rp/sheetUi";
+import { parseSheetLook } from "../../rp/sheetLook";
 import { applyTrainPoint, getSheet, initialSheetProgress } from "../../rp/store";
+import { fichaBannerAttachment } from "../../ui/fichaBanner";
 import { COLORS, replySceneError } from "../../ui/theme";
 
 type SheetIds = {
@@ -55,10 +57,12 @@ export default class extends Command {
         const positionNext = randomUUID();
         const respecConfirm = randomUUID();
         const respecCancel = randomUUID();
+        const needsWelcome = !hasSheet || needsSetup;
+        const needsDefaultBanner = Boolean(sheet && !needsSetup && !parseSheetLook(sheet).bannerUrl);
         const body = {
-            embeds: [sheetHubEmbed(hasSheet, needsSetup)],
+            embeds: [sheetHubEmbed(hasSheet, needsSetup, sheet)],
             components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
-            files: !hasSheet || needsSetup ? [fichaWelcomeAttachment()] : [],
+            files: needsWelcome ? [fichaWelcomeAttachment()] : needsDefaultBanner ? [fichaBannerAttachment()] : [],
         };
         const message =
             interaction.deferred || interaction.replied
@@ -237,9 +241,9 @@ export default class extends Command {
                 if (button.customId === ids.respecCancel) {
                     const sheet = await getSheet(client, interaction.user.id);
                     await button.editReply({
-                        embeds: [sheetHubEmbed(Boolean(sheet))],
+                        embeds: [sheetHubEmbed(Boolean(sheet), false, sheet)],
                         components: [sheetHubSelect(ids.hubId, Boolean(sheet))],
-                        files: [],
+                        files: sheet && !parseSheetLook(sheet).bannerUrl ? [fichaBannerAttachment()] : [],
                     });
                     return;
                 }
