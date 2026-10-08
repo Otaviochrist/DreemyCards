@@ -1,5 +1,6 @@
 import {
     DRIBBLE_STARS,
+    DIE_MAX_PLACED_SHOT,
     FITNESS_MISS_OFFICIALS,
     FITNESS_THRESHOLD,
     INJURY_CHANCE,
@@ -34,8 +35,8 @@ import { actorKey } from "./types";
 
 export type EngineResult = { ok: true; state: MatchState; text: string } | { ok: false; error: string; state: MatchState };
 
-function bonus(sheet: SheetView, attr: RpAttr, sector?: number): number {
-    return skillBonus(sheet.skillId, attr, sector);
+function bonus(sheet: SheetView, attr: RpAttr, sector?: number, placedShot = false): number {
+    return skillBonus(sheet.skillId, attr, sector, placedShot);
 }
 
 function faces(sheet: SheetView, attr: RpAttr): number {
@@ -176,9 +177,11 @@ export function applyShot(
     if (blocked) return { ok: false, error: blocked === "wo" ? LINES.wo() : blocked, state };
     if (!legalShot(state, placed))
         return { ok: false, error: placed ? "Chute colocado só no 5/7." : "Chute normal só no 6/7 ou 7/7.", state };
-    const attr: RpAttr = placed ? "chuteColocado" : "chute";
+    const attr: RpAttr = "chute";
     const min = placed ? (state.sector === 5 ? MINIMA.chuteColocado : MINIMA.chuteColocadoLongo) : shotMin(state.sector, false)!;
-    const shot = totalRoll(faces(sheet, attr), bonus(sheet, attr, state.sector), random);
+    const shotFaces = faces(sheet, attr);
+    const effectiveFaces = placed ? Math.min(shotFaces, DIE_MAX_PLACED_SHOT) : shotFaces;
+    const shot = totalRoll(effectiveFaces, bonus(sheet, attr, state.sector, placed), random);
     if (!hitsMin(shot.total, min)) {
         const next = isolatedShot(state, defenderBlocks);
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };

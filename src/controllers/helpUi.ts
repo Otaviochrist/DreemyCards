@@ -5,15 +5,19 @@ import { BRAND, COLORS } from "../ui/theme";
 export const HELP_PAGES = {
     inicio: {
         name: "Início",
-        value: "Monte seu elenco com cartas, escale o time e dispute partidas ao vivo contra outros jogadores.\nEscolha uma página no menu.",
+        value: "**Comece pelo RP**\n1. Use `/ficha` e escolha *Criar ficha*.\n2. Escolha sua posição e habilidade.\n3. Use `/clube assumir` para entrar em um clube disponível ou peça um convite.\n4. Quando a staff agendar um jogo para o clube, use `/partida iniciar`.\n\nAs outras páginas explicam o RP e o sistema de cartas.",
     },
     comecar: {
-        name: "Começar",
-        value: "`/registrar` cria o seu time.\n`/pack` abre packs: o diário é grátis a cada 24h.\n`/obter` dá uma carta a cada 30 minutos.\n`/money` mostra o saldo.",
+        name: "Ficha",
+        value: "`/ficha` abre o menu da ficha. Escolha *Criar ficha*, depois uma posição e uma habilidade. A vantagem inicial depende da posição: ela aumenta um dado de d12 para d13 e já ocupa 1 dos 3 espaços de treino. A posição fica fixa depois de criar. Treinos elevam dados até d17; no chute colocado, o limite é d16. Habilidades somam +1 no chute normal ou +2 no colocado.\n\nApós criar, entre em um clube com `/clube assumir` ou aceite um convite. Partidas oficiais dependem de agendamento da staff.",
+    },
+    cartas: {
+        name: "Cartas",
+        value: "`/registrar` cria seu time de cartas.\n`/pack` abre os pacotes; o pack diário é grátis a cada 24h.\n`/obter` dá uma carta a cada 30 minutos.\n`/money` mostra seu saldo.",
     },
     jogo: {
-        name: "Jogo",
-        value: "`/elenco` mostra a coleção, com filtros e páginas.\n`/position auto` escala os melhores; `/position set` escolhe posição a posição.\n`/time` mostra o campo; `/match @usuario` desafia alguém.\n`/historico` lista os últimos resultados.",
+        name: "Partidas de cartas",
+        value: "`/elenco` mostra sua coleção.\n`/position auto` escala os melhores; `/position set` define uma posição; `/position reset` libera uma posição.\n`/time` mostra seu campo.\n`/match` desafia alguém para uma partida de cartas; `/historico` mostra os últimos resultados.",
     },
     loja: {
         name: "Loja",
@@ -25,7 +29,7 @@ export const HELP_PAGES = {
     },
     rp: {
         name: "RP",
-        value: "`/ficha` · `/clube` · `/amistoso @capitão constante` · `/partida iniciar|status`\nUse `/partida status` para ver placar, posse, próxima ação, rodízio, defesa pendente e lesões.\nAmistoso de rua: sem clube; cada capitão convida até 7 (vagas viram NPC) e os dois clicam Pronto. O defensor do setor reage com `/defender` em 3 min.\nNa bola: `/passe` `/correr` `/dominar` `/chute` `/drible` `/cabeceio`\nDefesa: `/defender` `/goleiro` `/bola-parada`\nStaff: painel `/admin`",
+        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
     },
 } as const;
 

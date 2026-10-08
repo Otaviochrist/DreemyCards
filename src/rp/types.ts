@@ -79,7 +79,6 @@ export function emptyDice(value = 12): DiceMap {
         passe: value,
         dominio: value,
         chute: value,
-        chuteColocado: value,
         cobrancaFalta: value,
         drible: value,
         correr: value,

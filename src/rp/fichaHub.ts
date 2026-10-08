@@ -16,7 +16,7 @@ export const FICHA_HUB_OPTIONS: {
 export function fichaHubChoices(hasSheet: boolean, needsSetup = false) {
     return FICHA_HUB_OPTIONS.filter((option) => {
         if (option.value === "criar") return !hasSheet || needsSetup;
-        if (option.value === "ver") return hasSheet;
+        if (option.value === "ver") return hasSheet && !needsSetup;
         return hasSheet && !needsSetup;
     }).map((option) =>
         option.value === "criar" && needsSetup

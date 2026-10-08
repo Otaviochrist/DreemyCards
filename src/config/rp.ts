@@ -4,7 +4,6 @@ export const RP_ATTRS = [
     "passe",
     "dominio",
     "chute",
-    "chuteColocado",
     "cobrancaFalta",
     "drible",
     "correr",
@@ -30,11 +29,18 @@ export const RP_POSITION_LABEL: Record<RpPosition, string> = {
     ca: "Centro-avante",
 };
 
+export const POSITION_STARTING_TRAINING: Record<RpPosition, RpAttr> = {
+    gk: "defesaGk",
+    zag: "desarme",
+    mc: "passe",
+    p: "drible",
+    ca: "chute",
+};
+
 export const RP_ATTR_LABEL: Record<RpAttr, string> = {
     passe: "Passe",
     dominio: "Domínio",
     chute: "Chute",
-    chuteColocado: "Chute colocado",
     cobrancaFalta: "Cobrança de falta",
     drible: "Drible",
     correr: "Correr",
@@ -48,7 +54,7 @@ export const RP_ATTR_LABEL: Record<RpAttr, string> = {
 };
 
 export const ATTR_GROUPS: { name: string; attrs: readonly RpAttr[] }[] = [
-    { name: "Ataque", attrs: ["chute", "chuteColocado", "cabeceio", "drible"] },
+    { name: "Ataque", attrs: ["chute", "cabeceio", "drible"] },
     { name: "Bola", attrs: ["passe", "dominio", "correr"] },
     { name: "Defesa", attrs: ["desarme", "defesaGk", "defesaPenalti", "defesaFalta"] },
     { name: "Paradas", attrs: ["cobrancaFalta", "penalti", "cavarFalta"] },
@@ -56,6 +62,7 @@ export const ATTR_GROUPS: { name: string; attrs: readonly RpAttr[] }[] = [
 
 export const DIE_MIN = 12;
 export const DIE_MAX_TRAINED = 17;
+export const DIE_MAX_PLACED_SHOT = 16;
 export const OFF_POSITION_PENALTY = 2;
 export const OFF_POSITION_FLOOR = 11;
 export const TRAINABLE_SLOTS = 3;
@@ -136,7 +143,7 @@ export type RpSkillId =
 
 export const RP_SKILLS: Record<RpSkillId, { name: string; bonus: number; attrs: readonly RpAttr[] | "chute_preciso" | "lesao" }> = {
     passe_acucarado: { name: "Passe açucarado", bonus: 1, attrs: ["passe"] },
-    chute_potente: { name: "Chute potente", bonus: 1, attrs: ["chute", "chuteColocado"] },
+    chute_potente: { name: "Chute potente", bonus: 1, attrs: ["chute"] },
     dribles_ferozes: { name: "Dribles ferozes", bonus: 1, attrs: ["drible"] },
     velocista: { name: "Velocista", bonus: 1, attrs: ["correr"] },
     batedor_falta: { name: "Batedor de falta", bonus: 2, attrs: ["cobrancaFalta"] },
@@ -154,7 +161,8 @@ export const RP_SKILLS: Record<RpSkillId, { name: string; bonus: number; attrs: 
 export function skillCaption(id: RpSkillId): string {
     const skill = RP_SKILLS[id];
     if (skill.attrs === "lesao") return `${skill.name} · +${skill.bonus} no roll de lesão`;
-    if (skill.attrs === "chute_preciso") return `${skill.name} · +${skill.bonus} no chute colocado (5/7)`;
+    if (skill.attrs === "chute_preciso") return `${skill.name} · +${skill.bonus} no chute colocado (dado até d${DIE_MAX_PLACED_SHOT})`;
+    if (id === "chute_potente") return `${skill.name} · +${skill.bonus} no chute normal`;
     return `${skill.name} · +${skill.bonus} em ${skill.attrs.map((attr) => RP_ATTR_LABEL[attr]).join(", ")}`;
 }
 

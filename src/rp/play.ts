@@ -4,7 +4,7 @@ import { XP_DAILY_CAP, XP_PER_MATCH } from "../config/rp";
 import type { RpSkillId } from "../config/rp";
 import { applyFitness, rollInjury } from "./engine";
 import { liveForUser } from "./live";
-import { getSheet, parseDice, saveMatch } from "./store";
+import { getSheet, parseDice, parseTrained, saveMatch } from "./store";
 import { isStreetLiveId } from "./streetMatch";
 import type { MatchState, SheetView } from "./types";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
@@ -19,7 +19,7 @@ export async function loadSheetView(client: DreemyClient, discordId: string): Pr
         dice: parseDice(row.dice),
         fintas: row.fintas,
         skillId: (row.skillId as RpSkillId | null) ?? null,
-        trained: row.trained as SheetView["trained"],
+        trained: parseTrained(row.trained),
     };
 }
 
@@ -85,7 +85,7 @@ export async function requireLive(
     _interaction: ChatInputCommandInteraction,
 ): Promise<{ error: string } | { sheet: SheetView; liveId: string; state: MatchState; clubId: string }> {
     const sheet = await loadSheetView(client, _interaction.user.id);
-    if (!sheet) return { error: "Crie a ficha com `/ficha criar`." };
+    if (!sheet) return { error: "Crie sua ficha no menu de `/ficha`." };
     const live = await liveForUser(client, _interaction.user.id);
     if (!live) return { error: "Seu clube não tem partida ao vivo. Use `/partida iniciar`." };
     const row = await getSheet(client, _interaction.user.id);

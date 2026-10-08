@@ -27,13 +27,14 @@ export function positionDie(die: number, onPosition: boolean): number {
     return Math.max(OFF_POSITION_FLOOR, die - OFF_POSITION_PENALTY);
 }
 
-export function skillBonus(skillId: RpSkillId | null, attr: RpAttr, sector?: number): number {
+export function skillBonus(skillId: RpSkillId | null, attr: RpAttr, sector?: number, placedShot = false): number {
     if (!skillId) return 0;
     const skill = RP_SKILLS[skillId];
     if (skill.attrs === "lesao") return 0;
     if (skill.attrs === "chute_preciso") {
-        return attr === "chuteColocado" && sector === 5 ? skill.bonus : 0;
+        return attr === "chute" && placedShot && (sector === 5 || sector === 7) ? skill.bonus : 0;
     }
+    if (skillId === "chute_potente") return attr === "chute" && !placedShot ? skill.bonus : 0;
     return skill.attrs.includes(attr) ? skill.bonus : 0;
 }
 
@@ -99,7 +100,7 @@ export function onNaturalPosition(player: RpPosition, attr: RpAttr): boolean {
     if (player === "zag") return attr === "desarme" || attr === "cabeceio" || attr === "dominio";
     if (player === "mc") return attr === "passe" || attr === "dominio" || attr === "drible" || attr === "correr";
     if (player === "p") return attr === "drible" || attr === "correr" || attr === "chute" || attr === "passe";
-    return attr === "chute" || attr === "chuteColocado" || attr === "drible" || attr === "cabeceio";
+    return attr === "chute" || attr === "drible" || attr === "cabeceio";
 }
 
 export function shotMin(sector: number, placed: boolean): number | null {

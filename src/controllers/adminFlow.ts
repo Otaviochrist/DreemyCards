@@ -14,7 +14,7 @@ import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
 import { NPC_DEFAULT_CONST, starsFromCreationRoll } from "../config/rp";
 import { rollDie } from "../rp/dice";
-import { parseDice } from "../rp/store";
+import { parseDice, parseTrained } from "../rp/store";
 import { emptyDice } from "../rp/types";
 import { audit } from "../security/audit";
 import { isAdminInteraction, isDiscordSnowflake } from "../security/authorization";
@@ -454,7 +454,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         }
                     }
 
-                    const before = `d${parseDice(sheet.dice).chute} chute · ${sheet.trained.length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
+                    const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
                     const next = await tx.dreemyrp_sheets.update({
                         where: { uuid: sheet.uuid },
                         data: {
@@ -510,7 +510,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 closed: "clube sem outros membros encerrado e jogos em aberto cancelados",
             }[reset.clubEffect];
             const resultEmbed = new EmbedBuilder()
-                .setColor(COLORS.warning)
+                .setColor(COLORS.neutral)
                 .setTitle("*Ficha resetada*")
                 .setDescription(
                     [

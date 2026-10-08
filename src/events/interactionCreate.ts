@@ -93,7 +93,7 @@ export default class InteractionCreateEvent {
             if (await handleStreetComponent(this.client, interaction)) return;
         } catch (error) {
             if (isExpiredInteractionError(error)) return;
-            console.error("Erro no amistoso de rua:", error);
+            console.error("Erro no amistoso:", error);
             await safeReplyError(interaction, "Ocorreu um erro no amistoso.");
             return;
         }

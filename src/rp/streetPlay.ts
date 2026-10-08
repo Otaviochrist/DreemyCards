@@ -186,7 +186,7 @@ export async function streetAct(
     if (side !== sideInPossession(state)) return fail("A bola está com o outro time.");
     const sheets = await sheetsOf(client, [...state.homePlayers, ...state.awayPlayers]);
     const sheet = sheets.find((entry) => entry.discordId === interaction.user.id);
-    if (!sheet) return fail("Crie a ficha com `/ficha criar`.");
+    if (!sheet) return fail("Crie sua ficha no menu de `/ficha`.");
 
     const view = toSideView(state, side);
     const actionView = streetCanRepeatRotation(state, side) ? { ...view, lastActorKey: null } : view;

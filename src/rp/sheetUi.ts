@@ -7,10 +7,12 @@ import {
     StringSelectMenuBuilder,
     type User,
 } from "discord.js";
+import path from "node:path";
 import type { dreemyrp_sheets } from "@prisma/client";
 import {
     ATTR_GROUPS,
     DIE_MAX_TRAINED,
+    POSITION_STARTING_TRAINING,
     RP_ATTR_LABEL,
     RP_POSITIONS,
     RP_POSITION_LABEL,
@@ -25,7 +27,7 @@ import {
 import { COLORS, brandFooter, sceneErrorEmbed } from "../ui/theme";
 import { FICHA_BANNER_FILE, fichaBannerAttachment } from "../ui/fichaBanner";
 import { FICHA_LOOK_BUTTON, parseSheetLook } from "./sheetLook";
-import { parseDice } from "./store";
+import { parseDice, parseTrained } from "./store";
 import type DreemyClient from "../client";
 import { FICHA_HUB_OPTIONS, fichaHubChoices } from "./fichaHub";
 
@@ -39,6 +41,44 @@ const POSITION_EMOJI: Record<RpPosition, string> = {
     p: "💨",
     ca: "⚽",
 };
+
+const POSITION_BANNER_FILE: Record<RpPosition, string> = {
+    gk: "goleiro.jpg",
+    zag: "zagueiro.jpg",
+    mc: "meio-campo.jpg",
+    p: "ponta.jpg",
+    ca: "ataque.jpg",
+};
+
+export const FICHA_WELCOME_FILE = "ficha-welcome.jpg";
+export const FICHA_SKILLS_FILE = "ficha-skills.jpg";
+
+export function fichaWelcomeAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", FICHA_WELCOME_FILE), {
+        name: FICHA_WELCOME_FILE,
+    });
+}
+
+export function fichaSkillsAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", FICHA_SKILLS_FILE), {
+        name: FICHA_SKILLS_FILE,
+    });
+}
+
+const POSITION_EMBED_COLOR: Record<RpPosition, number> = {
+    gk: 0x147d83,
+    zag: 0x3478c5,
+    mc: 0x7759b8,
+    p: 0xe98a3a,
+    ca: 0xc62828,
+};
+
+const FICHA_WELCOME_COLOR = 0xc56e78;
+
+export function positionPreviewBanner(position: RpPosition): AttachmentBuilder {
+    const filename = POSITION_BANNER_FILE[position];
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", filename), { name: filename });
+}
 
 /** Título do Discord não muda de fonte — negrito matemático deixa o nome mais grosso. */
 function heroName(text: string): string {
@@ -79,12 +119,12 @@ function attrIndex(attr: RpAttr): number {
 
 function attrLine(sheet: dreemyrp_sheets, attr: RpAttr): string {
     const dice = parseDice(sheet.dice);
-    const trained = sheet.trained.includes(attr);
+    const trained = parseTrained(sheet.trained).includes(attr);
     const chip = trained ? "  `T`" : "";
     return `> ${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}  ·  d${dice[attr]}${chip}`;
 }
 
-export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_sheets, page = 0): EmbedBuilder {
+export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_sheets, page = 0, showNextStep = false): EmbedBuilder {
     const safePage = page === 1 ? 1 : 0;
     const position = (sheet.position as RpPosition) ?? sheet.position;
     const skill = sheet.skillId ? skillCaption(sheet.skillId as RpSkillId) : "Sem habilidade";
@@ -93,7 +133,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
         user.displayName,
         `${sheet.fintas}★`,
         skill,
-        `treináveis **${sheet.trained.length}/${TRAINABLE_SLOTS}**`,
+        `treináveis **${parseTrained(sheet.trained).length}/${TRAINABLE_SLOTS}**`,
         sheet.injuryGames > 0 ? `lesão **${sheet.injuryGames}**` : null,
     ]
         .filter(Boolean)
@@ -102,7 +142,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
         .map((group) => `*_${group.name}\n${group.attrs.map((attr) => attrLine(sheet, attr)).join("\n")}_*`)
         .join("\n\n");
 
-    return new EmbedBuilder()
+    const embed = new EmbedBuilder()
         .setTitle(heroTitle(position))
         .setColor(look.embedColor)
         .setDescription(`*_${head}_*\n\n${groups}`)
@@ -115,6 +155,13 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
                 }`,
             ),
         );
+    if (showNextStep) {
+        embed.addFields({
+            name: "Próximo passo",
+            value: "Use `/clube assumir` para entrar em um clube disponível ou peça um convite a um dono. Os jogos oficiais são agendados pela staff; quando houver um jogo aberto, use `/partida iniciar`.",
+        });
+    }
+    return embed;
 }
 
 export function sheetPageButtons(prevId: string, nextId: string, page: number): ActionRowBuilder<ButtonBuilder> {
@@ -144,7 +191,7 @@ export function trainSelect(customId: string, sheet: dreemyrp_sheets): ActionRow
         .map((attr) => ({
             label: `${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}`.slice(0, 100),
             value: attr,
-            description: (sheet.trained.includes(attr) ? `d${dice[attr]} · T` : `d${dice[attr]}`).slice(0, 100),
+            description: (parseTrained(sheet.trained).includes(attr) ? `d${dice[attr]} · T` : `d${dice[attr]}`).slice(0, 100),
         }));
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder("Selecionar atributo para treinar...").addOptions(options),
@@ -159,6 +206,7 @@ export function sheetPayload(
     page: number,
     canTrain: boolean,
     ownSheet: boolean,
+    showNextStep = false,
 ): {
     embeds: EmbedBuilder[];
     files: AttachmentBuilder[];
@@ -178,7 +226,7 @@ export function sheetPayload(
         if (select.components[0].options.length > 0) rows.push(select);
     }
     return {
-        embeds: [sheetEmbed(client, user, sheet, page)],
+        embeds: [sheetEmbed(client, user, sheet, page, showNextStep)],
         files: look.bannerUrl ? [] : [fichaBannerAttachment()],
         components: rows,
     };
@@ -208,16 +256,21 @@ export function trainErrorEmbed(cause: string): EmbedBuilder {
 }
 
 export function sheetHubEmbed(hasSheet: boolean, needsSetup = false): EmbedBuilder {
-    return new EmbedBuilder()
-        .setTitle(needsSetup ? "Configurar ficha" : hasSheet ? "Ficha" : "Começar no RP")
-        .setColor(COLORS.win)
+    const onboarding = !hasSheet || needsSetup;
+    const setupAction = needsSetup ? "Configurar ficha" : "Criar ficha";
+    const setupInstruction = needsSetup
+        ? `Seu progresso foi resetado. Escolha **${setupAction}** no menu para configurar sua ficha novamente.`
+        : `Para começar, escolha **${setupAction}** no menu abaixo.`;
+    const embed = new EmbedBuilder()
+        .setTitle(onboarding ? "›ㆍ◟⚽ㆍ𝚂eja bem-vindo ao nosso 𝚂ervidor!ㆍ◜" : "Ficha")
+        .setColor(onboarding ? FICHA_WELCOME_COLOR : COLORS.win)
         .setDescription(
-            needsSetup
-                ? "Seu progresso foi resetado. Escolha uma posição e uma habilidade para voltar a jogar."
-                : hasSheet
-                  ? "Escolha o que fazer com a sua ficha."
-                  : "Você ainda não tem ficha. Crie a sua para jogar amistoso, clube e partida.",
+            onboarding
+                ? `> _・╰─► ⊹₊ \`⚽\`˚‧ No RP, você cria um jogador de futebol, escolhe posição e habilidade, evolui seus atributos com treinos e participa de partidas narradas com outros membros._\n\n> _・╰─► ⊹₊ \`⚽\`˚‧ ${setupInstruction} Depois, selecione sua posição e habilidade. Com a ficha pronta, use \`/clube assumir\` para entrar em um clube ou peça um convite ao dono. Os jogos oficiais são agendados pela staff; quando houver uma partida aberta, o dono do clube pode iniciar com \`/partida iniciar\`._`
+                : "Escolha o que fazer com a sua ficha.",
         );
+    if (onboarding) embed.setImage(`attachment://${FICHA_WELCOME_FILE}`);
+    return embed;
 }
 
 export function sheetHubSelect(customId: string, hasSheet: boolean, needsSetup = false): ActionRowBuilder<StringSelectMenuBuilder> {
@@ -236,12 +289,55 @@ export function sheetHubSelect(customId: string, hasSheet: boolean, needsSetup =
     );
 }
 
-export function createPositionSelect(customId: string): ActionRowBuilder<StringSelectMenuBuilder> {
-    return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-            .setCustomId(customId)
-            .setPlaceholder("Escolher posição")
-            .addOptions(RP_POSITIONS.map((pos) => ({ label: RP_POSITION_LABEL[pos], value: pos }))),
+const POSITION_DESCRIPTIONS: Record<RpPosition, string> = {
+    gk: "O goleiro é a última linha de defesa. Protege o gol contra finalizações e ajuda a iniciar as jogadas com passes e lançamentos.",
+    zag: "O zagueiro atua na defesa, marca os atacantes e tenta recuperar a bola com desarmes e disputas pelo alto.",
+    mc: "O meio-campo conecta defesa e ataque. Ajuda a equipe com passes, domínio e condução da bola.",
+    p: "O ponta joga pelos lados do campo, avança com velocidade e drible para criar oportunidades de ataque.",
+    ca: "O centro-avante joga na frente dos meio-campistas e defensores. Busca espaços na defesa adversária e finaliza as jogadas para marcar gols.",
+};
+
+const POSITION_ADVANTAGE_LABEL: Record<RpPosition, string> = {
+    gk: "defesa de goleiro",
+    zag: "desarme",
+    mc: "passe",
+    p: "drible",
+    ca: "chute normal e colocado",
+};
+
+export function positionPreviewEmbed(position: RpPosition, index: number): EmbedBuilder {
+    return new EmbedBuilder()
+        .setTitle(
+            `${POSITION_EMOJI[position]} × • ❝ㅤㅤ __\`Posição - ${RP_POSITION_LABEL[position]} ${POSITION_EMOJI[position]}.\`__ㅤㅤ ❞ • × ${POSITION_EMOJI[position]}`,
+        )
+        .setColor(POSITION_EMBED_COLOR[position])
+        .setImage(`attachment://${POSITION_BANNER_FILE[position]}`)
+        .setDescription(
+            `> _・╰─► ⊹₊ \`🏅\`˚‧ ${POSITION_DESCRIPTIONS[position]}_\n\n> _・╰─► ⊹₊ \`🏅\`˚‧ **Vantagem inicial:** +1 no dado de **${POSITION_ADVANTAGE_LABEL[position]}** (d12 → d13). Esse atributo já conta como 1 dos 3 espaços de treino._`,
+        )
+        .setFooter({
+            text: `Posição ${index + 1}/${RP_POSITIONS.length} · fixa após concluir a ficha`,
+        });
+}
+
+export function positionPreviewButtons(
+    previousId: string,
+    confirmId: string,
+    nextId: string,
+    index: number,
+): ActionRowBuilder<ButtonBuilder> {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+            .setCustomId(previousId)
+            .setLabel("<")
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(index === 0),
+        new ButtonBuilder().setCustomId(confirmId).setLabel("Confirmar escolha").setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId(nextId)
+            .setLabel(">")
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(index === RP_POSITIONS.length - 1),
     );
 }
 
@@ -261,11 +357,17 @@ export function createSkillSelect(customId: string): ActionRowBuilder<StringSele
     );
 }
 
-export function createStepEmbed(step: "posicao" | "habilidade"): EmbedBuilder {
+export function createSkillStepEmbed(): EmbedBuilder {
+    const skills = (Object.keys(RP_SKILLS) as RpSkillId[]).map((id) => {
+        const { name } = RP_SKILLS[id];
+        const effect = skillCaption(id).replace(`${name} · `, "");
+        return `> _➤ **${name}** ⸺ ${effect}_`;
+    });
     return new EmbedBuilder()
-        .setTitle(step === "posicao" ? "Nova ficha · posição" : "Nova ficha · habilidade")
-        .setColor(COLORS.win)
+        .setTitle("_〟◜﹕Habilidades comuns ₍ 電 ₎._")
+        .setColor(0x40536f)
+        .setImage(`attachment://${FICHA_SKILLS_FILE}`)
         .setDescription(
-            step === "posicao" ? "A posição é fixa depois de criar." : "Uma habilidade inicial. Dá para treinar atributos depois.",
+            `${skills.join("\n")}\n\n*A vantagem da posição já ocupa 1 dos 3 espaços de treino. Escolha uma habilidade no menu abaixo.*`,
         );
 }

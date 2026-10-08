@@ -81,7 +81,7 @@ export default class extends Command {
 
     private async claim(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!sheet) return replyError(interaction, "Crie sua ficha no menu de `/ficha`.");
         if (await activeClubFor(client, interaction.user.id))
             return replyError(interaction, "Saia do clube atual antes (peça o dono para liberar).");
         const name = canonSerieAClub(interaction.options.getString("nome", true));
@@ -109,7 +109,7 @@ export default class extends Command {
 
     private async accept(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!sheet) return replyError(interaction, "Crie sua ficha no menu de `/ficha`.");
         const id = interaction.options.getString("id", true);
         const invite = await client.prisma.dreemyrp_invites.findUnique({ where: { uuid: id } });
         if (!invite || invite.toDiscordId !== interaction.user.id || invite.status !== "pending") {

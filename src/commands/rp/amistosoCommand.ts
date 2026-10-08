@@ -59,7 +59,7 @@ function teamLines(row: StreetMatchRow, side: StreetSide): string {
 
 function challengeEmbed(row: StreetMatchRow): EmbedBuilder {
     return new EmbedBuilder()
-        .setTitle("Desafio de futebol de rua")
+        .setTitle("Desafio de amistoso")
         .setDescription(
             `<@${row.homeCaptain}> desafiou <@${row.challengedId}>.\n` +
                 `Força dos NPCs (os dois lados): **${row.npcConst}**\n` +
@@ -79,7 +79,7 @@ function lobbyEmbed(row: StreetMatchRow): EmbedBuilder {
     const pending = Object.keys(state.invited).map((id) => `<@${id}> (${SIDE_LABEL[state.invited[id]]})`);
     const ready = (side: StreetSide) => (state.ready[side] ? "pronto" : "montando");
     return new EmbedBuilder()
-        .setTitle("Amistoso de rua")
+        .setTitle("Amistoso")
         .setDescription(`Força dos NPCs: **${row.npcConst}** · expira ${expiresAt(row)}`)
         .addFields(
             { name: `Casa (${ready("home")})`, value: teamLines(row, "home"), inline: true },
@@ -99,7 +99,7 @@ function lobbyButtons(uuid: string): ActionRowBuilder<ButtonBuilder> {
 
 function liveEmbed(row: StreetMatchRow): EmbedBuilder {
     return new EmbedBuilder()
-        .setTitle("Amistoso de rua ao vivo")
+        .setTitle("Amistoso ao vivo")
         .setDescription("A Casa sai com a bola. Use `/passe`, `/correr`, `/drible`, `/chute`... e `/defender` quando for chamado.")
         .addFields(
             { name: "Casa", value: teamLines(row, "home"), inline: true },
@@ -131,7 +131,7 @@ async function expireLobby(client: DreemyClient, uuid: string): Promise<void> {
 
 export default class extends Command {
     constructor() {
-        super("amistoso", "Desafie alguém para um amistoso de rua (PvP, sem clube).");
+        super("amistoso", "Desafie alguém para um amistoso (sem clube).");
     }
 
     buildCommand() {
@@ -152,7 +152,7 @@ export default class extends Command {
         const npcConst = interaction.options.getInteger("constante", true);
         if (opponent.bot || opponent.id === interaction.user.id)
             return replyError(interaction, "Desafie outra pessoa (não um bot nem você mesmo).");
-        if (!(await getSheet(client, interaction.user.id))) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!(await getSheet(client, interaction.user.id))) return replyError(interaction, "Crie sua ficha no menu de `/ficha`.");
         if (!(await getSheet(client, opponent.id))) return replyError(interaction, `<@${opponent.id}> não tem ficha RP.`);
         if (await busyElsewhere(client, interaction.user.id)) return replyError(interaction, "Você já está em outro amistoso ou partida.");
         if (await busyElsewhere(client, opponent.id))
@@ -268,7 +268,7 @@ async function onPick(client: DreemyClient, interaction: UserSelectMenuInteracti
     await interaction.update({ content: `Convite enviado para <@${user.id}>.`, components: [] });
     if (interaction.channel?.isSendable()) {
         await interaction.channel.send({
-            content: `${user}, <@${interaction.user.id}> te convidou para a **${SIDE_LABEL[side]}** no amistoso de rua.`,
+            content: `${user}, <@${interaction.user.id}> te convidou para a **${SIDE_LABEL[side]}** no amistoso.`,
             components: [
                 new ActionRowBuilder<ButtonBuilder>().addComponents(
                     new ButtonBuilder().setCustomId(`street:join:${uuid}`).setLabel("Aceitar").setStyle(ButtonStyle.Success),

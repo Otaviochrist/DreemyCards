@@ -90,7 +90,7 @@ export function lookModal(sheet: Pick<Sheet, "stats">): ModalBuilder {
 export async function handleFichaLookButton(client: DreemyClient, interaction: ButtonInteraction): Promise<void> {
     const sheet = await client.prisma.dreemyrp_sheets.findUnique({ where: { discordId: interaction.user.id } });
     if (!sheet) {
-        await interaction.reply({ content: "Crie a ficha com `/ficha criar`.", flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: "Crie sua ficha no menu de `/ficha`.", flags: MessageFlags.Ephemeral });
         return;
     }
     await interaction.showModal(lookModal(sheet));
@@ -107,7 +107,7 @@ export async function saveSheetLook(client: DreemyClient, sheet: Sheet, bannerUr
 export async function handleFichaLookModal(client: DreemyClient, interaction: ModalSubmitInteraction): Promise<void> {
     const sheet = await client.prisma.dreemyrp_sheets.findUnique({ where: { discordId: interaction.user.id } });
     if (!sheet) {
-        await interaction.reply({ content: "Crie a ficha com `/ficha criar`.", flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: "Crie sua ficha no menu de `/ficha`.", flags: MessageFlags.Ephemeral });
         return;
     }
     const banner = parseBannerUrl(interaction.fields.getTextInputValue("banner"));

@@ -4,15 +4,19 @@ import { randomUUID } from "node:crypto";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect } from "../../controllers/collectorController";
-import { RESPEC_BASE_PRICE, starsFromCreationRoll, type RpAttr, type RpPosition, type RpSkillId } from "../../config/rp";
+import { RESPEC_BASE_PRICE, RP_POSITIONS, starsFromCreationRoll, type RpAttr, type RpPosition, type RpSkillId } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
 import {
     FICHA_PAGE_COUNT,
     confirmRow,
     confirmThirdSlot,
-    createPositionSelect,
     createSkillSelect,
-    createStepEmbed,
+    createSkillStepEmbed,
+    fichaSkillsAttachment,
+    fichaWelcomeAttachment,
+    positionPreviewButtons,
+    positionPreviewBanner,
+    positionPreviewEmbed,
     sheetHubEmbed,
     sheetHubSelect,
     sheetPayload,
@@ -20,11 +24,16 @@ import {
     trainErrorEmbed,
     type FichaHubAction,
 } from "../../rp/sheetUi";
-import { applyTrainPoint, getSheet } from "../../rp/store";
-import { emptyDice } from "../../rp/types";
+import { applyTrainPoint, getSheet, initialSheetProgress } from "../../rp/store";
 import { COLORS, replySceneError } from "../../ui/theme";
 
-type SheetIds = { prev: string; next: string; select: string; confirm: string; cancel: string };
+type SheetIds = {
+    prev: string;
+    next: string;
+    select: string;
+    confirm: string;
+    cancel: string;
+};
 
 export default class extends Command {
     constructor() {
@@ -40,47 +49,71 @@ export default class extends Command {
         const hasSheet = Boolean(sheet);
         const needsSetup = Boolean(sheet && !sheet.skillId);
         const hubId = randomUUID();
-        const posId = randomUUID();
         const skillId = randomUUID();
+        const positionPrevious = randomUUID();
+        const positionConfirm = randomUUID();
+        const positionNext = randomUUID();
         const respecConfirm = randomUUID();
         const respecCancel = randomUUID();
         const body = {
             embeds: [sheetHubEmbed(hasSheet, needsSetup)],
             components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
+            files: !hasSheet || needsSetup ? [fichaWelcomeAttachment()] : [],
         };
         const message =
             interaction.deferred || interaction.replied
                 ? await interaction.editReply(body)
                 : (await interaction.reply({ ...body, withResponse: true })).resource?.message;
         if (!message) return;
-        this.bindHub(client, interaction, message, { hubId, posId, skillId, respecConfirm, respecCancel });
+        this.bindHub(client, interaction, message, {
+            hubId,
+            skillId,
+            respecConfirm,
+            respecCancel,
+            positionPrevious,
+            positionConfirm,
+            positionNext,
+        });
     }
 
     private bindHub(
         client: DreemyClient,
         interaction: ChatInputCommandInteraction,
         message: Message,
-        ids: { hubId: string; posId: string; skillId: string; respecConfirm: string; respecCancel: string },
+        ids: {
+            hubId: string;
+            skillId: string;
+            respecConfirm: string;
+            respecCancel: string;
+            positionPrevious: string;
+            positionConfirm: string;
+            positionNext: string;
+        },
     ) {
         let pendingPosition: RpPosition | null = null;
+        let positionIndex = 0;
         let leftHub = false;
 
         collectSelect({
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.hubId, ids.posId, ids.skillId],
-            time: 120_000,
+            customIds: [ids.hubId, ids.skillId],
+            time: 180_000,
             multiple: true,
             onCollect: async (select) => {
                 if (select.customId === ids.hubId) {
                     const action = select.values[0] as FichaHubAction;
                     if (action === "criar") {
-                        pendingPosition = null;
+                        positionIndex = 0;
+                        pendingPosition = RP_POSITIONS[positionIndex];
                         await select.editReply({
-                            embeds: [createStepEmbed("posicao")],
-                            components: [createPositionSelect(ids.posId)],
-                            files: [],
+                            embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
+                            components: [
+                                positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex),
+                            ],
+                            files: [positionPreviewBanner(pendingPosition)],
+                            attachments: [],
                         });
                         return;
                     }
@@ -113,21 +146,14 @@ export default class extends Command {
                                 new EmbedBuilder()
                                     .setTitle("Redistribuir treinos")
                                     .setColor(COLORS.warning)
-                                    .setDescription("Zera os dados treinados. A 1ª vez é grátis; as próximas cobram euros."),
+                                    .setDescription(
+                                        "Zera os treinos escolhidos e mantém a vantagem da posição. A 1ª vez é grátis; as próximas cobram euros.",
+                                    ),
                             ],
                             components: [confirmRow(ids.respecConfirm, ids.respecCancel, "Confirmar redistribuir")],
                             files: [],
                         });
                     }
-                    return;
-                }
-                if (select.customId === ids.posId) {
-                    pendingPosition = select.values[0] as RpPosition;
-                    await select.editReply({
-                        embeds: [createStepEmbed("habilidade")],
-                        components: [createSkillSelect(ids.skillId)],
-                        files: [],
-                    });
                     return;
                 }
                 if (select.customId === ids.skillId) {
@@ -146,25 +172,31 @@ export default class extends Command {
                         });
                         return;
                     }
+                    const progress = initialSheetProgress(pendingPosition);
                     if (existing) {
                         await client.prisma.dreemyrp_sheets.update({
                             where: { uuid: existing.uuid },
-                            data: { position: pendingPosition, skillId: select.values[0] as RpSkillId },
+                            data: {
+                                position: pendingPosition,
+                                skillId: select.values[0] as RpSkillId,
+                                dice: progress.dice as unknown as InputJsonValue,
+                                trained: progress.trained,
+                            },
                         });
                     } else {
                         await client.prisma.dreemyrp_sheets.create({
                             data: {
                                 discordId: interaction.user.id,
                                 position: pendingPosition,
-                                dice: emptyDice() as unknown as InputJsonValue,
+                                dice: progress.dice as unknown as InputJsonValue,
                                 fintas: starsFromCreationRoll(rollDie(12)),
                                 skillId: select.values[0] as RpSkillId,
-                                trained: [],
+                                trained: progress.trained,
                             },
                         });
                     }
                     leftHub = true;
-                    return this.replySheet(client, select, interaction.user.id, message);
+                    return this.replySheet(client, select, interaction.user.id, message, true);
                 }
             },
             onEnd: async () => {
@@ -176,10 +208,32 @@ export default class extends Command {
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.respecConfirm, ids.respecCancel],
-            time: 120_000,
+            customIds: [ids.positionPrevious, ids.positionConfirm, ids.positionNext, ids.respecConfirm, ids.respecCancel],
+            time: 180_000,
             multiple: true,
             onCollect: async (button) => {
+                if (button.customId === ids.positionPrevious || button.customId === ids.positionNext) {
+                    const direction = button.customId === ids.positionPrevious ? -1 : 1;
+                    positionIndex = Math.max(0, Math.min(RP_POSITIONS.length - 1, positionIndex + direction));
+                    pendingPosition = RP_POSITIONS[positionIndex];
+                    await button.editReply({
+                        embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
+                        components: [positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex)],
+                        files: [positionPreviewBanner(pendingPosition)],
+                        attachments: [],
+                    });
+                    return;
+                }
+                if (button.customId === ids.positionConfirm) {
+                    if (!pendingPosition) return;
+                    await button.editReply({
+                        embeds: [createSkillStepEmbed()],
+                        components: [createSkillSelect(ids.skillId)],
+                        files: [fichaSkillsAttachment()],
+                        attachments: [],
+                    });
+                    return;
+                }
                 if (button.customId === ids.respecCancel) {
                     const sheet = await getSheet(client, interaction.user.id);
                     await button.editReply({
@@ -216,6 +270,7 @@ export default class extends Command {
     private async applyRespec(client: DreemyClient, discordId: string): Promise<{ ok: true } | { ok: false; cause: string }> {
         const sheet = await getSheet(client, discordId);
         if (!sheet) return { ok: false, cause: "Não há ficha neste Discord." };
+        const progress = initialSheetProgress(sheet.position as RpPosition);
         if (sheet.respecs >= 1) {
             const user = await client.prisma.dreemycards_users.findUnique({ where: { id: discordId } });
             const price = RESPEC_BASE_PRICE * 2n ** BigInt(sheet.respecs - 1);
@@ -226,7 +281,11 @@ export default class extends Command {
         }
         await client.prisma.dreemyrp_sheets.update({
             where: { uuid: sheet.uuid },
-            data: { dice: emptyDice() as unknown as InputJsonValue, trained: [], respecs: sheet.respecs + 1 },
+            data: {
+                dice: progress.dice as unknown as InputJsonValue,
+                trained: progress.trained,
+                respecs: sheet.respecs + 1,
+            },
         });
         return { ok: true };
     }
@@ -236,6 +295,7 @@ export default class extends Command {
         interaction: ChatInputCommandInteraction | MessageComponentInteraction,
         discordId: string,
         message?: Message,
+        showNextStep = false,
     ) {
         const sheet = await getSheet(client, discordId);
         if (!sheet) {
@@ -255,7 +315,7 @@ export default class extends Command {
         const user = interaction.user.id === discordId ? interaction.user : await client.users.fetch(discordId);
         const sheetIds = this.ids();
         const canTrain = interaction.user.id === discordId;
-        const payload = sheetPayload(client, user, sheet, sheetIds, 0, canTrain, canTrain);
+        const payload = sheetPayload(client, user, sheet, sheetIds, 0, canTrain, canTrain, showNextStep);
         const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
         const sent =
             message ??
@@ -263,7 +323,7 @@ export default class extends Command {
                 ? await interaction.editReply(body)
                 : (await interaction.reply({ ...body, withResponse: true })).resource?.message);
         if (message) await interaction.editReply(body);
-        if (sent) this.bindSheet(client, interaction, sent as Message, sheetIds, canTrain);
+        if (sent) this.bindSheet(client, interaction, sent as Message, sheetIds, canTrain, showNextStep);
     }
 
     private bindSheet(
@@ -272,6 +332,7 @@ export default class extends Command {
         message: Message,
         ids: SheetIds,
         canTrain: boolean,
+        showNextStep: boolean,
     ) {
         let page = 0;
         let pending: RpAttr | null = null;
@@ -280,7 +341,7 @@ export default class extends Command {
             buttonOrSelect: { editReply: (data: object) => Promise<unknown> },
             sheet: NonNullable<Awaited<ReturnType<typeof getSheet>>>,
         ) => {
-            await buttonOrSelect.editReply(sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain));
+            await buttonOrSelect.editReply(sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain, showNextStep));
         };
 
         collectButtons({
@@ -288,7 +349,7 @@ export default class extends Command {
             message,
             allowedUserIds: [interaction.user.id],
             customIds: [ids.prev, ids.next, ids.confirm, ids.cancel],
-            time: 120_000,
+            time: 180_000,
             multiple: true,
             onCollect: async (button) => {
                 const sheet = await getSheet(client, interaction.user.id);
@@ -327,7 +388,7 @@ export default class extends Command {
             message,
             allowedUserIds: [interaction.user.id],
             customIds: [ids.select],
-            time: 120_000,
+            time: 180_000,
             multiple: true,
             onCollect: async (select) => {
                 const attr = select.values[0] as RpAttr;

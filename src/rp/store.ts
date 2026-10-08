@@ -1,7 +1,16 @@
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { dreemyrp_sheets } from "@prisma/client";
 import type DreemyClient from "../client";
-import { ATTR_DEFAULT, DIE_MAX_TRAINED, DIE_MIN, RP_ATTRS, TRAINABLE_SLOTS, type RpAttr } from "../config/rp";
+import {
+    ATTR_DEFAULT,
+    DIE_MAX_TRAINED,
+    DIE_MIN,
+    POSITION_STARTING_TRAINING,
+    RP_ATTRS,
+    TRAINABLE_SLOTS,
+    type RpAttr,
+    type RpPosition,
+} from "../config/rp";
 import type { DiceMap, MatchState, StreetMatchState } from "./types";
 import { emptyDice } from "./types";
 import { isStreetLiveId, rawStreetId, saveStreetState } from "./streetMatch";
@@ -14,7 +23,28 @@ export function parseDice(json: unknown): DiceMap {
         const value = Number(raw[attr]);
         if (Number.isFinite(value)) base[attr] = Math.min(DIE_MAX_TRAINED, Math.max(DIE_MIN - 1, Math.floor(value)));
     }
+    const legacyPlacedShot = Number(raw.chuteColocado);
+    if (Number.isFinite(legacyPlacedShot)) {
+        const normalizedLegacy = Math.min(DIE_MAX_TRAINED, Math.max(DIE_MIN - 1, Math.floor(legacyPlacedShot)));
+        base.chute = Math.max(base.chute, normalizedLegacy);
+    }
     return base;
+}
+
+export function parseTrained(value: unknown): RpAttr[] {
+    if (!Array.isArray(value)) return [];
+    const attrs = value
+        .filter((attr): attr is string => typeof attr === "string")
+        .map((attr) => (attr === "chuteColocado" ? "chute" : attr))
+        .filter((attr): attr is RpAttr => (RP_ATTRS as readonly string[]).includes(attr));
+    return [...new Set(attrs)];
+}
+
+export function initialSheetProgress(position: RpPosition): { dice: DiceMap; trained: RpAttr[] } {
+    const dice = emptyDice();
+    const attr = POSITION_STARTING_TRAINING[position];
+    dice[attr] += 1;
+    return { dice, trained: [attr] };
 }
 
 export async function getSheet(client: DreemyClient, discordId: string) {
@@ -51,12 +81,13 @@ export function parseState(json: unknown): MatchState {
 }
 
 export function isTrained(trained: string[], attr: RpAttr): boolean {
-    return trained.includes(attr);
+    return parseTrained(trained).includes(attr);
 }
 
 export function canTrain(trained: string[], attr: RpAttr): boolean {
-    if (trained.includes(attr)) return true;
-    return trained.length < TRAINABLE_SLOTS;
+    const normalized = parseTrained(trained);
+    if (normalized.includes(attr)) return true;
+    return normalized.length < TRAINABLE_SLOTS;
 }
 
 export type TrainResult = { ok: true; sheet: dreemyrp_sheets } | { ok: false; error: string; needsConfirm?: RpAttr };
@@ -70,7 +101,7 @@ export async function applyTrainPoint(
     if (sheet.xp < 1) return { ok: false, error: "Você não tem pontos de treino." };
     const dice = parseDice(sheet.dice);
     if (dice[attr] >= DIE_MAX_TRAINED) return { ok: false, error: "Este atributo já está no máximo." };
-    const trained = [...sheet.trained];
+    const trained = parseTrained(sheet.trained);
     const openingSlot = !trained.includes(attr);
     if (openingSlot && trained.length >= TRAINABLE_SLOTS) {
         return { ok: false, error: `Só ${TRAINABLE_SLOTS} atributos treináveis. Use redistribuir.` };

@@ -67,7 +67,7 @@ export default class extends Command {
 
     private async start(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
-        if (!sheet) return replyError(interaction, "Crie a ficha com `/ficha criar`.");
+        if (!sheet) return replyError(interaction, "Crie sua ficha no menu de `/ficha`.");
         if (sheet.injuryGames > 0) return replyError(interaction, `Lesionado por ${sheet.injuryGames} jogo(s).`);
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Entre num clube primeiro.");
@@ -116,16 +116,27 @@ export default class extends Command {
         const state = live.state as MatchState;
         const roster = await clubRoster(client, pack.club.uuid);
         const sheets = await Promise.all(roster.map((member) => getSheet(client, member.discordId)));
-        const injured = sheets.filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames)).map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
+        const injured = sheets
+            .filter((sheet): sheet is NonNullable<typeof sheet> => Boolean(sheet?.injuryGames))
+            .map((sheet) => `<@${sheet.discordId}> (${sheet.injuryGames})`);
         const blockedSheetId = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
         const blockedDiscordId = sheets.find((sheet) => sheet?.uuid === blockedSheetId)?.discordId ?? null;
-        const next = state.phase === "await_dribble" ? "o mesmo jogador deve usar /drible" : state.phase === "await_control" ? "/dominar ou /cabeceio" : state.phase;
+        const next =
+            state.phase === "await_dribble"
+                ? "o mesmo jogador deve usar /drible"
+                : state.phase === "await_control"
+                  ? "/dominar ou /cabeceio"
+                  : state.phase;
         return replyPublicStatus(
             interaction,
             "**Partida oficial**\n" +
                 `Placar: **${state.humanGoals}–${state.npcGoals}** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Posse: **${state.possession === "human" ? "seu time" : "adversário"}** · Próximo: **${next}**\n` +
-                `Rodízio: ${rotationForOfficial(state, roster.map((member) => member.discordId), blockedDiscordId)}\n` +
+                `Rodízio: ${rotationForOfficial(
+                    state,
+                    roster.map((member) => member.discordId),
+                    blockedDiscordId,
+                )}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
                 "Cartões: não há cartões implementados nesta partida.",
         );
@@ -161,11 +172,11 @@ export default class extends Command {
                       : "aguardar a posse ou defender";
         return replyPublicStatus(
             interaction,
-            "**Amistoso de rua**\n" +
+            "**Amistoso**\n" +
                 `Placar: **Casa ${state.humanGoals}–${state.npcGoals} Fora** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
                 `Sua posição: **${viewerSide === "home" ? "Casa" : "Fora"}** · Posse: **${possessionSide === "home" ? "Casa" : "Fora"}**\n` +
                 `Próxima ação: **${next}**\n` +
-                    `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +
+                `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +
                 `${pending}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
                 "Cartões: não há cartões implementados nesta partida.",
