@@ -263,16 +263,9 @@ export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, sheet?: dre
         : `Para começar, escolha **${setupAction}** no menu abaixo.`;
     const look = !onboarding && sheet ? parseSheetLook(sheet) : null;
     const commandGuide = [
-        "*_𑄻𑄾ˋ﹒⌛ ੭   . Comandos - Ficha. 𑈔︐ര ᰍ_*",
-        "> 📘 Lista de comandos para jogadores registrados",
+        "> 📘 Opções disponíveis para jogadores registrados",
         "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
-        "> ㅤㅤㅤ凌﹒›  `/ficha` — abrir o menu para visualizar, treinar ou redistribuir sua ficha.",
-        "> ㅤㅤㅤ凌﹒›  `/clube assumir nome:<clube>` — assumir um clube disponível da Série A.",
-        "> ㅤㅤㅤ凌﹒›  `/clube ver` — consultar seu clube e seus membros.",
-        "> ㅤㅤㅤ凌﹒›  `/amistoso desafiado:@jogador constante:0–5` — desafiar alguém para um amistoso.",
-        "> ㅤㅤㅤ凌﹒›  `/partida iniciar` — iniciar uma partida oficial aberta (dono do clube).",
-        "> ㅤㅤㅤ凌﹒›  `/partida status` — consultar o estado da partida ao vivo.",
-        "> ㅤㅤㅤ凌﹒›  Durante a partida: `/passe`, `/dominar`, `/correr`, `/drible`, `/chute`, `/cabeceio`, `/goleiro`, `/bola-parada` e `/defender`.",
+        ...fichaHubChoices(hasSheet, needsSetup).map((option) => `> ㅤㅤㅤ凌﹒›  **${option.label}** — ${option.description}.`),
         "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
     ].join("\n");
     const embed = new EmbedBuilder()
