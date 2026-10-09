@@ -78,9 +78,15 @@ export const WO_MS = 24 * 60 * 60_000;
 export const FITNESS_THRESHOLD = 14;
 export const FITNESS_MISS_OFFICIALS = 2;
 export const RESPEC_FIRST_FREE = true;
-export const RESPEC_BASE_PRICE = 50_000_000n;
-export const XP_PER_MATCH = 2;
-export const XP_DAILY_CAP = 6;
+export const RESPEC_BASE_PRICE = 10_000n;
+export const XP_PER_MATCH = 1;
+export const XP_PER_ROLL_UPGRADE = 5;
+export const TRAINING_OUTCOME_CHANCES = {
+    normal: 197,
+    poor: 1,
+    good: 1,
+    injury: 1,
+} as const;
 export const INJURY_CHANCE = 0.08;
 export const NPC_DEFAULT_CONST = 0;
 

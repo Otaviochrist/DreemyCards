@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, StringSelectMenuBuilder } from "discord.js";
 import { randomUUID } from "node:crypto";
+import { walletBalance } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import {
@@ -7,13 +8,12 @@ import {
     DAILY_PACKS,
     PACK_REVEAL_DELAY_MS,
     PAID_PACKS,
-    type CooldownField,
     type DailyPackId,
     type PackDefinition,
     type PaidPackId,
 } from "../../config/economy";
 import { collectButtons, collectSelect } from "../../controllers/collectorController";
-import { awardCards, claimCooldown, refundCooldown } from "../../controllers/economyManager";
+import { awardCardsWithStatus } from "../../controllers/economyManager";
 import { calculatePlayer, generatePlayers } from "../../controllers/playersManager";
 import {
     formatCooldown,
@@ -111,16 +111,22 @@ export default class extends Command {
     async openPaid(client: DreemyClient, interaction: ChatInputCommandInteraction, id: PaidPackId) {
         const pack = PAID_PACKS[id];
         const players = generatePlayers(client.catalog, pack.chances, pack.count);
-        const result = await awardCards(
+        const result = await awardCardsWithStatus(
             client,
             interaction.user.id,
             players.map((player) => ({ id: player.id, resaleValue: calculatePlayer(player, "venda").value })),
             pack.price,
         );
-        if (!result) {
+        if (!result.ok) {
+            const cause =
+                result.reason === "insufficient_funds"
+                    ? `Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`
+                    : result.reason === "conflict"
+                      ? "Outra operação estava em andamento. Tente abrir o pack novamente."
+                      : MESSAGES.notRegistered;
             return interaction.editReply({
                 content: "",
-                embeds: [packFailEmbed(`Saldo insuficiente. O pack ${pack.label} custa ${formatMoney(pack.price)}.`)],
+                embeds: [packFailEmbed(cause)],
                 components: [],
                 files: [],
             });
@@ -132,7 +138,7 @@ export default class extends Command {
         client: DreemyClient,
         interaction: ChatInputCommandInteraction,
         id: DailyPackId,
-        user: { vantages: unknown } & Record<CooldownField, bigint>,
+        user: { vantages: unknown },
     ) {
         const pack = DAILY_PACKS[id];
         const vantages = (user.vantages ?? {}) as Record<string, unknown>;
@@ -147,23 +153,23 @@ export default class extends Command {
         }
 
         const players = generatePlayers(client.catalog, pack.chances, pack.count);
-        if (!(await claimCooldown(client, interaction.user.id, pack.cooldownField, DAILY_COOLDOWN_MS))) {
-            const remaining = Number(user[pack.cooldownField]) - Date.now();
-            return interaction.editReply({
-                content: "",
-                embeds: [packFailEmbed(`Pack ${pack.label} disponível em ${formatCooldown(remaining)}.`)],
-                components: [],
-                files: [],
-            });
-        }
-        const result = await awardCards(
+        const result = await awardCardsWithStatus(
             client,
             interaction.user.id,
             players.map((player) => ({ id: player.id, resaleValue: calculatePlayer(player, "venda").value })),
+            0,
+            { field: pack.cooldownField, durationMs: DAILY_COOLDOWN_MS },
         );
-        if (!result) {
-            await refundCooldown(client, interaction.user.id, pack.cooldownField);
-            return interaction.editReply({ content: "", embeds: [packFailEmbed(MESSAGES.generic)], components: [], files: [] });
+        if (!result.ok) {
+            const cause =
+                result.reason === "cooldown"
+                    ? `Pack ${pack.label} disponível em ${formatCooldown(Number(result.availableAt ?? 0n) - Date.now())}.`
+                    : result.reason === "conflict"
+                      ? "Outra operação estava em andamento. Tente abrir o pack novamente."
+                      : result.reason === "not_found"
+                        ? MESSAGES.notRegistered
+                        : MESSAGES.generic;
+            return interaction.editReply({ content: "", embeds: [packFailEmbed(cause)], components: [], files: [] });
         }
         return this.reveal(client, interaction, pack, players, result.duplicates);
     }
@@ -177,7 +183,7 @@ export default class extends Command {
             new StringSelectMenuBuilder().setCustomId(randomUUID()).setPlaceholder("Escolher pack...").addOptions(packMenuOptions()),
         );
         const message = await interaction.editReply({
-            embeds: [packHubEmbed(user.money, client)],
+            embeds: [packHubEmbed(await walletBalance(client.prisma, interaction.user.id), client)],
             components: [menu],
             files: [packImage("pack-hub-banner.jpg")],
         });

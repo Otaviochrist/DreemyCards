@@ -13,13 +13,13 @@ export const SERIE_A_CLUBS = [
     "Atlético Mineiro",
     "Cruzeiro",
     "Bahia",
-    "Fortaleza",
+    "Athletico Paranaense",
     "Red Bull Bragantino",
     "Vitória",
-    "Juventude",
+    "Chapecoense",
     "Mirassol",
-    "Sport",
-    "Ceará",
+    "Coritiba",
+    "Remo",
 ] as const;
 
 export function isSerieAClub(name: string): boolean {

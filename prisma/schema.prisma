@@ -7,6 +7,81 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// money em dreemycards_users é legado: todo saldo utilizável está nesta carteira.
+model dreemyeconomy_wallets {
+  discordId   String   @id
+  balance     BigInt   @default(10000)
+  legacyMoney BigInt?
+  createdAt   DateTime @default(now())
+}
+
+model dreemyeconomy_ledger {
+  uuid       String   @id @default(cuid())
+  sourceKey  String   @unique
+  kind       String
+  account    String
+  amount     BigInt
+  actorId    String?
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([account, createdAt])
+  @@index([kind, createdAt])
+}
+
+// Chave pelo nome preserva o orçamento mesmo se uma ficha resetada apagar o clube.
+model dreemyeconomy_clubs {
+  clubName         String @id
+  tier             String
+  transferBalance  BigInt
+  weeklyWageCap    BigInt
+  expenseReserve   BigInt @default(0)
+}
+
+model dreemyeconomy_seasons {
+  uuid          String    @id @default(cuid())
+  name          String
+  activeKey     String?   @unique
+  openedAt      DateTime  @default(now())
+  closedAt      DateTime?
+  nextPayrollAt DateTime
+  windowOpen    Boolean   @default(false)
+}
+
+// Versões temporais permitem recuperar folha atrasada com o contrato da época.
+model dreemyeconomy_contracts {
+  uuid         String    @id @default(cuid())
+  seasonId     String
+  clubId       String
+  discordId    String
+  weeklySalary BigInt
+  startedAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  @@index([seasonId, startedAt, endedAt])
+  @@index([clubId, discordId, endedAt])
+}
+
+model dreemyeconomy_offers {
+  uuid           String    @id @default(cuid())
+  kind           String
+  seasonId       String
+  buyerClubId    String
+  sellerClubId   String?
+  sellerOwnerId  String?
+  discordId      String
+  proposedBy     String
+  fee            BigInt    @default(0)
+  weeklySalary   BigInt
+  status         String    @default("pending")
+  sellerAccepted Boolean   @default(false)
+  playerAccepted Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+
+  @@index([discordId, status])
+}
+
 model dreemycards_utils {
   uuid        String @id @default(cuid())
   developerID String
@@ -86,22 +161,23 @@ model dreemycards_audit {
 }
 
 model dreemyrp_sheets {
-  uuid           String    @id @default(cuid())
-  discordId      String    @unique
-  position       String
-  dice           Json
-  fintas         Int
-  skillId        String?
-  trained        String[]
-  xp             Int       @default(0)
-  xpDay          String    @default("")
-  xpToday        Int       @default(0)
-  respecs        Int       @default(0)
-  injuryGames    Int       @default(0)
-  lastOfficialAt DateTime?
-  officialStreak Int       @default(0)
-  stats          Json      @default("{}")
-  createdAt      DateTime  @default(now())
+  uuid             String    @id @default(cuid())
+  discordId        String    @unique
+  position         String
+  dice             Json
+  fintas           Int
+  skillId          String?
+  trained          String[]
+  xp               Int       @default(0)
+  xpDay            String    @default("")
+  xpToday          Int       @default(0)
+  dailyTrainingDay String    @default("")
+  respecs          Int       @default(0)
+  injuryGames      Int       @default(0)
+  lastOfficialAt   DateTime?
+  officialStreak   Int       @default(0)
+  stats            Json      @default("{}")
+  createdAt        DateTime  @default(now())
 }
 
 model dreemyrp_clubs {

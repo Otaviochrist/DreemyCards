@@ -56,8 +56,7 @@ function collect<T extends ComponentInteraction>(
             if (!options.skipDefer) await interaction.deferUpdate();
             if (!options.multiple) collector.stop("collected");
             await options.onCollect(interaction, handle);
-        } catch (error) {
-            const sanitizedError = error instanceof Error ? error.message : "Erro desconhecido";
+        } catch {
             console.error("[collector] falha ao processar componente");
             try {
                 const payload = { content: denyText(MESSAGES.generic), flags: MessageFlags.Ephemeral } as const;
@@ -73,7 +72,7 @@ function collect<T extends ComponentInteraction>(
 
     collector.on("end", (collected, reason) => {
         if (!options.onEnd) return;
-        void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch((error: unknown) => {
+        void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch(() => {
             console.error("[collector] falha no onEnd");
         });
     });

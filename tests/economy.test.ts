@@ -8,12 +8,12 @@ import { makeSquad } from "./fixtures";
 describe("priceForOverall", () => {
     it.each([
         [59, 0, 0],
-        [60, 2_000_000, 500_000],
-        [65, 3_500_000, 750_000],
-        [69, 4_000_000, 850_000],
-        [83, 45_500_000, 5_500_000],
-        [99, 1_000_000_000, 150_000_000],
-        [105, 1_000_000_000, 150_000_000],
+        [60, 400, 4],
+        [65, 700, 7],
+        [69, 800, 8],
+        [83, 9_100, 91],
+        [99, 200_000, 2_000],
+        [105, 200_000, 2_000],
     ])("overall %i compra %i venda %i", (overall, buy, sell) => {
         expect(priceForOverall(overall, "compra")).toBe(buy);
         expect(priceForOverall(overall, "venda")).toBe(sell);
@@ -32,18 +32,18 @@ describe("priceForOverall", () => {
 
 describe("calculatePlayer", () => {
     it("accepts overall stored as string", () => {
-        expect(calculatePlayer({ overall: "80" }, "compra").value).toBe(27_500_000);
+        expect(calculatePlayer({ overall: "80" }, "compra").value).toBe(5_500);
     });
 
-    it("formats in euros", () => {
-        expect(calculatePlayer({ overall: 80 }, "venda").format).toBe(formatMoney(3_000_000));
+    it("formats in reais", () => {
+        expect(calculatePlayer({ overall: 80 }, "venda").format).toBe(formatMoney(55));
     });
 });
 
 describe("lineupValue", () => {
     it("sums buy prices of the lineup", () => {
         const lineup = autoLineup(makeSquad().map((player) => ({ ...player, overall: 70 })));
-        expect(lineupValue(lineup)).toBe(11 * 5_000_000);
+        expect(lineupValue(lineup)).toBe(11 * 1_000);
     });
 });
 

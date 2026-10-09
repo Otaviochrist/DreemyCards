@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { initializeWallets } from "./economy/wallet";
+import { initializeClubs } from "./economy/clubs";
 import { GatewayIntentBits } from "discord.js";
 import path from "node:path";
 import DreemyClient from "./client";
@@ -17,6 +19,8 @@ process.on("uncaughtException", (error: Error) => {
 
 async function main(): Promise<void> {
     await connect();
+    await initializeWallets(prisma);
+    await initializeClubs(prisma);
     const client = new DreemyClient(
         {
             intents: [GatewayIntentBits.Guilds],

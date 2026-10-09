@@ -12,13 +12,12 @@ import type { dreemyrp_sheets } from "@prisma/client";
 import {
     ATTR_GROUPS,
     DIE_MAX_TRAINED,
-    POSITION_STARTING_TRAINING,
     RP_ATTR_LABEL,
     RP_POSITIONS,
     RP_POSITION_LABEL,
     RP_SKILLS,
     TRAINABLE_SLOTS,
-    XP_DAILY_CAP,
+    XP_PER_ROLL_UPGRADE,
     skillCaption,
     type RpAttr,
     type RpPosition,
@@ -27,7 +26,7 @@ import {
 import { COLORS, brandFooter, sceneErrorEmbed } from "../ui/theme";
 import { FICHA_BANNER_FILE, fichaBannerAttachment } from "../ui/fichaBanner";
 import { FICHA_LOOK_BUTTON, parseSheetLook } from "./sheetLook";
-import { parseDice, parseTrained } from "./store";
+import { parseDice, parseTrained, trainingXpProgress, type TrainingOutcome } from "./store";
 import type DreemyClient from "../client";
 import { FICHA_HUB_OPTIONS, fichaHubChoices } from "./fichaHub";
 
@@ -52,6 +51,10 @@ const POSITION_BANNER_FILE: Record<RpPosition, string> = {
 
 export const FICHA_WELCOME_FILE = "ficha-welcome.jpg";
 export const FICHA_SKILLS_FILE = "ficha-skills.jpg";
+export const FICHA_HUB_BANNER_FILE = "ficha-hub-banner.jpg";
+export const FICHA_TRAINING_BANNER_FILE = "training-banner.png";
+export const FICHA_TRAINING_RESULT_BANNER_FILE = "training-result-banner.jpg";
+export const FICHA_RESET_BANNER_FILE = "ficha-reset-banner.png";
 
 export function fichaWelcomeAttachment(): AttachmentBuilder {
     return new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", FICHA_WELCOME_FILE), {
@@ -65,6 +68,26 @@ export function fichaSkillsAttachment(): AttachmentBuilder {
     });
 }
 
+export function fichaHubBannerAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", FICHA_HUB_BANNER_FILE), { name: FICHA_HUB_BANNER_FILE });
+}
+
+export function fichaTrainingBannerAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", FICHA_TRAINING_BANNER_FILE), {
+        name: FICHA_TRAINING_BANNER_FILE,
+    });
+}
+
+export function fichaTrainingResultBannerAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", FICHA_TRAINING_RESULT_BANNER_FILE), {
+        name: FICHA_TRAINING_RESULT_BANNER_FILE,
+    });
+}
+
+export function fichaResetBannerAttachment(): AttachmentBuilder {
+    return new AttachmentBuilder(path.join(process.cwd(), "assets", FICHA_RESET_BANNER_FILE), { name: FICHA_RESET_BANNER_FILE });
+}
+
 const POSITION_EMBED_COLOR: Record<RpPosition, number> = {
     gk: 0x147d83,
     zag: 0x3478c5,
@@ -74,6 +97,7 @@ const POSITION_EMBED_COLOR: Record<RpPosition, number> = {
 };
 
 const FICHA_WELCOME_COLOR = 0xc56e78;
+const FICHA_HUB_COLOR = 0x253b5b;
 
 export function positionPreviewBanner(position: RpPosition): AttachmentBuilder {
     const filename = POSITION_BANNER_FILE[position];
@@ -147,14 +171,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
         .setColor(look.embedColor)
         .setDescription(`*_${head}_*\n\n${groups}`)
         .setImage(look.bannerUrl ?? `attachment://${FICHA_BANNER_FILE}`)
-        .setFooter(
-            brandFooter(
-                client,
-                `${safePage + 1}/${FICHA_PAGE_COUNT} · ${
-                    sheet.xp >= 1 ? `${sheet.xpToday}/${XP_DAILY_CAP} XP hoje` : `0 XP hoje · teto ${XP_DAILY_CAP}`
-                }`,
-            ),
-        );
+        .setFooter(brandFooter(client, `${safePage + 1}/${FICHA_PAGE_COUNT} · ${trainingXpProgress(sheet.xp)}`));
     if (showNextStep) {
         embed.addFields({
             name: "Próximo passo",
@@ -186,16 +203,81 @@ export function sheetPageButtons(prevId: string, nextId: string, page: number): 
 
 export function trainSelect(customId: string, sheet: dreemyrp_sheets): ActionRowBuilder<StringSelectMenuBuilder> {
     const dice = parseDice(sheet.dice);
+    const trained = parseTrained(sheet.trained);
     const options = (Object.keys(RP_ATTR_LABEL) as RpAttr[])
         .filter((attr) => dice[attr] < DIE_MAX_TRAINED)
-        .map((attr) => ({
-            label: `${attrIndex(attr)}. ${RP_ATTR_LABEL[attr]}`.slice(0, 100),
-            value: attr,
-            description: (parseTrained(sheet.trained).includes(attr) ? `d${dice[attr]} · T` : `d${dice[attr]}`).slice(0, 100),
-        }));
+        .map((attr) => {
+            const selectedSlot = trained.indexOf(attr);
+            const slotCaption = selectedSlot >= 0 ? `${selectedSlot + 1}º atributo escolhido` : "Novo atributo";
+            return {
+                label: `${RP_ATTR_LABEL[attr]}${selectedSlot >= 0 ? ` (${selectedSlot + 1}º)` : ""}`.slice(0, 100),
+                value: attr,
+                description: `${slotCaption} · d${dice[attr]}`.slice(0, 100),
+            };
+        });
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder("Selecionar atributo para treinar...").addOptions(options),
+        new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder("Selecionar atributo...").addOptions(options),
     );
+}
+
+export function trainingSelectionEmbed(sheet: dreemyrp_sheets): EmbedBuilder {
+    const dice = parseDice(sheet.dice);
+    const trained = parseTrained(sheet.trained);
+    const options = (Object.keys(RP_ATTR_LABEL) as RpAttr[])
+        .filter((attr) => dice[attr] < DIE_MAX_TRAINED)
+        .map((attr) => {
+            const selectedSlot = trained.indexOf(attr);
+            const slotCaption = selectedSlot >= 0 ? ` — **(${selectedSlot + 1}º atributo escolhido)**` : "";
+            return `> ﹒› ${RP_ATTR_LABEL[attr]} · d${dice[attr]}${slotCaption}`;
+        });
+    const description = [
+        "> ﹒⊂⊃ **Descrição:**",
+        "> ㅤ",
+        `> ﹒› Ao gastar ${XP_PER_ROLL_UPGRADE} XP, o dado do atributo escolhido aumenta em +1.`,
+        `> ﹒› ${trainingXpProgress(sheet.xp)}`,
+        "> ㅤ",
+        "> ﹒⊂⊃ **Opções:**",
+        "> ㅤ",
+        ...(options.length > 0 ? options : ["> ﹒› Nenhum atributo disponível para treinar."]),
+    ].join("\n");
+
+    return new EmbedBuilder()
+        .setTitle("ıllı﹒⁉️ ｡ Selecionar ﹒ Atributo ⊂⊃")
+        .setColor(0x42a5d5)
+        .setDescription(description)
+        .setImage(`attachment://${FICHA_TRAINING_BANNER_FILE}`);
+}
+
+export function trainingResultEmbed(outcome: TrainingOutcome, xp: number): EmbedBuilder {
+    const narratives: Record<TrainingOutcome, string> = {
+        normal: "Você concluiu a sessão com foco e manteve a evolução no ritmo esperado.",
+        poor: "O treino não encaixou hoje. Você se esforçou, mas não conseguiu avançar nesta sessão.",
+        good: "Você teve um desempenho acima da média e aproveitou o treino para evoluir ainda mais.",
+        injury: "Durante o treino, você sentiu um desconforto muscular e precisará ficar fora da próxima partida oficial.",
+    };
+    const effects: Record<TrainingOutcome, string> = {
+        normal: "+1 XP para distribuir.",
+        poor: "+0 XP para distribuir.",
+        good: "+2 XP para distribuir.",
+        injury: "Você ficará fora da próxima partida oficial por desconforto muscular.",
+    };
+    const description = [
+        "> ﹒⊂⊃ **Descrição:**",
+        "> ㅤ",
+        `> ﹒› ${narratives[outcome]}`,
+        "> ㅤ",
+        "> ﹒⊂⊃ **Efeito:**",
+        "> ㅤ",
+        `> ﹒› ${effects[outcome]}`,
+        "> ㅤ",
+        `> ﹒› ${trainingXpProgress(xp)}`,
+    ].join("\n");
+
+    return new EmbedBuilder()
+        .setTitle("ıllı﹒⁉️ ｡ Treino ﹒ Realizado ⊂⊃")
+        .setColor(0x5c8838)
+        .setDescription(description)
+        .setImage(`attachment://${FICHA_TRAINING_RESULT_BANNER_FILE}`);
 }
 
 export function sheetPayload(
@@ -207,27 +289,31 @@ export function sheetPayload(
     canTrain: boolean,
     ownSheet: boolean,
     showNextStep = false,
+    showTrainingPrompt = false,
 ): {
     embeds: EmbedBuilder[];
     files: AttachmentBuilder[];
     components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[];
 } {
     const look = parseSheetLook(sheet);
-    const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [sheetPageButtons(ids.prev, ids.next, page)];
-    if (ownSheet) {
+    const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = showTrainingPrompt
+        ? []
+        : [sheetPageButtons(ids.prev, ids.next, page)];
+    if (ownSheet && !showTrainingPrompt) {
         rows.push(
             new ActionRowBuilder<ButtonBuilder>().addComponents(
                 new ButtonBuilder().setCustomId(FICHA_LOOK_BUTTON).setLabel("Visual").setStyle(ButtonStyle.Secondary),
             ),
         );
     }
-    if (canTrain && sheet.xp >= 1) {
+    if (canTrain && sheet.xp >= XP_PER_ROLL_UPGRADE) {
         const select = trainSelect(ids.select, sheet);
         if (select.components[0].options.length > 0) rows.push(select);
     }
+    const embeds = showTrainingPrompt ? [trainingSelectionEmbed(sheet)] : [sheetEmbed(client, user, sheet, page, showNextStep)];
     return {
-        embeds: [sheetEmbed(client, user, sheet, page, showNextStep)],
-        files: look.bannerUrl ? [] : [fichaBannerAttachment()],
+        embeds,
+        files: showTrainingPrompt ? [fichaTrainingBannerAttachment()] : look.bannerUrl ? [] : [fichaBannerAttachment()],
         components: rows,
     };
 }
@@ -255,29 +341,49 @@ export function trainErrorEmbed(cause: string): EmbedBuilder {
     return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha" });
 }
 
-export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, sheet?: dreemyrp_sheets | null): EmbedBuilder {
+export function resetAttributeEmbed(): EmbedBuilder {
+    const description = [
+        "> *﹒⊂⊃ **Descrição:***",
+        "> *ㅤ*",
+        "> *﹒› Esta ação remove os aumentos dos atributos e restaura o progresso inicial da sua posição.*",
+        "> *﹒› Seu XP será mantido.*",
+        "> *﹒› A primeira redistribuição é grátis; as próximas custam reais e o valor dobra a cada uso.*",
+    ].join("\n");
+
+    return new EmbedBuilder()
+        .setTitle("ıllı﹒⁉️ ｡ Resetar ﹒ Atributo? ⊂⊃")
+        .setColor(0xc7cdd4)
+        .setDescription(description)
+        .setImage(`attachment://${FICHA_RESET_BANNER_FILE}`);
+}
+
+export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, _sheet?: dreemyrp_sheets | null): EmbedBuilder {
     const onboarding = !hasSheet || needsSetup;
     const setupAction = needsSetup ? "Configurar ficha" : "Criar ficha";
     const setupInstruction = needsSetup
         ? `Seu progresso foi resetado. Escolha **${setupAction}** no menu para configurar sua ficha novamente.`
         : `Para começar, escolha **${setupAction}** no menu abaixo.`;
-    const look = !onboarding && sheet ? parseSheetLook(sheet) : null;
     const commandGuide = [
-        "> 📘 Opções disponíveis para jogadores registrados",
-        "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
-        ...fichaHubChoices(hasSheet, needsSetup).map((option) => `> ㅤㅤㅤ凌﹒›  **${option.label}** — ${option.description}.`),
-        "> ㅤㅤ⎯ㅤ'ㅤ︵ׅㅤ͝ ⏝ ׅ𖥔ㅤ'ㅤ⚽️ㅤ'ㅤ𖥔 ׅ⏝ ͝ ׅ︵ㅤ'ㅤ⎯",
+        "> ╰┈➤ Ver ficha ⎯ Acesse sua ficha para consultar atributos, treinos e visual.",
+        "> \u200B",
+        "> ╰┈➤ Atribuir treino ⎯ Escolha um atributo para treinar.",
+        "> \u200B",
+        "> ╰┈➤ Treinar ⎯ O treino concede +1 XP na maioria das vezes; partidas oficiais dão +1 XP. A cada 5 XP, aumente um dado em +1.",
+        "> \u200B",
+        "> ╰┈➤ Redistribuir ⎯ Você terá uma segunda chance de escolher seus três atributos treináveis (**1ª vez grátis**).",
+        "> \u200B",
+        "> 📖 Selecione uma opção no menu abaixo para abrir sua ficha, treinar ou redistribuir seus atributos.",
     ].join("\n");
     const embed = new EmbedBuilder()
-        .setTitle(onboarding ? "›ㆍ◟⚽ㆍ𝚂eja bem-vindo ao nosso 𝚂ervidor!ㆍ◜" : "𑄻𑄾ˋ﹒⌛ ੭  Comandos - Ficha. 𑈔︐ര ᰍ")
-        .setColor(onboarding ? FICHA_WELCOME_COLOR : (look?.embedColor ?? COLORS.win))
+        .setTitle(onboarding ? "›ㆍ◟⚽ㆍ𝚂eja bem-vindo ao nosso 𝚂ervidor!ㆍ◜" : "⌕﹕📘﹒﹒✧﹐Comandos ⎯ Ficha ര")
+        .setColor(onboarding ? FICHA_WELCOME_COLOR : FICHA_HUB_COLOR)
         .setDescription(
             onboarding
                 ? `> _・╰─► ⊹₊ \`⚽\`˚‧ No RP, você cria um jogador de futebol, escolhe posição e habilidade, evolui seus atributos com treinos e participa de partidas narradas com outros membros._\n\n> _・╰─► ⊹₊ \`⚽\`˚‧ ${setupInstruction} Depois, selecione sua posição e habilidade. Com a ficha pronta, use \`/clube assumir\` para entrar em um clube ou peça um convite ao dono. Os jogos oficiais são agendados pela staff; quando houver uma partida aberta, o dono do clube pode iniciar com \`/partida iniciar\`._`
-                : `${commandGuide}\n\n> 📖 Selecione uma opção no menu abaixo para abrir sua ficha, treinar ou redistribuir seus atributos.`,
+                : commandGuide,
         );
     if (onboarding) embed.setImage(`attachment://${FICHA_WELCOME_FILE}`);
-    else embed.setImage(look?.bannerUrl ?? `attachment://${FICHA_BANNER_FILE}`);
+    else embed.setImage(`attachment://${FICHA_HUB_BANNER_FILE}`);
     return embed;
 }
 

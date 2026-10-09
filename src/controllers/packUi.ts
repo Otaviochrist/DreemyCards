@@ -7,22 +7,36 @@ import { calculatePlayer, resolvePlayerPosition } from "./playersManager";
 
 export { formatMoney };
 
-export function euroDots(value: number | bigint): string {
+export function moneyDots(value: number | bigint): string {
     const digits = value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return `€ ${digits}`;
+    return `R$ ${digits}`;
 }
 
 export const PACK_RULE = "_**〣ㆍ—  ┈┈ ┈ ┈ ┈ ㆍ◜`⚽`◞ㆍ┈ ┈ ┈ ┈┈  —ㆍ〣**_";
 
 export function packHubEmbed(saldo: bigint, client: Client): EmbedBuilder {
-    const paid = Object.values(PAID_PACKS).map((pack) => `${pack.label} · ${euroDots(pack.price)}`);
-    const lines = [...paid, "Diário · A cada 24 hora"];
+    const paid = Object.values(PAID_PACKS).map((pack) => `${pack.label} · ${pack.count} cartas ⎯ ${moneyDots(pack.price)}`);
+    const daily = Object.values(DAILY_PACKS).map((pack) => {
+        const availability = pack.requires ? `Vantagem ${pack.requires}` : "Grátis · a cada 24h";
+        return `${pack.label} · ${pack.count} cartas ⎯ ${availability}`;
+    });
+    const packLines = [...paid, ...daily].map((line) => `> ╰┈➤ ${line}`);
+    const description = [
+        "> ﹒⊂⊃ **S**eu saldo:",
+        "> \u200B",
+        `> ╰┈➤ ${moneyDots(saldo)}`,
+        "> \u200B",
+        "> ﹒⊂⊃ **P**acks disponíveis:",
+        "> \u200B",
+        ...packLines,
+    ].join("\n");
+
     return new EmbedBuilder()
-        .setTitle("﹑◟`📣`﹒Loja de Pacotes - DreemyCards﹐﹢")
-        .setColor(COLORS.win)
-        .setDescription(`${PACK_RULE}\n\n**Seu saldo:**  ${euroDots(saldo)}\n\n*_ ${lines.join("\n")}\n_*\n\n${PACK_RULE}`)
+        .setTitle("⌕﹕📘﹒﹒✧﹐Abertura ⎯ Pack ര")
+        .setColor(COLORS.brand)
+        .setDescription(description)
         .setImage("attachment://pack-hub-banner.jpg")
-        .setFooter(brandFooter(client, "repetidas vendidas"));
+        .setFooter(brandFooter(client, "Packs"));
 }
 
 export function packMenuOptions(): StringSelectMenuOptionBuilder[] {

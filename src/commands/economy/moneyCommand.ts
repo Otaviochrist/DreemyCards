@@ -1,44 +1,24 @@
 import { ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from "discord.js";
+import { walletBalance } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
-import { MESSAGES, brandFooter, formatMoney, replyError } from "../../ui/theme";
+import { brandFooter, formatMoney, replyError } from "../../ui/theme";
 import { moneyLookAttachment, moneyLookButton, parseMoneyLook, type MoneyLook } from "../../controllers/moneyUi";
 
-const BALANCE_CACHE_TTL_MS = 5_000;
-const BALANCE_QUERY_TIMEOUT_MS = 2_500;
-const balanceCache = new Map<string, { money: bigint; functionalities: unknown; expiresAt: number }>();
-
-function isExpiredInteractionError(error: unknown): boolean {
-    return error instanceof Error && "code" in error && (error as { code?: number }).code === 10062;
-}
-
-async function findBalance(client: DreemyClient, userId: string): Promise<{ money: bigint; functionalities: unknown } | null> {
-    const cached = balanceCache.get(userId);
-    if (cached && cached.expiresAt > Date.now()) return { money: cached.money, functionalities: cached.functionalities };
-    if (cached) balanceCache.delete(userId);
-
-    const query = client.prisma.dreemycards_users.findUnique({ where: { id: userId }, select: { money: true, functionalities: true } });
-    let timeout: NodeJS.Timeout;
-    try {
-        const timeoutPromise = new Promise<null>((_, reject) => {
-            timeout = setTimeout(() => reject(new Error("BALANCE_QUERY_TIMEOUT")), BALANCE_QUERY_TIMEOUT_MS);
-        });
-        const user = await Promise.race([query, timeoutPromise]);
-        if (!user) return null;
-        balanceCache.set(userId, {
-            money: user.money,
-            functionalities: user.functionalities,
-            expiresAt: Date.now() + BALANCE_CACHE_TTL_MS,
-        });
-        return user;
-    } finally {
-        clearTimeout(timeout!);
-    }
+async function findBalance(client: DreemyClient, userId: string, create: boolean) {
+    const [money, user] = await Promise.all([
+        create
+            ? walletBalance(client.prisma, userId)
+            : client.prisma.dreemyeconomy_wallets.findUnique({ where: { discordId: userId } }).then((w) => w?.balance ?? null),
+        client.prisma.dreemycards_users.findUnique({ where: { id: userId }, select: { functionalities: true } }),
+    ]);
+    if (money === null) return null;
+    return { money, functionalities: user?.functionalities ?? null, registered: Boolean(user) };
 }
 
 export default class extends Command {
     constructor() {
-        super("money", "Veja quantos euros você possui.", ["SendMessages"]);
+        super("money", "Veja seu saldo pessoal em reais.", ["SendMessages"]);
     }
 
     buildCommand() {
@@ -52,11 +32,10 @@ export default class extends Command {
         const isSelf = target.id === interaction.user.id;
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-        let balance: { money: bigint; functionalities: unknown } | null;
+        let balance: Awaited<ReturnType<typeof findBalance>>;
         try {
-            balance = await findBalance(client, target.id);
+            balance = await findBalance(client, target.id, isSelf);
         } catch (error) {
-            if (isExpiredInteractionError(error)) throw error;
             console.error(`Erro ao consultar saldo de ${target.id}:`, error);
             return interaction.editReply({
                 content: "Não consegui consultar o saldo agora. Tente novamente em instantes.",
@@ -64,17 +43,21 @@ export default class extends Command {
                 components: [],
             });
         }
-        if (balance === null) return replyError(interaction, isSelf ? MESSAGES.notRegistered : MESSAGES.targetNotRegistered);
+        if (!balance) return replyError(interaction, "Esta pessoa ainda não tem carteira pessoal.");
         const look: MoneyLook = isSelf ? parseMoneyLook(balance.functionalities) : parseMoneyLook(null);
         const files = look.bannerUrl ? [] : [moneyLookAttachment()];
-        const components = isSelf ? [moneyLookButton()] : [];
+        const components = isSelf && balance.registered ? [moneyLookButton()] : [];
 
         const embed = new EmbedBuilder()
             .setAuthor({ name: target.username, iconURL: target.displayAvatarURL({ size: 128 }) })
             .setTitle(`Seu saldo: ${formatMoney(balance.money)}`)
             .setColor(look.embedColor)
             .setImage(look.bannerUrl ?? `attachment://${moneyLookAttachment().name}`)
-            .setDescription(isSelf ? "> *Ganhe mais vendendo cartas repetidas, no `/obter` e nos packs diários.*" : null)
+            .setDescription(
+                isSelf
+                    ? "> *Receba salários do seu clube ou venda cartas. Use seu saldo em packs, cartas e redistribuição da ficha.*"
+                    : null,
+            )
             .setFooter(brandFooter(client, "Economia"));
         return interaction.editReply({ embeds: [embed], content: "", files, components });
     }

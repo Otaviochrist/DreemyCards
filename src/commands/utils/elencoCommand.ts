@@ -8,7 +8,7 @@ import { POSITION_NAMES } from "../../controllers/formationController";
 import { calculatePlayer, ownedPlayers } from "../../controllers/playersManager";
 import { RARIDADES, type Player, type Posicao, type Raridade } from "../../types/player";
 import { COLORS, MESSAGES, brandFooter, replyError } from "../../ui/theme";
-import { euroDots, PACK_RULE } from "../../controllers/packUi";
+import { moneyDots, PACK_RULE } from "../../controllers/packUi";
 
 const PAGE_SIZE = 8;
 
@@ -40,7 +40,7 @@ export default class extends Command {
             .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
             .map(
                 (player) =>
-                    `${player.nome} · ${player.overall} OVR · ${RARITY_LABEL[player.raridade] ?? player.raridade} · ${euroDots(calculatePlayer(player, "compra").value)}`,
+                    `${player.nome} · ${player.overall} OVR · ${RARITY_LABEL[player.raridade] ?? player.raridade} · ${moneyDots(calculatePlayer(player, "compra").value)}`,
             );
         return new EmbedBuilder()
             .setTitle("﹑◟`📋`﹒Elenco - DreemyCards﹐﹢")

@@ -7,7 +7,7 @@ import { applyFitnessOnJoin } from "../../rp/play";
 import { liveForUser } from "../../rp/live";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
 import { sideInPossession, streetCanRepeatRotation } from "../../rp/streetEngine";
-import { sideOf, streetMatchById, streetStateOf } from "../../rp/streetMatch";
+import { sideOf, streetMatchById } from "../../rp/streetMatch";
 import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
 import { COLORS, replyError } from "../../ui/theme";

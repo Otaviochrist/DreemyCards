@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction } from "discord.js";
 import type DreemyClient from "../client";
-import { XP_DAILY_CAP, XP_PER_MATCH } from "../config/rp";
+import { XP_PER_MATCH } from "../config/rp";
 import type { RpSkillId } from "../config/rp";
 import { applyFitness, rollInjury } from "./engine";
 import { liveForUser } from "./live";
@@ -56,22 +56,28 @@ export async function finishMatch(client: DreemyClient, liveId: string, state: M
     for (const member of roster) {
         const sheet = await client.prisma.dreemyrp_sheets.findUnique({ where: { uuid: member.sheetId } });
         if (!sheet) continue;
+        const xpToday = sheet.xpDay === day ? sheet.xpToday : 0;
+        const xpReward = {
+            xp: sheet.xp + XP_PER_MATCH,
+            xpDay: day,
+            xpToday: xpToday + XP_PER_MATCH,
+        };
         if (sheet.injuryGames > 0) {
             await client.prisma.dreemyrp_sheets.update({
                 where: { uuid: sheet.uuid },
-                data: { injuryGames: sheet.injuryGames - 1, officialStreak: sheet.officialStreak + 1 },
+                data: {
+                    ...xpReward,
+                    injuryGames: sheet.injuryGames - 1,
+                    officialStreak: sheet.officialStreak + 1,
+                },
             });
             continue;
         }
-        const xpToday = sheet.xpDay === day ? sheet.xpToday : 0;
-        const gain = Math.min(XP_PER_MATCH, Math.max(0, XP_DAILY_CAP - xpToday));
         const extraInjury = rollInjury(Math.random, (sheet.skillId as RpSkillId | null) ?? null);
         await client.prisma.dreemyrp_sheets.update({
             where: { uuid: sheet.uuid },
             data: {
-                xp: sheet.xp + gain,
-                xpDay: day,
-                xpToday: xpToday + gain,
+                ...xpReward,
                 lastOfficialAt: new Date(),
                 officialStreak: 0,
                 injuryGames: extraInjury,

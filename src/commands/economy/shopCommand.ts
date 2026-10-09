@@ -8,6 +8,7 @@ import {
     MessageFlags,
 } from "discord.js";
 import { randomUUID } from "node:crypto";
+import { walletBalance } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { RARITY_LABEL, SHOP_BLOCKED_NAMES } from "../../config/economy";
@@ -94,6 +95,7 @@ export default class extends Command {
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const user = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id } });
         if (!user) return replyError(interaction, MESSAGES.notRegistered);
+        const balance = await walletBalance(client.prisma, interaction.user.id);
         const action = interaction.options.getString("action", true) as Action;
         const player = findPlayer(client.catalog, interaction.options.getString("jogador", true));
         if (!player) return replyError(interaction, "Jogador não encontrado. Use as sugestões do campo ou o ID do `/elenco`.");
@@ -104,8 +106,8 @@ export default class extends Command {
 
         if (action === "action_mostrar") {
             const lines = [owned ? "✅ Você possui esta carta." : ""];
-            if (!owned && !isShopBlocked(player) && user.money < BigInt(buy.value)) {
-                lines.push(`Faltam **${formatMoney(BigInt(buy.value) - user.money)}** para comprar.`);
+            if (!owned && !isShopBlocked(player) && balance < BigInt(buy.value)) {
+                lines.push(`Faltam **${formatMoney(BigInt(buy.value) - balance)}** para comprar.`);
             }
             return interaction.reply({ embeds: [shopEmbed(client, player, lines.filter(Boolean))] });
         }
@@ -113,8 +115,8 @@ export default class extends Command {
         if (action === "action_comprar") {
             if (isShopBlocked(player)) return replyError(interaction, "Esta carta não está à venda na loja.");
             if (owned) return replyError(interaction, "Você já possui este jogador no elenco.");
-            if (user.money < BigInt(buy.value)) {
-                return replyError(interaction, `Saldo insuficiente: faltam ${formatMoney(BigInt(buy.value) - user.money)}.`);
+            if (balance < BigInt(buy.value)) {
+                return replyError(interaction, `Saldo insuficiente: faltam ${formatMoney(BigInt(buy.value) - balance)}.`);
             }
         }
         if (action === "action_vender") {
@@ -136,7 +138,7 @@ export default class extends Command {
         );
         const prompt = selling
             ? "Confirme a venda. A carta sai do elenco e da escalação."
-            : `Confirme a compra. Saldo depois: **${formatMoney(user.money - BigInt(buy.value))}**.`;
+            : `Confirme a compra. Saldo depois: **${formatMoney(balance - BigInt(buy.value))}**.`;
         const response = await interaction.reply({
             embeds: [shopEmbed(client, player, [prompt])],
             components: [row],

@@ -69,7 +69,7 @@ export function brandFooter(client?: Client | null, suffix?: string): EmbedFoote
 }
 
 export function formatMoney(value: number | bigint): string {
-    return value.toLocaleString("pt-BR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+    return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
 
 export const denyText = (message: string) => `${EMOJI.deny} **${message}**`;

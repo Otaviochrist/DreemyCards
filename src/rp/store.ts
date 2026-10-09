@@ -7,7 +7,9 @@ import {
     DIE_MIN,
     POSITION_STARTING_TRAINING,
     RP_ATTRS,
+    TRAINING_OUTCOME_CHANCES,
     TRAINABLE_SLOTS,
+    XP_PER_ROLL_UPGRADE,
     type RpAttr,
     type RpPosition,
 } from "../config/rp";
@@ -40,6 +42,25 @@ export function parseTrained(value: unknown): RpAttr[] {
     return [...new Set(attrs)];
 }
 
+export function trainingXpProgress(xp: number): string {
+    const availableUpgrades = Math.floor(xp / XP_PER_ROLL_UPGRADE);
+    const nextProgress = xp % XP_PER_ROLL_UPGRADE;
+    if (availableUpgrades > 0) {
+        return `Aumentos de dado disponíveis: ${availableUpgrades} · próximo progresso: ${nextProgress}/${XP_PER_ROLL_UPGRADE} XP.`;
+    }
+    return `Progresso para aumentar um dado: ${xp}/${XP_PER_ROLL_UPGRADE} XP.`;
+}
+
+export type TrainingOutcome = keyof typeof TRAINING_OUTCOME_CHANCES;
+
+export function rollTrainingOutcome(random: () => number = Math.random): TrainingOutcome {
+    const roll = Math.min(199, Math.floor(random() * 200));
+    if (roll < TRAINING_OUTCOME_CHANCES.normal) return "normal";
+    if (roll === TRAINING_OUTCOME_CHANCES.normal) return "poor";
+    if (roll === TRAINING_OUTCOME_CHANCES.normal + TRAINING_OUTCOME_CHANCES.poor) return "good";
+    return "injury";
+}
+
 export function initialSheetProgress(position: RpPosition): { dice: DiceMap; trained: RpAttr[] } {
     const dice = emptyDice();
     const attr = POSITION_STARTING_TRAINING[position];
@@ -49,6 +70,30 @@ export function initialSheetProgress(position: RpPosition): { dice: DiceMap; tra
 
 export async function getSheet(client: DreemyClient, discordId: string) {
     return client.prisma.dreemyrp_sheets.findUnique({ where: { discordId } });
+}
+
+export async function resolveTraining(
+    client: DreemyClient,
+    sheet: dreemyrp_sheets,
+    random: () => number = Math.random,
+    day = new Date().toISOString().slice(0, 10),
+): Promise<{ ok: true; sheet: dreemyrp_sheets; outcome: TrainingOutcome } | { ok: false; reason: "cooldown" | "missing" }> {
+    const outcome = rollTrainingOutcome(random);
+    const xpByOutcome: Record<TrainingOutcome, number> = { normal: 1, poor: 0, good: 2, injury: 0 };
+    const claimed = await client.prisma.dreemyrp_sheets.updateMany({
+        where: { uuid: sheet.uuid, dailyTrainingDay: { not: day } },
+        data: {
+            dailyTrainingDay: day,
+            xp: { increment: xpByOutcome[outcome] },
+            injuryGames: { increment: outcome === "injury" ? 1 : 0 },
+        },
+    });
+    if (claimed.count === 0) {
+        const current = await client.prisma.dreemyrp_sheets.findUnique({ where: { uuid: sheet.uuid } });
+        return { ok: false, reason: current ? "cooldown" : "missing" };
+    }
+    const updated = await client.prisma.dreemyrp_sheets.findUnique({ where: { uuid: sheet.uuid } });
+    return updated ? { ok: true, sheet: updated, outcome } : { ok: false, reason: "missing" };
 }
 
 export async function activeClubFor(client: DreemyClient, discordId: string) {
@@ -98,7 +143,9 @@ export async function applyTrainPoint(
     attr: RpAttr,
     confirmThird: boolean,
 ): Promise<TrainResult> {
-    if (sheet.xp < 1) return { ok: false, error: "Você não tem pontos de treino." };
+    if (sheet.xp < XP_PER_ROLL_UPGRADE) {
+        return { ok: false, error: `Você tem ${sheet.xp}/${XP_PER_ROLL_UPGRADE} XP. Acumule mais XP para aumentar este atributo.` };
+    }
     const dice = parseDice(sheet.dice);
     if (dice[attr] >= DIE_MAX_TRAINED) return { ok: false, error: "Este atributo já está no máximo." };
     const trained = parseTrained(sheet.trained);
@@ -113,7 +160,7 @@ export async function applyTrainPoint(
     dice[attr] += 1;
     const next = await client.prisma.dreemyrp_sheets.update({
         where: { uuid: sheet.uuid },
-        data: { dice: dice as unknown as InputJsonValue, trained, xp: sheet.xp - 1 },
+        data: { dice: dice as unknown as InputJsonValue, trained, xp: sheet.xp - XP_PER_ROLL_UPGRADE },
     });
     return { ok: true, sheet: next };
 }

@@ -1,6 +1,7 @@
-import { ChatInputCommandInteraction, EmbedBuilder, MessageFlags, type Message, type MessageComponentInteraction } from "discord.js";
+import { ChatInputCommandInteraction, MessageFlags, type Message, type MessageComponentInteraction } from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { randomUUID } from "node:crypto";
+import { ensureWallet, financialTransaction, moveWallet } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect } from "../../controllers/collectorController";
@@ -12,22 +13,25 @@ import {
     confirmThirdSlot,
     createSkillSelect,
     createSkillStepEmbed,
+    fichaHubBannerAttachment,
+    fichaResetBannerAttachment,
     fichaSkillsAttachment,
+    fichaTrainingResultBannerAttachment,
     fichaWelcomeAttachment,
     positionPreviewButtons,
     positionPreviewBanner,
     positionPreviewEmbed,
+    resetAttributeEmbed,
     sheetHubEmbed,
     sheetHubSelect,
     sheetPayload,
     thirdSlotEmbed,
     trainErrorEmbed,
+    trainingResultEmbed,
     type FichaHubAction,
 } from "../../rp/sheetUi";
-import { parseSheetLook } from "../../rp/sheetLook";
-import { applyTrainPoint, getSheet, initialSheetProgress } from "../../rp/store";
-import { fichaBannerAttachment } from "../../ui/fichaBanner";
-import { COLORS, replySceneError } from "../../ui/theme";
+import { applyTrainPoint, getSheet, initialSheetProgress, resolveTraining } from "../../rp/store";
+import { replySceneError } from "../../ui/theme";
 
 type SheetIds = {
     prev: string;
@@ -58,11 +62,10 @@ export default class extends Command {
         const respecConfirm = randomUUID();
         const respecCancel = randomUUID();
         const needsWelcome = !hasSheet || needsSetup;
-        const needsDefaultBanner = Boolean(sheet && !needsSetup && !parseSheetLook(sheet).bannerUrl);
         const body = {
             embeds: [sheetHubEmbed(hasSheet, needsSetup, sheet)],
             components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
-            files: needsWelcome ? [fichaWelcomeAttachment()] : needsDefaultBanner ? [fichaBannerAttachment()] : [],
+            files: needsWelcome ? [fichaWelcomeAttachment()] : [fichaHubBannerAttachment()],
         };
         const message =
             interaction.deferred || interaction.replied
@@ -130,32 +133,46 @@ export default class extends Command {
                         if (!sheet) {
                             await select.followUp({
                                 embeds: [trainErrorEmbed("Não há ficha neste Discord.")],
-                                flags: MessageFlags.Ephemeral,
                             });
                             return;
                         }
-                        if (sheet.xp < 1) {
+                        const result = await resolveTraining(client, sheet);
+                        if (!result.ok) {
                             await select.followUp({
-                                embeds: [trainErrorEmbed("Sem XP para treinar. Jogue uma partida para ganhar XP.")],
+                                embeds: [
+                                    trainErrorEmbed(
+                                        result.reason === "cooldown"
+                                            ? "Você já treinou hoje. Volte amanhã para treinar novamente."
+                                            : "Não foi possível concluir o treino. Tente novamente abrindo o painel da ficha.",
+                                    ),
+                                ],
+                            });
+                            return;
+                        }
+                        await select.followUp({
+                            embeds: [trainingResultEmbed(result.outcome, result.sheet.xp)],
+                            files: [fichaTrainingResultBannerAttachment()],
+                        });
+                        return;
+                    }
+                    if (action === "atribuir_treino") {
+                        const sheet = await getSheet(client, interaction.user.id);
+                        if (!sheet) {
+                            await select.followUp({
+                                embeds: [trainErrorEmbed("Não há ficha neste Discord.")],
                                 flags: MessageFlags.Ephemeral,
                             });
                             return;
                         }
                         leftHub = true;
-                        return this.replySheet(client, select, interaction.user.id, message);
+                        return this.replySheet(client, select, interaction.user.id, message, false, true);
                     }
                     if (action === "redistribuir") {
                         await select.editReply({
-                            embeds: [
-                                new EmbedBuilder()
-                                    .setTitle("Redistribuir treinos")
-                                    .setColor(COLORS.warning)
-                                    .setDescription(
-                                        "Zera os treinos escolhidos e mantém a vantagem da posição. A 1ª vez é grátis; as próximas cobram euros.",
-                                    ),
-                            ],
+                            embeds: [resetAttributeEmbed()],
                             components: [confirmRow(ids.respecConfirm, ids.respecCancel, "Confirmar redistribuir")],
-                            files: [],
+                            files: [fichaResetBannerAttachment()],
+                            attachments: [],
                         });
                     }
                     return;
@@ -243,7 +260,8 @@ export default class extends Command {
                     await button.editReply({
                         embeds: [sheetHubEmbed(Boolean(sheet), false, sheet)],
                         components: [sheetHubSelect(ids.hubId, Boolean(sheet))],
-                        files: sheet && !parseSheetLook(sheet).bannerUrl ? [fichaBannerAttachment()] : [],
+                        files: [fichaHubBannerAttachment()],
+                        attachments: [],
                     });
                     return;
                 }
@@ -272,26 +290,27 @@ export default class extends Command {
     }
 
     private async applyRespec(client: DreemyClient, discordId: string): Promise<{ ok: true } | { ok: false; cause: string }> {
-        const sheet = await getSheet(client, discordId);
-        if (!sheet) return { ok: false, cause: "Não há ficha neste Discord." };
-        const progress = initialSheetProgress(sheet.position as RpPosition);
-        if (sheet.respecs >= 1) {
-            const user = await client.prisma.dreemycards_users.findUnique({ where: { id: discordId } });
-            const price = RESPEC_BASE_PRICE * 2n ** BigInt(sheet.respecs - 1);
-            if (!user || user.money < price) {
-                return { ok: false, cause: "Não dá para redistribuir de novo sem euros no DreemyCards." };
+        return financialTransaction(client.prisma, async (tx) => {
+            const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId } });
+            if (!sheet) return { ok: false, cause: "Não há ficha neste Discord." } as const;
+            const progress = initialSheetProgress(sheet.position as RpPosition);
+            if (sheet.respecs >= 1) {
+                const price = RESPEC_BASE_PRICE * 2n ** BigInt(sheet.respecs - 1);
+                if ((await ensureWallet(tx, discordId)).balance < price) {
+                    return { ok: false, cause: "Saldo pessoal insuficiente para redistribuir." } as const;
+                }
+                await moveWallet(tx, discordId, -price, "sheet.respec", discordId);
             }
-            await client.prisma.dreemycards_users.update({ where: { id: user.id }, data: { money: user.money - price } });
-        }
-        await client.prisma.dreemyrp_sheets.update({
-            where: { uuid: sheet.uuid },
-            data: {
-                dice: progress.dice as unknown as InputJsonValue,
-                trained: progress.trained,
-                respecs: sheet.respecs + 1,
-            },
+            await tx.dreemyrp_sheets.update({
+                where: { uuid: sheet.uuid },
+                data: {
+                    dice: progress.dice as unknown as InputJsonValue,
+                    trained: progress.trained,
+                    respecs: sheet.respecs + 1,
+                },
+            });
+            return { ok: true } as const;
         });
-        return { ok: true };
     }
 
     private async replySheet(
@@ -300,6 +319,7 @@ export default class extends Command {
         discordId: string,
         message?: Message,
         showNextStep = false,
+        showTrainingPrompt = false,
     ) {
         const sheet = await getSheet(client, discordId);
         if (!sheet) {
@@ -319,15 +339,16 @@ export default class extends Command {
         const user = interaction.user.id === discordId ? interaction.user : await client.users.fetch(discordId);
         const sheetIds = this.ids();
         const canTrain = interaction.user.id === discordId;
-        const payload = sheetPayload(client, user, sheet, sheetIds, 0, canTrain, canTrain, showNextStep);
+        const payload = sheetPayload(client, user, sheet, sheetIds, 0, canTrain, canTrain, showNextStep, showTrainingPrompt);
         const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
+        const editBody = { ...body, attachments: [] };
         const sent =
             message ??
             (interaction.deferred || interaction.replied
-                ? await interaction.editReply(body)
+                ? await interaction.editReply(editBody)
                 : (await interaction.reply({ ...body, withResponse: true })).resource?.message);
-        if (message) await interaction.editReply(body);
-        if (sent) this.bindSheet(client, interaction, sent as Message, sheetIds, canTrain, showNextStep);
+        if (message) await interaction.editReply(editBody);
+        if (sent) this.bindSheet(client, interaction, sent as Message, sheetIds, canTrain, showNextStep, showTrainingPrompt);
     }
 
     private bindSheet(
@@ -337,6 +358,7 @@ export default class extends Command {
         ids: SheetIds,
         canTrain: boolean,
         showNextStep: boolean,
+        showTrainingPrompt: boolean,
     ) {
         let page = 0;
         let pending: RpAttr | null = null;
@@ -345,7 +367,9 @@ export default class extends Command {
             buttonOrSelect: { editReply: (data: object) => Promise<unknown> },
             sheet: NonNullable<Awaited<ReturnType<typeof getSheet>>>,
         ) => {
-            await buttonOrSelect.editReply(sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain, showNextStep));
+            await buttonOrSelect.editReply(
+                sheetPayload(client, interaction.user, sheet, ids, page, canTrain, canTrain, showNextStep, showTrainingPrompt),
+            );
         };
 
         collectButtons({

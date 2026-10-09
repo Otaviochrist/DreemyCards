@@ -106,7 +106,10 @@ export default class extends Command {
 
         const player = findPlayer(client.catalog, interaction.options.getString("nome_jogador", true));
         if (!player) return replyError(interaction, "Este jogador não existe no catálogo do DreemyCards.");
-        const freshUser = await client.prisma.dreemycards_users.findUnique({ where: { id: interaction.user.id }, select: { elenco: true } });
+        const freshUser = await client.prisma.dreemycards_users.findUnique({
+            where: { id: interaction.user.id },
+            select: { elenco: true },
+        });
         if (!freshUser?.elenco.includes(player.id)) {
             return replyError(interaction, "Player foi removido do seu elenco ou não pertence mais ao seu time.");
         }

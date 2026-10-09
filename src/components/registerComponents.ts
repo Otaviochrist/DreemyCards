@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonInteraction, ModalBuilder, ModalSubmitInteraction, TextInputBuilder, TextInputStyle } from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
+import { walletBalance } from "../economy/wallet";
 import type DreemyClient from "../client";
 import { createEmptyJogadores } from "../controllers/formationController";
 import { isUserBlacklisted } from "../security/authorization";
@@ -76,5 +77,6 @@ export async function handleRegisterModal(client: DreemyClient, interaction: Mod
             jogadores: createEmptyJogadores() as InputJsonValue,
         },
     });
+    await walletBalance(client.prisma, interaction.user.id);
     await replySuccess(interaction, `Time [${sigla}] ${timeName} registrado. Próximo passo: abra o pack diário com /pack.`);
 }

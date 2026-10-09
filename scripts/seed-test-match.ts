@@ -1,16 +1,10 @@
+import { financialTransaction, ensureWallet } from "../src/economy/wallet";
 import { PrismaClient } from "@prisma/client";
 import { buildJogadores, squadA, squadB, type TestPlayer } from "./test-squads";
 
 const prisma = new PrismaClient();
 
-const MONEY_INICIAL = 50_000_000;
-
-async function seedUser(
-    userId: string,
-    squad: TestPlayer[],
-    timeName: string,
-    timeSigla: string,
-): Promise<void> {
+async function seedUser(userId: string, squad: TestPlayer[], timeName: string, timeSigla: string): Promise<void> {
     const jogadores = buildJogadores(squad);
     const elenco = squad.map((player) => player.id);
 
@@ -23,7 +17,7 @@ async function seedUser(
             id: userId,
             timeName,
             timeSigla,
-            money: BigInt(MONEY_INICIAL),
+            money: 0n,
             vantages: { premium: false, booster: false },
             functionalities: {},
             elenco,
@@ -31,6 +25,7 @@ async function seedUser(
         },
     });
 
+    await financialTransaction(prisma, (tx) => ensureWallet(tx, userId));
     const habilidadeTotal = squad.reduce((total, player) => total + player.habilidade, 0);
     console.log(`${userId} -> ${timeName} (${elenco.length} jogadores, habilidade total ${habilidadeTotal})`);
 }
@@ -49,9 +44,7 @@ async function main(): Promise<void> {
 
     const catalogo = await prisma.dreemycards_players.findUnique({ where: { fdc: "1" } });
     const idsNoCatalogo = new Set(catalogo?.all_ids ?? []);
-    const faltam = [...squadA, ...squadB]
-        .map((player) => player.id)
-        .filter((id) => !idsNoCatalogo.has(id));
+    const faltam = [...squadA, ...squadB].map((player) => player.id).filter((id) => !idsNoCatalogo.has(id));
     if (faltam.length > 0) {
         throw new Error(`Faltam ${faltam.length} jogadores de teste no catálogo. Rode primeiro: npm run seed:test-players`);
     }

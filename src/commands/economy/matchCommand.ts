@@ -223,7 +223,7 @@ export default class extends Command {
                         },
                     });
                     savedId = saved.uuid;
-                } catch (error) {
+                } catch {
                     console.error("[match] falha ao gravar resultado da partida");
                 }
                 await show(

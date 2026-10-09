@@ -13,7 +13,7 @@ export const HELP_PAGES = {
     },
     cartas: {
         name: "Cartas",
-        value: "`/registrar` cria seu time de cartas.\n`/pack` abre os pacotes; o pack diário é grátis a cada 24h.\n`/obter` dá uma carta a cada 30 minutos.\n`/money` mostra seu saldo.",
+        value: "`/registrar` cria seu time de cartas.\n`/pack` abre os pacotes; o pack diário é grátis a cada 24h.\n`/obter` dá uma carta a cada 1 hora.\n`/money` mostra seu saldo.",
     },
     jogo: {
         name: "Partidas de cartas",
@@ -23,13 +23,17 @@ export const HELP_PAGES = {
         name: "Loja",
         value: "`/shop mostrar|comprar|vender` com sugestões enquanto você digita (nome ou ID).\nCartas repetidas de packs e do `/obter` viram dinheiro automaticamente.",
     },
+    finanças: {
+        name: "Finanças",
+        value: "Cada carteira começa com R$ 10 mil, uma única vez. `/money` mostra o saldo pessoal; packs, cartas e redistribuição usam esse saldo. Revendas devolvem cerca de 1% do preço da loja.\n\n`/clube financeiro` mostra o orçamento. O dono oferece contratos em `/clube convidar`; jogador aceita pelo ID. Transferências exigem comprador, vendedor e jogador, dentro da janela da staff. `/clube propostas` lista negociações. Salários vencem às segundas, durante a temporada. O dono pode receber até 40% do teto. Verba de transferências não pode virar salário.",
+    },
     extra: {
         name: "Extra",
         value: "[GitHub — flaxeey](https://github.com/flaxeeydeveloper)\n[GitHub — christ](https://github.com/otaviochrist)",
     },
     rp: {
         name: "RP",
-        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
+        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador> salario:<valor>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
     },
 } as const;
 

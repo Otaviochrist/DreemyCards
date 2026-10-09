@@ -1,3 +1,4 @@
+import type DreemyClient from "../src/client";
 import { validateTeam } from "../src/components/registerComponents";
 import { adminGuildIds, isConfiguredAdminGuild, isDiscordSnowflake } from "../src/security/authorization";
 import { audit } from "../src/security/audit";
@@ -84,7 +85,7 @@ describe("audit", () => {
             prisma: {
                 dreemycards_audit: { create: jest.fn().mockResolvedValue({}) },
             },
-        } as any;
+        } as unknown as DreemyClient;
 
         await audit(client, {
             actorId: "user-123",

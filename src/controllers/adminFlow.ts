@@ -10,6 +10,8 @@ import {
 } from "discord.js";
 import { randomUUID } from "node:crypto";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
+import { closeSeason, ensureClubBudget, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
+import { financialTransaction, ledger, moveWallet } from "../economy/wallet";
 import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
 import { NPC_DEFAULT_CONST, starsFromCreationRoll } from "../config/rp";
@@ -29,6 +31,7 @@ const CONFIRMATION_TTL_MS = 10 * 60_000;
 const MAX_PENDING_CONFIRMATIONS = 500;
 
 type PendingAdminAction =
+    | { kind: "seasonClose"; seasonId: string }
     | { kind: "matchReset"; targetId: string | null }
     | { kind: "sheetReset"; targetId: string }
     | { kind: "matchRemove"; matchId: string }
@@ -129,7 +132,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const question =
                 action === "partida_resetar"
                     ? `Apagar ${target === "all" ? "todo o histórico de partidas" : `o histórico de <@${target}>`}?`
-                    : `Resetar a ficha de <@${target}> e removê-la do clube? Se for dona, o cargo passa ao membro mais antigo; sem outros membros, o clube e os jogos em aberto serão encerrados.`;
+                    : `Resetar a ficha de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
             await interaction.reply({
                 content: `⚠️ **Confirma?** ${question}`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
@@ -146,6 +149,72 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             await interaction.editReply({ content: denyText(message) });
         };
 
+        if (action === "economia_temporada") {
+            const operation = field("acao").toLowerCase();
+            if (operation === "abrir") {
+                const name = field("nome");
+                if (!name || name.length > 80) return fail("Informe nome de até 80 caracteres.");
+                const season = await openSeason(client.prisma, actorId, name);
+                return done(
+                    `Temporada ${season.name} aberta. Próxima folha: ${season.nextPayrollAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}. A janela começa fechada.`,
+                );
+            }
+            if (operation !== "encerrar") return fail("Use abrir ou encerrar.");
+            const season = await client.prisma.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } });
+            if (!season) return fail("Não há temporada aberta.");
+            const token = createConfirmation(actorId, { kind: "seasonClose", seasonId: season.uuid });
+            await interaction.editReply({
+                content: `Encerrar **${season.name}**? Isso paga folhas vencidas, encerra contratos e liquida despesas reservadas.`,
+                components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
+            });
+            return;
+        }
+        if (action === "economia_janela") {
+            const operation = field("acao").toLowerCase();
+            if (!["abrir", "fechar"].includes(operation)) return fail("Use abrir ou fechar.");
+            await setTransferWindow(client.prisma, actorId, operation === "abrir");
+            return done(`Janela ${operation === "abrir" ? "aberta" : "fechada"}.`);
+        }
+        if (action === "economia_aporte") {
+            const raw = field("quantidade");
+            if (!/^\d+$/.test(raw) || BigInt(raw) < 1n || BigInt(raw) > BigInt(ADMIN_MONEY_MAX))
+                return fail("Valor inválido ou acima do limite administrativo.");
+            await grantClub(client.prisma, actorId, field("clube"), BigInt(raw), field("motivo"));
+            return done(`Aporte de ${formatMoney(BigInt(raw))} registrado.`);
+        }
+        if (action === "economia_relatorio") {
+            const id = field("usuario");
+            const club = field("clube");
+            if (id && !isDiscordSnowflake(id)) return fail("ID de usuário inválido.");
+            const account = id ? `user:${id}` : club ? `club:${club}` : undefined;
+            const [wallets, budgets, issuance, spending, salaries, season, entries] = await Promise.all([
+                client.prisma.dreemyeconomy_wallets.aggregate({ _sum: { balance: true }, _count: true }),
+                client.prisma.dreemyeconomy_clubs.aggregate({ _sum: { transferBalance: true, expenseReserve: true, weeklyWageCap: true } }),
+                client.prisma.dreemyeconomy_ledger.aggregate({
+                    where: { account: { startsWith: "user:" }, amount: { gt: 0n } },
+                    _sum: { amount: true },
+                }),
+                client.prisma.dreemyeconomy_ledger.aggregate({
+                    where: { account: { startsWith: "user:" }, amount: { lt: 0n } },
+                    _sum: { amount: true },
+                }),
+                client.prisma.dreemyeconomy_ledger.aggregate({
+                    where: { kind: "salary", createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } },
+                    _sum: { amount: true },
+                }),
+                client.prisma.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } }),
+                client.prisma.dreemyeconomy_ledger.findMany({
+                    where: account ? { account } : {},
+                    orderBy: { createdAt: "desc" },
+                    take: 12,
+                }),
+            ]);
+            const text = `Temporada: ${season?.name ?? "nenhuma"}\nCarteiras: ${wallets._count} · circulação pessoal ${formatMoney(wallets._sum.balance ?? 0n)}\nEntradas pessoais: ${formatMoney(issuance._sum.amount ?? 0n)} · gastos: ${formatMoney(-(spending._sum.amount ?? 0n))}\nSalários emitidos nos últimos 7 dias: ${formatMoney(salaries._sum.amount ?? 0n)} (inclui recuperação de folhas atrasadas)\nClubes: ${formatMoney(budgets._sum.transferBalance ?? 0n)} · reserva de despesas ${formatMoney(budgets._sum.expenseReserve ?? 0n)}\nTetos salariais somados: ${formatMoney(budgets._sum.weeklyWageCap ?? 0n)}/semana\n\n${entries.map((e) => `${e.account} · ${e.kind} · ${formatMoney(e.amount)}\n${JSON.stringify(e.details).slice(0, 150)}`).join("\n")}`;
+            await interaction.editReply({
+                embeds: [new EmbedBuilder().setTitle("Relatório econômico").setColor(COLORS.brand).setDescription(text.slice(0, 4096))],
+            });
+            return;
+        }
         if (action === "blacklist") {
             const targetId = field("usuario");
             if (!isDiscordSnowflake(targetId)) return fail("ID de usuário inválido.");
@@ -166,16 +235,11 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             if (!/^\d+$/.test(amountRaw)) return fail("Quantidade inválida.");
             const amount = BigInt(amountRaw);
             if (amount < 1n || amount > BigInt(ADMIN_MONEY_MAX)) return fail(`Quantidade fora do limite (1 a ${ADMIN_MONEY_MAX}).`);
-            const updated = add
-                ? await client.prisma.dreemycards_users.updateMany({ where: { id: targetId }, data: { money: { increment: amount } } })
-                : await client.prisma.dreemycards_users.updateMany({
-                      where: { id: targetId, money: { gte: amount } },
-                      data: { money: { decrement: amount } },
-                  });
-            if (updated.count === 0) {
-                const exists = await client.prisma.dreemycards_users.count({ where: { id: targetId } });
-                return fail(exists ? "Saldo insuficiente para remover esse valor." : "Este usuário não possui um time criado.");
-            }
+            const reason = field("motivo");
+            if (!reason) return fail("Informe o motivo do ajuste.");
+            await financialTransaction(client.prisma, (tx) =>
+                moveWallet(tx, targetId, add ? amount : -amount, "admin.money", actorId, { reason }),
+            );
             await audit(client, { actorId, action: `money.${add ? "add" : "remove"}`, targetId, details: { amount } });
             return done(`${add ? "Adicionado" : "Removido"} ${formatMoney(amount)}.`);
         }
@@ -287,7 +351,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
         return fail("Ação desconhecida.");
     } catch (error) {
         console.error(`[admin] falha em ${action}:`, error);
-        const payload = { content: denyText(MESSAGES.generic) };
+        const payload = { content: denyText(error instanceof Error && !("code" in error) ? error.message : MESSAGES.generic) };
         if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
         else await interaction.reply(payload);
     }
@@ -325,6 +389,14 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
     await interaction.deferUpdate();
     try {
         const action = pending.action;
+        if (action.kind === "seasonClose") {
+            const season = await closeSeason(client.prisma, interaction.user.id, action.seasonId);
+            await interaction.editReply({
+                content: okText(`Temporada ${season.name} encerrada. Contratos expirados e despesas liquidadas.`),
+                components: [],
+            });
+            return;
+        }
         if (action.kind === "matchReset") {
             const deleted = await client.prisma.dreemycards_matches.deleteMany({
                 where: action.targetId ? { OR: [{ challengerId: action.targetId }, { opponentId: action.targetId }] } : {},
@@ -392,91 +464,116 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
 
         if (action.kind === "sheetReset") {
             const fintas = starsFromCreationRoll(rollDie(12));
-            const reset = await client.prisma.$transaction(
-                async (tx) => {
-                    const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
-                    if (!sheet) return null;
+            const reset = await financialTransaction(client.prisma, async (tx) => {
+                const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
+                if (!sheet) return null;
 
-                    let clubEffect: "none" | "left" | "transferred" | "closed" = "none";
-                    const membership = await tx.dreemyrp_members.findFirst({
-                        where: { discordId: action.targetId, leftAt: null },
-                        orderBy: { joinedAt: "desc" },
-                    });
-                    if (membership) {
-                        const club = await tx.dreemyrp_clubs.findUnique({ where: { uuid: membership.clubId } });
-                        if (club?.ownerId === action.targetId) {
-                            const successor = await tx.dreemyrp_members.findFirst({
-                                where: { clubId: club.uuid, discordId: { not: action.targetId }, leftAt: null },
-                                orderBy: { joinedAt: "asc" },
+                await tx.dreemyeconomy_contracts.updateMany({
+                    where: { discordId: action.targetId, endedAt: null },
+                    data: { endedAt: new Date() },
+                });
+                await tx.dreemyeconomy_offers.updateMany({
+                    where: { discordId: action.targetId, status: "pending" },
+                    data: { status: "cancelled" },
+                });
+                let clubEffect: "none" | "left" | "transferred" | "closed" = "none";
+                let successorContractEnded: string | null = null;
+                const membership = await tx.dreemyrp_members.findFirst({
+                    where: { discordId: action.targetId, leftAt: null },
+                    orderBy: { joinedAt: "desc" },
+                });
+                if (membership) {
+                    const club = await tx.dreemyrp_clubs.findUnique({ where: { uuid: membership.clubId } });
+                    if (club?.ownerId === action.targetId) {
+                        const successor = await tx.dreemyrp_members.findFirst({
+                            where: { clubId: club.uuid, discordId: { not: action.targetId }, leftAt: null },
+                            orderBy: { joinedAt: "asc" },
+                        });
+                        if (successor) {
+                            const budget = await ensureClubBudget(tx, club.name);
+                            const ended = await tx.dreemyeconomy_contracts.updateMany({
+                                where: {
+                                    clubId: club.uuid,
+                                    discordId: successor.discordId,
+                                    endedAt: null,
+                                    weeklySalary: { gt: (budget.weeklyWageCap * 40n) / 100n },
+                                },
+                                data: { endedAt: new Date() },
                             });
-                            if (successor) {
-                                await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: successor.discordId } });
-                                await tx.dreemyrp_members.updateMany({
-                                    where: { clubId: club.uuid, discordId: action.targetId, leftAt: null },
-                                    data: { leftAt: new Date(), role: "player" },
+                            if (ended.count) {
+                                successorContractEnded = successor.discordId;
+                                await ledger(tx, "contract.owner-limit", `user:${successor.discordId}`, 0n, interaction.user.id, {
+                                    clubId: club.uuid,
+                                    resetPlayerId: action.targetId,
+                                    reason: "Sucessão de dono no reset: salário excedia 40% do teto.",
                                 });
-                                await tx.dreemyrp_members.update({ where: { uuid: successor.uuid }, data: { role: "owner" } });
-                                await tx.dreemyrp_invites.updateMany({
-                                    where: { clubId: club.uuid, fromId: action.targetId, status: "pending" },
-                                    data: { status: "cancelled" },
-                                });
-                                clubEffect = "transferred";
-                            } else {
-                                const lives = await tx.dreemyrp_lives.findMany({ where: { clubId: club.uuid } });
-                                for (const live of lives) {
-                                    const state = live.state as Record<string, unknown>;
-                                    await tx.dreemyrp_lives.update({
-                                        where: { uuid: live.uuid },
-                                        data: { state: { ...state, phase: "ended", endedReason: "cancelled" } as InputJsonValue },
-                                    });
-                                }
-                                await tx.dreemyrp_fixtures.updateMany({
-                                    where: { clubId: club.uuid, status: { in: ["open", "live"] } },
-                                    data: { status: "cancelled" },
-                                });
-                                await tx.dreemyrp_invites.updateMany({
-                                    where: { clubId: club.uuid, status: "pending" },
-                                    data: { status: "cancelled" },
-                                });
-                                await tx.dreemyrp_members.updateMany({
-                                    where: { clubId: club.uuid, leftAt: null },
-                                    data: { leftAt: new Date() },
-                                });
-                                await tx.dreemyrp_clubs.delete({ where: { uuid: club.uuid } });
-                                clubEffect = "closed";
                             }
-                        } else {
+                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: successor.discordId } });
                             await tx.dreemyrp_members.updateMany({
-                                where: { clubId: membership.clubId, discordId: action.targetId, leftAt: null },
+                                where: { clubId: club.uuid, discordId: action.targetId, leftAt: null },
+                                data: { leftAt: new Date(), role: "player" },
+                            });
+                            await tx.dreemyrp_members.update({ where: { uuid: successor.uuid }, data: { role: "owner" } });
+                            await tx.dreemyrp_invites.updateMany({
+                                where: { clubId: club.uuid, fromId: action.targetId, status: "pending" },
+                                data: { status: "cancelled" },
+                            });
+                            clubEffect = "transferred";
+                        } else {
+                            const lives = await tx.dreemyrp_lives.findMany({ where: { clubId: club.uuid } });
+                            for (const live of lives) {
+                                const state = live.state as Record<string, unknown>;
+                                await tx.dreemyrp_lives.update({
+                                    where: { uuid: live.uuid },
+                                    data: { state: { ...state, phase: "ended", endedReason: "cancelled" } as InputJsonValue },
+                                });
+                            }
+                            await tx.dreemyrp_fixtures.updateMany({
+                                where: { clubId: club.uuid, status: { in: ["open", "live"] } },
+                                data: { status: "cancelled" },
+                            });
+                            await tx.dreemyrp_invites.updateMany({
+                                where: { clubId: club.uuid, status: "pending" },
+                                data: { status: "cancelled" },
+                            });
+                            await tx.dreemyrp_members.updateMany({
+                                where: { clubId: club.uuid, leftAt: null },
                                 data: { leftAt: new Date() },
                             });
-                            clubEffect = "left";
+                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: "" } });
+                            clubEffect = "closed";
                         }
+                    } else {
+                        await tx.dreemyrp_members.updateMany({
+                            where: { clubId: membership.clubId, discordId: action.targetId, leftAt: null },
+                            data: { leftAt: new Date() },
+                        });
+                        clubEffect = "left";
                     }
+                }
 
-                    const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
-                    const next = await tx.dreemyrp_sheets.update({
-                        where: { uuid: sheet.uuid },
-                        data: {
-                            position: "mc",
-                            dice: emptyDice() as unknown as InputJsonValue,
-                            fintas,
-                            skillId: null,
-                            trained: [],
-                            xp: 0,
-                            xpDay: "",
-                            xpToday: 0,
-                            lastOfficialAt: null,
-                            injuryGames: 0,
-                            respecs: 0,
-                            officialStreak: 0,
-                            stats: {} as InputJsonValue,
-                        },
-                    });
-                    return { before, next, sheet, clubEffect };
-                },
-                { isolationLevel: "Serializable" },
-            );
+                await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
+                const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
+                const next = await tx.dreemyrp_sheets.update({
+                    where: { uuid: sheet.uuid },
+                    data: {
+                        position: "mc",
+                        dice: emptyDice() as unknown as InputJsonValue,
+                        fintas,
+                        skillId: null,
+                        trained: [],
+                        xp: 0,
+                        xpDay: "",
+                        xpToday: 0,
+                        lastOfficialAt: null,
+                        injuryGames: 0,
+                        respecs: 0,
+                        officialStreak: 0,
+                        stats: {} as InputJsonValue,
+                    },
+                });
+                return { before, next, sheet, clubEffect, successorContractEnded };
+            });
             if (!reset) {
                 await interaction.editReply({ content: denyText("Sem ficha."), components: [] });
                 return;
@@ -501,6 +598,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         fintas: reset.next.fintas,
                     },
                     clubEffect: reset.clubEffect,
+                    successorContractEnded: reset.successorContractEnded,
                 },
             });
             const clubMessage = {
@@ -519,6 +617,11 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
                         "> *Use `/ficha` para escolher posição e habilidade novamente.*",
                         `> *Clube: ${clubMessage}.*`,
+                        ...(reset.successorContractEnded
+                            ? [
+                                  `> *O contrato de <@${reset.successorContractEnded}> foi encerrado por ultrapassar o limite salarial do novo dono (40%). Use \`/clube convidar\` para propor um salário dentro do limite.*`,
+                              ]
+                            : []),
                     ].join("\n\n"),
                 )
                 .setFooter(brandFooter(client, "Administração"));
