@@ -1,3 +1,4 @@
+import { actionRandom } from "./rollRandom";
 import {
     DRIBBLE_STARS,
     DIE_MAX_PLACED_SHOT,
@@ -75,7 +76,7 @@ export function applyPass(
     sheet: SheetView,
     kind: "short" | "long",
     target: ActorRef | null,
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
     opponent: SheetView | null = null,
 ): EngineResult {
     if (kind === "long" && state.consecutiveLongPass)
@@ -98,7 +99,7 @@ export function applyPass(
 export function applyRun(
     state: MatchState,
     sheet: SheetView,
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
     opponent: SheetView | null = null,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
@@ -122,7 +123,7 @@ export function applyRun(
     return { ok: true, state: lost, text: narrate(lost, `${LINES.runOk(run.total)} ${LINES.dribbleLose(duel.a, duel.b)}`) };
 }
 
-export function applyControl(state: MatchState, sheet: SheetView, random: () => number = Math.random): EngineResult {
+export function applyControl(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
     if (!state.needsControl || state.aerial) return { ok: false, error: "Não há domínio de chão agora (bola alta = /cabeceio).", state };
     const roll = totalRoll(faces(sheet, "dominio"), bonus(sheet, "dominio"), random);
     const next = applyDominar(state, actorOf(sheet), roll.total);
@@ -134,7 +135,7 @@ export function applyDribble(
     state: MatchState,
     sheet: SheetView,
     kind: keyof typeof DRIBBLE_STARS,
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -169,7 +170,7 @@ export function applyShot(
     sheet: SheetView,
     placed: boolean,
     defenderBlocks: boolean,
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
     opponent: SheetView | null = null,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
@@ -203,8 +204,9 @@ export function applyHeader(
     state: MatchState,
     sheet: SheetView,
     kind: "chute" | "dominio" | "passe",
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
     opponent: SheetView | null = null,
+    target: ActorRef | null = null,
 ): EngineResult {
     if (!legalHeader(state)) return { ok: false, error: "Cabeceio só após lançamento do GK ou passe longo (bola alta).", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -229,12 +231,15 @@ export function applyHeader(
             "short",
             roll.total,
             null,
-            null,
+            target,
         );
         return { ok: true, state: next, text: narrate(next, LINES.passOk("de cabeça", roll.total)) };
     }
     if (!hitsMin(roll.total, MINIMA.cabeceioChute) || (state.sector !== 6 && state.sector !== 7 && state.sector !== 5)) {
-        const next = isolatedShot(tickOffensive({ ...state, needsControl: false }), false);
+        const next = isolatedShot(
+            state.competition ? { ...state, needsControl: false } : tickOffensive({ ...state, needsControl: false }),
+            false,
+        );
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
     const keeper = oppose(sheet, "defesaGk", state, opponent);
@@ -254,9 +259,17 @@ export function applySetPiece(
     state: MatchState,
     sheet: SheetView,
     kind: "fk" | "pen" | "throwin" | "gkLaunch",
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
     opponent: SheetView | null = null,
+    target: ActorRef | null = null,
 ): EngineResult {
+    if (state.competition) {
+        if (kind === "throwin" && state.deadBall !== "throwin") return { ok: false, error: "Não há lateral para cobrar agora.", state };
+        if (kind === "fk" && state.deadBall !== "fk") return { ok: false, error: "Não há falta para cobrar agora.", state };
+        if (kind === "pen" && state.deadBall !== "pen") return { ok: false, error: "Não há pênalti para cobrar agora.", state };
+        if (kind === "gkLaunch" && state.deadBall !== "goalkick" && (sheet.position !== "gk" || state.needsControl))
+            return { ok: false, error: "Lançamento é do goleiro com a bola ou na reposição de tiro de meta.", state };
+    }
     if (kind === "throwin" && state.deadBall !== "throwin" && state.deadBall !== "kickoff") {
         /* lateral also allowed after throwin flag */
     }
@@ -287,7 +300,7 @@ export function applySetPiece(
             "long",
             99,
             null,
-            null,
+            target,
         );
         return {
             ok: true,
@@ -330,7 +343,7 @@ export function applySetPiece(
         "short",
         99,
         null,
-        null,
+        target,
     );
     return { ok: true, state: next, text: narrate(next, "Lateral cobrado.") };
 }
@@ -339,7 +352,7 @@ export function applyDefend(
     state: MatchState,
     sheet: SheetView,
     kind: "desarme" | "bloqueio" | "carrinho",
-    random: () => number = Math.random,
+    random: () => number = actionRandom,
 ): EngineResult {
     if (state.phase === "ended") return { ok: false, error: "A partida já acabou.", state };
     if (state.possession !== "npc") return { ok: false, error: "O adversário não está com a bola.", state };

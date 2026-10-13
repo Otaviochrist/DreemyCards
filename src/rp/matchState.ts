@@ -32,13 +32,13 @@ export function claimBall(state: MatchState, actor: ActorRef): MatchState {
 
 export function tickOffensive(state: MatchState, now = Date.now()): MatchState {
     const nextCount = state.offensiveThisHalf + 1;
-    if (nextCount < ACTIONS_PER_HALF) {
+    if (nextCount < (state.actionsPerHalf ?? ACTIONS_PER_HALF)) {
         return { ...state, offensiveThisHalf: nextCount, lastActionAt: now };
     }
-    if (state.half === 1) {
+    if (state.half === 1 || state.half === 3) {
         return {
             ...state,
-            half: 2,
+            half: state.half === 1 ? 2 : 4,
             offensiveThisHalf: 0,
             sector: KICKOFF_SECTOR,
             possession: "human",
@@ -59,6 +59,7 @@ export function tickOffensive(state: MatchState, now = Date.now()): MatchState {
 }
 
 export function turnover(state: MatchState, now = Date.now()): MatchState {
+    if (state.competition && state.phase === "ended") return state;
     const nextSide: Side = state.possession === "human" ? "npc" : "human";
     return {
         ...state,
@@ -148,6 +149,7 @@ export function loseDribbleAfterRun(state: MatchState, now = Date.now()): MatchS
 }
 
 export function winDribble(state: MatchState, actor: ActorRef, kind: string, now = Date.now()): MatchState {
+    if (state.competition && state.phase === "ended") return state;
     const next = state.phase === "await_dribble" ? state : tickOffensive(state, now);
     if (next.phase === "ended") return next;
     return {
@@ -198,7 +200,7 @@ export function isolatedShot(state: MatchState, defenderBlocks: boolean, now = D
 
 export function finishShot(state: MatchState, shotTotal: number, gkTotal: number, now = Date.now()): MatchState {
     const next = tickOffensive(state, now);
-    if (next.phase === "ended") return next;
+    if (next.phase === "ended" && !state.competition) return next;
     const result = resolveGk(shotTotal, gkTotal);
     if (result === "goal") {
         const humanScores = state.possession === "human";
@@ -213,12 +215,13 @@ export function finishShot(state: MatchState, shotTotal: number, gkTotal: number
             needsControl: false,
             aerial: false,
             gkOut: false,
-            phase: "open",
+            phase: next.phase === "ended" ? "ended" : "open",
             deadBall: "kickoff",
             consecutiveLongPass: false,
         };
         return scored;
     }
+    if (next.phase === "ended") return next;
     if (result === "corner") {
         return { ...next, deadBall: "corner", phase: "dead", gkOut: false };
     }
@@ -235,6 +238,7 @@ export function legalHeader(state: MatchState): boolean {
 }
 
 export function woIfStale(state: MatchState, now: number, woMs: number): MatchState {
+    if (state.competition) return state;
     if (state.phase === "ended") return state;
     if (now - state.lastActionAt < woMs) return state;
     return { ...state, phase: "ended", endedReason: "wo" };

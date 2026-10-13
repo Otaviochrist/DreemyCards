@@ -2,30 +2,31 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-10-09 (workspace no commit `528dbfa`; verifique `git status` porque a revisão inclui alterações locais pendentes).
+> Última revisão: 2026-10-13 (workspace no commit `9217a0c`; verifique `git status` porque a revisão inclui alterações locais pendentes).
 
 ---
 
 ## 1. Stack
 
-| Camada | Tecnologia | Evidência |
-| --- | --- | --- |
-| Runtime | Node.js ≥ 24 (`.nvmrc` = 24) | `package.json` → `engines`, `.nvmrc` |
-| Linguagem | TypeScript 5.9, `strict`, `noImplicitOverride`, target ES2023, **CommonJS** | `tsconfig.json` |
-| Discord | discord.js v14 (slash commands, embeds, botões, modais, select menus, autocomplete) | `package.json`, `src/controllers/commandStructure.ts` |
-| Banco | PostgreSQL via Prisma 6 (`prisma-client-js`) | `prisma/schema.prisma`, `src/controllers/databaseProvider.ts` |
-| Imagens | `@napi-rs/canvas` (banner de ficha, imagem de campo do `/time`) | `src/ui/canvas.ts`, `src/ui/lineupImage.ts` |
-| Testes | Jest 30 + ts-jest | `package.json`, `jest.config.js`, `tests/` |
-| Rate limit distribuído | Redis opcional via ioredis; fallback em memória | `src/security/rateLimit.redis.ts`, `src/security/env.ts` |
-| Lint/format | ESLint flat config (typescript-eslint + eslint-config-prettier), Prettier 3 | `eslint.config.mjs`, `.prettierrc.json` |
-| PaaS | **SquareCloud** (manifest `squarecloud.app`: 128 MB, `BUILD=npm install && npm run build`, `START=npm start`, display name `DreemyChampionsRoleplay`) | `squarecloud.app` |
-| CI | GitHub Actions (push em `main` + PR) | `.github/workflows/ci.yml` |
+| Camada                 | Tecnologia                                                                                                                                            | Evidência                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Runtime                | Node.js ≥ 24 (`.nvmrc` = 24)                                                                                                                          | `package.json` → `engines`, `.nvmrc`                          |
+| Linguagem              | TypeScript 5.9, `strict`, `noImplicitOverride`, target ES2023, **CommonJS**                                                                           | `tsconfig.json`                                               |
+| Discord                | discord.js v14 (slash commands, embeds, botões, modais, select menus, autocomplete)                                                                   | `package.json`, `src/controllers/commandStructure.ts`         |
+| Banco                  | PostgreSQL via Prisma 6 (`prisma-client-js`)                                                                                                          | `prisma/schema.prisma`, `src/controllers/databaseProvider.ts` |
+| Imagens                | `@napi-rs/canvas` (banner de ficha, imagem de campo do `/time`)                                                                                       | `src/ui/canvas.ts`, `src/ui/lineupImage.ts`                   |
+| Testes                 | Jest 30 + ts-jest                                                                                                                                     | `package.json`, `jest.config.js`, `tests/`                    |
+| Rate limit distribuído | Redis opcional via ioredis; fallback em memória                                                                                                       | `src/security/rateLimit.redis.ts`, `src/security/env.ts`      |
+| Lint/format            | ESLint flat config (typescript-eslint + eslint-config-prettier), Prettier 3                                                                           | `eslint.config.mjs`, `.prettierrc.json`                       |
+| PaaS                   | **SquareCloud** (manifest `squarecloud.app`: 128 MB, `BUILD=npm install && npm run build`, `START=npm start`, display name `DreemyChampionsRoleplay`) | `squarecloud.app`                                             |
+| CI                     | GitHub Actions (push em `main` + PR)                                                                                                                  | `.github/workflows/ci.yml`                                    |
 
 Não há monorepo, Docker, Kotlin/etc. Projeto single-package.
 
 ## 2. Ambiente (`.env`; template em `.env.example`)
 
 - `DATABASE_URL` — Postgres (obrigatório em runtime)
+- `DATABASE_DIRECT_URL` — opcional; endpoint direto para operações de schema/verificação, utilizado por `scripts/prisma-push.cjs`
 - `DISCORD_TOKEN` (aceita `MAIN_TOKEN` como fallback) — obrigatório em runtime
 - `DISCORD_CLIENT_ID` — obrigatório para `npm run deploy`
 - `DISCORD_GUILD_ID` — opcional; registra comandos por servidor em `npm run deploy` **e** habilita `/admin`
@@ -39,16 +40,18 @@ Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM nem lê
 
 ## 3. Scripts (`package.json`)
 
-| Script | O que faz |
-| --- | --- |
-| `npm run dev` | `tsx watch src/index.ts` (roda `.ts` direto) |
-| `npm run build` | `prisma generate && tsc` → `dist/` |
-| `npm start` | `node dist/index.js` |
-| `npm run deploy` | re-registra os slash commands no Discord (rodar após mudar qualquer `buildCommand`) |
-| `npm run prisma:push` | `node scripts/prisma-push.cjs` (usa Prisma db push; endpoint direto no Neon) — **o projeto não usa migrations**; schema novo exige db push no banco |
-| `npm run seed:test-players` / `seed:test-match` | popula catálogo de teste (linha `fdc="1"`) e uma partida de teste |
-| `npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` | os mesmos checks do CI |
-| `npm run check` | typecheck + lint + test |
+| Script                                                                     | O que faz                                                                                                                                           |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                                              | `tsx watch src/index.ts` (roda `.ts` direto)                                                                                                        |
+| `npm run build`                                                            | Prisma generate + remover JS obsoleto sem fonte + tsc → `dist/`                                                                                     |
+| `npm start`                                                                | `node dist/index.js`                                                                                                                                |
+| `npm run deploy`                                                           | re-registra os slash commands no Discord (rodar após mudar qualquer `buildCommand`)                                                                 |
+| `npm run prisma:push`                                                      | `node scripts/prisma-push.cjs` (usa Prisma db push; endpoint direto no Neon) — **o projeto não usa migrations**; schema novo exige db push no banco |
+| `npm run seed:test-players` / `seed:test-match`                            | popula catálogo de teste (linha `fdc="1"`) e uma partida de teste                                                                                   |
+| `npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` | os mesmos checks do CI                                                                                                                              |
+| `npm run check`                                                            | typecheck + lint + test                                                                                                                             |
+| `npm run economy:initialize`                                               | inicializa carteiras e orçamentos uma vez; não concede novamente o bônus                                                                            |
+| `npm run verify:economy`                                                   | integração em schema Postgres temporário isolado, descartado ao terminar                                                                            |
 
 ## 4. Estrutura
 
@@ -57,7 +60,7 @@ squarecloud.app            # manifest de deploy (PaaS)
 .nvmrc                     # Node 24
 prisma/schema.prisma       # todo o modelo de dados
 src/
-  index.ts                 # boot: conecta DB → client → catálogo → eventos → comandos → login
+  index.ts                 # boot: conecta DB → inicializa economia → client → catálogo → eventos → comandos → login
   client.ts                # DreemyClient (Client + prisma + slash_commands + catalog)
   deploy-commands.ts       # `npm run deploy` (PUT REST de comandos)
   events/
@@ -82,6 +85,7 @@ src/
     adminUi.ts / adminFlow.ts # painel /admin: embed+menu, modais por ação e confirmações
     helpUi.ts              # páginas do /help
     databaseProvider.ts    # PrismaClient singleton
+  economy/                 # wallet.ts (carteira/ledger), clubs.ts (contratos/folha), payroll.ts (scheduler)
   components/              # handlers do botão/modal de registro
   rp/
     types.ts / dice.ts / engine.ts / matchState.ts  # motor do jogo de bola
@@ -105,26 +109,27 @@ src/
     theme.ts               # BRAND, COLORS, MESSAGES, replyError/replySceneError/replySuccess, formatMoney
     canvas.ts / lineupImage.ts / fichaBanner.ts  # geração de imagens; o painel da ficha usa asset próprio
 scripts/                   # seeds e squads de teste
-tests/                     # 8 arquivos de suite Jest
+tests/                     # 9 arquivos de suite Jest
 brand/                     # conceitos de logo (SVG/PNG) — não afeta o código
 docs/                      # documentação; docs/codebase/ tem mapas detalhados
 ```
 
 ## 5. Boot e fluxo de uma interação
 
-1. `src/index.ts` → `connect()` (Prisma) → `new DreemyClient({intents: [Guilds]}, prisma)` → `cards2client` (carrega o catálogo de cartas em `client.catalog`) → `loadDiscordEvents("events")` → `loadDiscordCommands("commands")` → `login`.
+1. `src/index.ts` → `connect()` (Prisma) → `initializeWallets`/`initializeClubs` → `new DreemyClient({intents: [Guilds]}, prisma)` → `cards2client` (carrega o catálogo de cartas em `client.catalog`) → `loadDiscordEvents("events")` → `loadDiscordCommands("commands")` → `login`.
 2. Cada comando é uma **classe que estende `Command`** (`commandStructure.ts`): `super(name, description, memberPermissions?)`, implementa `buildCommand()` (monta o `SlashCommandBuilder`) e `handleExecution(client, interaction)`; opcional `handleAutocomplete`. `this.guildOnly()` restringe a servidores.
 3. Comandos e eventos são carregados por **varredura de diretório** (`.ts` em dev, `.js` no build) — não há registro manual.
 4. `events/interactionCreate.ts` roteia tudo:
-   - **Autocomplete** → `command.handleAutocomplete`
-   - **Slash command** → blacklist check → busca em `client.slash_commands` → cooldown (`COMMAND_COOLDOWNS_MS`, Redis opcional com fallback em memória) → `handleExecution`; erro vira `replyError` efêmero ("Ocorreu um erro ao executar este comando.")
-   - **Botões**: `register:open` (modal de registro de time), `street:*` (amistoso de rua — `handleStreetComponent` exportado pelo `amistosoCommand.ts`), `ficha:look`, `money:look`, `admin:*` (confirmações do painel `/admin`)
-   - **Modais**: `register:modal`, `ficha:look:modal`, `money:look:modal`, `admin:modal:*` (ações do painel `/admin`)
+    - **Autocomplete** → `command.handleAutocomplete`
+    - **Slash command** → blacklist check → busca em `client.slash_commands` → cooldown (`COMMAND_COOLDOWNS_MS`, Redis opcional com fallback em memória) → `handleExecution`; erro vira `replyError` efêmero ("Ocorreu um erro ao executar este comando.")
+    - **Botões**: `register:open` (modal de registro de time), `street:*` (amistoso de rua — `handleStreetComponent` exportado pelo `amistosoCommand.ts`), `ficha:look`, `money:look`, `admin:*` (confirmações do painel `/admin`)
+    - **Modais**: `register:modal`, `ficha:look:modal`, `money:look:modal`, `admin:modal:*` (ações do painel `/admin`)
 5. Componentes persistentes (botões/menu em mensagens) usam `collectorController.ts`: `allowedUserIds`, `customIds`, `time` (default 60s), guarda `busy` anti duplo-clique, `multiple`, `onEnd`.
 
 ## 6. Mapa de comandos
 
 **Cartas/economia**
+
 - `/registrar` — cria seu time (nome + sigla); sem time, quase nada funciona
 - `/pack` — hub de packs; pagos: bronze R$3 mil (3), prata R$6 mil (3), ouro R$10 mil (4), lendário R$15 mil (5); diário grátis (3 cartas/24h)
 - `/obter` — 1 carta a cada 1 hora (cooldown em `users.obterCooldown`); repetida → vende na hora
@@ -136,6 +141,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - `/elenco` — coleção paginada com filtros
 
 **Roleplay (futebol)**
+
 - `/ficha` — painel interativo; menu com **Ver ficha**, **Atribuir treino** (gasta 5 XP para subir +1 em um atributo), **Treinar** (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, lesão de 1 jogo em 1/200) e **Redistribuir**. Cada partida oficial concede 1 XP sem teto diário. Ficha com atributos d12 (padrão 12, máx. 17 treinado), 3 slots treináveis, 1 habilidade e fintas
 - `/clube ver|assumir|financeiro|convidar|propor-transferencia|aceitar|recusar|propostas|liberar|sair|passar-dono` — clubes: só os 20 da Série A brasileira, 1 clube ativo por usuário, até 7 humanos
 - `/amistoso desafiado constante` — **amistoso de rua (PvP, sem clube)**: desafio por botão → lobby com convites (UserSelectMenu) e "Pronto" dos capitães → live; vagas vazias viram NPC com a `constante` (0–5)
@@ -150,7 +156,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 - **Catálogo**: linha única `dreemycards_players` com `fdc="1"`; arrays JSON por raridade + `all_players`; índices em memória em `client.catalog` (por ID, por nome normalizado — minúsculas, sem acento). Raridades: bronze, prata, ouro, especial, secreto.
 - **Usuário** (`dreemycards_users`): `money` (**legado arquivado; não gastar nem atualizar**), `elenco` (IDs de cartas), `jogadores` (JSON com a escalação congelada), `vantages` (JSON: `premium`/`booster`), cooldowns de pack diário (BigInt ms), `blacklist`.
-- **Preços**: `PRICE_TABLE` em `config/economy.ts` por overall (60–99; abaixo de 60 = 0), separando compra/venda. Formatação `formatMoney` = pt-BR em EUR.
+- **Preços**: `PRICE_TABLE` em `config/economy.ts` por overall (60–99; abaixo de 60 = 0), separando compra/venda. Formatação `formatMoney` = pt-BR em BRL (reais inteiros).
 - **Compra/venda**: `economyManager.ts` usa `$transaction` com `Serializable`; conflito P2034 → `{ok:false, reason:"conflict"}` (o comando pede para tentar de novo). Vender remove a carta da escalação (`clearPlayerFromLineup`).
 - **Match de cartas** (`matchCommand.ts` + `matchController.ts` + `matchLock.ts`): quem tem mais habilidade soma os pontos do time (`totalSkill`); chance do time 1 ter o lance = `skill^2.5` normalizada (floor 25%, cap 75%); eventos gol/falha/falta com placar editado a cada 5s; desfecho persistido em `dreemycards_matches`.
 
@@ -161,18 +167,18 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **Partidas PvE**: staff agenda pelo painel `/admin` (ação "Agendar jogo") → `dreemyrp_fixtures` (status `open`) → dono do clube faz `/partida iniciar` → `dreemyrp_lives` (1 por fixture) com `state` JSON (`MatchState`).
 - **Amistoso de rua (PvP)**: `dreemyrp_street_matches` (status `lobby` → `live` → `done`/`cancelled`); lobby com convites e botões `street:*`; `STREET_SIDE_MAX` vagas por lado, sobras = NPC; `liveForUser` faz o bridge: live de rua tem `liveId` prefixado (`isStreetLiveId`/`rawStreetId` em `streetMatch.ts`) e é persistida em `street_matches.state` em vez de `lives`.
 - **Motor do jogo** (`engine.ts` + `matchState.ts` + `dice.ts` + `templates.ts`):
-  - 21 ações ofensivas por tempo, setores 1–7 (chute válido em 5/6/7; colocado só no 5), kickoff no setor 4
-  - rolagem = `d(dice)` + `bonus`; fora da posição perde 2 (piso 11); `npcDie(atk, const)` = `12 + const + (dieDoAtacante-12)/2`; bônus de habilidade por `skillBonus`
-  - mínimos em `MINIMA`; bloqueio de passe, defesa de goleiro (`resolveGk`: empate = escanteio), duelos de drible com reroll de empate (teto 32, atacante vence)
-  - W.O. após 24h sem ação ofensiva (`WO_MS`); lesão pós-jogo (8%, `INJURY_TABLE`); fitness ao entrar (`applyFitnessOnJoin`)
-  - narração: `narrate()` = `**placar** · T1 x/21 · setor n/7 · posse ...` + linha do lance
-- **Defesa PvP**: o defensor humano do setor é escolhido por `streetDefenderFor` (goleiro para chutes; senão melhor posição no setor); tem 3 min (`STREET_REACTION_MS`) para `/defender`; se expirar, botão "Rolar no lugar" para o time e rolagem automática (+2 min, `STREET_AUTO_MS`) — **timers em memória**, mas `settleIfOverdue` re-resolve em todo comando subsequente.
+    - 21 ações ofensivas por tempo, setores 1–7 (chute válido em 5/6/7; colocado só no 5), kickoff no setor 4
+    - rolagem = `d(dice)` + `bonus`; fora da posição perde 2 (piso 11); `npcDie(atk, const)` = `12 + const + (dieDoAtacante-12)/2`; bônus de habilidade por `skillBonus`
+    - mínimos em `MINIMA`; bloqueio de passe, defesa de goleiro (`resolveGk`: empate = escanteio), duelos de drible com reroll de empate (teto 32, atacante vence)
+    - W.O. após 24h sem ação ofensiva (`WO_MS`); lesão pós-jogo (8%, `INJURY_TABLE`); fitness ao entrar (`applyFitnessOnJoin`)
+    - narração: `narrate()` = `**placar** · T1 x/21 · setor n/7 · posse ...` + linha do lance
+- **Defesa PvP**: o defensor humano do setor é escolhido por `streetDefenderFor` (goleiro para chutes; senão melhor posição no setor); tem 3 min (`STREET_REACTION_MS`) para `/defender`; se expirar, botão "Rolar no lugar" para o time. O resultado aguarda clique humano, sem resolução automática da oposição humana. Timers em memória e worker recuperam o aviso após reinício.
 
 ## 9. Modelo de dados (Prisma → `prisma/schema.prisma`)
 
 - `dreemycards_utils`, `dreemycards_players` (catálogo), `dreemycards_users`, `dreemycards_buttons`, `dreemycards_selectMenu`, `dreemycards_matches`, `dreemycards_audit`
 - `dreemyrp_sheets` (inclui `dailyTrainingDay`), `dreemyrp_clubs`, `dreemyrp_members`, `dreemyrp_invites`, `dreemyrp_fixtures`, `dreemyrp_lives`, `dreemyrp_street_matches`
-- Prefixos: `dreemycards_*` = cartas/economia; `dreemyrp_*` = roleplay.
+- Prefixos: `dreemycards_*` = cartas/legado; `dreemyeconomy_*` = carteiras/finanças; `dreemyrp_*` = roleplay; `dreemycompetitions_*` = competições (ver seção17).
 - JSON flexível em: `jogadores`, `vantages`, `functionalities` (look do money), `dice`, `stats` (look da ficha), `state` (partidas e amistosos), `details` (audit).
 
 ## 10. Convenções
@@ -197,7 +203,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 12. Testes e CI
 
-- Jest 30 com ts-jest (`tsconfig.test.json`); `tests/` contém 9 arquivos de suite: `rp-engine`, `street-engine`, `matchController`, `economy`, `formation`, `players`, `security`, `ficha-hub`, `club-economy`. Última execução em 2026-10-09: 89 testes aprovados, antes dos ajustes finais descritos no plano.
+- Jest 30 com ts-jest (`tsconfig.test.json`); `tests/` contém 9 arquivos de suite: `rp-engine`, `street-engine`, `matchController`, `economy`, `formation`, `players`, `security`, `ficha-hub`, `club-economy`. Última execução em 2026-10-13: 89 testes aprovados após os ajustes finais descritos no plano.
 - Motor é **puro**: funções recebem `random: () => number` para testes determinísticos.
 - CI (`.github/workflows/ci.yml`): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `test`.
 
@@ -231,7 +237,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 ## 16. Reforma monetária de 2026-10-09
 
 - Plano e continuidade: `plan/feature-economia-clubes-v1.md`. Leia o registro de progresso antes de continuar. Mudanças locais anteriores de ficha/treino/assets foram preservadas.
-- Checkpoint de saída em 2026-10-09: schema aplicado e 5 carteiras inicializadas (R$50.000 totais). Build/checks passaram antes dos últimos ajustes; cooldown de pack/obter e validação final ainda precisam de revisão. Discord ainda não teve comandos registrados ou processo reiniciado por esta implementação. O plano registra a sequência exata para continuar.
+- Checkpoint em 2026-10-13: implementação finalizada, build/typecheck/lint e integração em banco isolado aprovados. Em 2026-10-09 o schema foi aplicado e 5 carteiras inicializadas (R$50.000 totais naquele momento). Discord ainda não teve comandos registrados ou processo reiniciado por esta implementação. O plano registra os passos de ativação.
 - Carteira: `dreemyeconomy_wallets` por Discord ID, `balance` BigInt em reais inteiros, R$10.000 iniciais **uma vez**, `legacyMoney` guarda o dinheiro antigo. Todos os gastos/receitas passam por `src/economy/wallet.ts` e ledger transacional; não usar `dreemycards_users.money` para lógica atual. RP recebe sem registrar time de cartas. Consultar `/money` de outra pessoa não cria carteira.
 - `src/config/economy.ts`: preços atuais de compra; revenda1%; obter1h; packs3k/6k/10k/15k. `RESPEC_BASE_PRICE`10k, primeira grátis.
 - `src/config/clubEconomy.ts`: faixas da Série A2026, verba única1m/750k/500k/300k; tetos semanais60k/45k/30k/20k; dono≤40%. Clube assume livremente, até sozinho.
@@ -244,3 +250,44 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - Boot inicializa carteiras/clubes idempotentemente. Operação explícita: `npm run economy:initialize`. Após schema usar Node24, prisma:push, initialize, build, reiniciar, deploy. Wrapper prisma:push usa DATABASE_DIRECT_URL opcional ou remove -pooler em hosts Neon; runtime mantém DATABASE_URL.
 - `npm run verify:economy`: teste em schema aleatório do mesmo Postgres, via endpoint direto; apaga apenas esse schema ao terminar. Não usar esse script para gerar dados no schema ativo.
 - Campeonatos, tabela, bilheteria e prêmios ainda não implementados por decisão do usuário. Parcela salarial de receitas futuras deverá afetar teto da próxima temporada; calibrar essa fase quando campeonatos forem criados.
+
+- Recompensas de cartas: `awardCardsWithStatus` integra entrega, venda de repetidas, débito e cooldown em transação única. `/obter` salva a carta antes da mensagem; o botão Manter só confirma e Vender usa `sellPlayer`, sem pagar repetidas novamente. Falha de Discord/reinício não perde a recompensa já gravada.
+- Fechamento financeiro reavalia vencimentos dentro da transação e liquida a folha antes de encerrar. Reset de ficha anuncia e registra o encerramento do contrato de sucessor acima de 40% no resultado e no ledger.
+
+## 17. Clubes e competições — implementação de 2026-10-13
+
+- Plano/continuidade: `plan/feature-competicoes-clubes-v1.md`; operação: `docs/competicoes-operacao.md`; decisões: `docs/competicoes-decisoes.md`. Visual em `docs/previews/dreemy-classificacao-v1.png` foi aprovado; dados são exemplos, não seeds.
+- Implementação autorizada pelo usuário (“foi”). Schema de competições já aplicado neste banco com7 modelos `dreemycompetitions_*`; coluna nullable/única `street_matches.competitionFixtureId`. Nenhum saldo resetado, edição criada, comando registrado ou processo reiniciado pelo agente.
+- `/campeonato`: listar/ver/jogos/jogo/escalar/vagas/ordem-penaltis/penalti; autocomplete por nome. `/campeonato-admin`: criação, NPC, participantes/regras/faixas/prêmios, prévias, publicação, calendário/resultados, fases, encerramento, vagas/revisão, reinício de jogo e ajuste financeiro. `/admin` tem18 ações; Competições inclui criar, gerenciar/atalhos e NPC. `/help` tem9 páginas.
+- Clubes brasileiros administráveis continuam os20; estrangeiros são cadastro NPC separado com escudo, sem orçamento. Cada edição tem2–20 participantes; liga, copa ou grupos→copa. Grupos iguais com mínimo2; turnos/pernas1/2; força NPC0–5 por lado/edição.
+- `src/competitions/service.ts/schedule.ts/standings.ts`: rascunho/sorteio persistido, prévias exigidas antes de confirmar publicação/fase/encerramento, classificação3/1/0 (vitórias/saldo/gols pró), empate completo resolvido por staff, faixas sem sobreposição e destinos futuros. Direitos ficam pendentes se destino não existir; entrada na fase0/1 de rascunho de destino; rebaixamento não apaga clube.
+- `live.ts/penalties.ts/settlement.ts`: até7 humanos por lado, NPC completam, elenco/fichas/capitães congelados; lesão impede entrada e usuário não joga duas partidas simultâneas. Jogos usam street bridge oficial, com npcConst por lado, períodos21/21 ou prorrogação7/7, disputa5+alternadas separada do placar. Goleiro sai apenas do lado próprio, em atualização concorrente segura.
+- XP+1/lesão só dos escalados, recuperação dos lesionados não escalados; chaves pessoa/fixture impedem repetir efeitos. W.O. staff3–0 sem efeitos. Prontidão10min, defesa3min exclusivos e depois companheiro pode clicar para rolar, sem rolagem humana automática; abandono24h avisa staff sem encerrar automaticamente. Deadline recuperado após restart.
+- Prêmios integrais em transferências, sem reserva20% e sem mexer no teto salarial; só clubes com dono no encerramento. Pós-premiação: revisão explícita, sem outro pagamento automático; ajuste assinado com motivo/ref única. Resultado versionado e fases dependentes canceladas antes de correção. Reiniciar volta antes de alterar ida do mata-mata; liga não usa agregado.
+- `runtime.ts` no ready/a cada15s: resolve NPC/defesa/efeitos e outbox persistente, coalescendo atualizações da tabela. `ui.ts/competitionTable.ts`: tabela na mesma mensagem, botões de grupos/jogos e escudos permanentes; copa mostra confrontos em embed. Avisos de negociação não expõem valores; detalhes restritos às partes/staff.
+- Outro banco: `npm run competitions:prepare` antes de `prisma:push` prepara vínculo/índice sem ignorar alertas genericamente. Build limpa somente JS obsoleto sem fonte com `scripts/clean-dist.cjs` (removidos os antigos rp-admin/reloadplayers). Validar schema antes do runtime novo.
+- Build/tipos/lint/formatação e builders verificados; 27 slash commands,18 ações /admin,9 páginas de ajuda. Testes automatizados de competições não executados/adicionados; Discord ao vivo e deploy/reinício pendentes. Suites existentes continuam9/89 do último teste da reforma monetária, não representam cobertura nova de competições.
+
+- Passes: `/passe destino` ou companheiro automático; recebedor persistido nos duelos e passe de cabeça/lateral/lançamento também usam companheiro. Transferir bola após lance próprio é permitido para evitar rodízio travado. Competições exigem a bola parada correta para lateral/falta/pênalti; faltas de carrinho na área geram pênalti. Relógio não reabre períodos encerrados e restaura kickoff ao mudar tempo.
+
+### Complemento: painel completo de competições (2026-10-13)
+
+- `/admin` → Gerenciar competições contém todas as 23 ações de `/campeonato-admin`, com seleção de edição, formulários de até cinco campos por etapa, revisão completa dos dados e botão de confirmação. Consulta auxiliar lista participantes, jogos e vagas com IDs.
+- `src/controllers/competitionAdminPanel.ts`: menu, sessões por autor/guild com TTL de 10 minutos, etapas, autorização/blacklist e confirmação. `interactionCreate.ts` roteia `admin:competition:*` antes dos handlers administrativos genéricos.
+- Executor compartilhado exportado por `src/commands/admin/campeonatoAdminCommand.ts`: `executeCompetitionAdmin`; painel usa interface explícita de opções/respostas, sem duplicar operações de serviço. Alterações no builder aparecem automaticamente no submenu/formulário.
+- Sem alteração de schema/registro de slash commands: ativação por build e reinício. Fluxo Discord ao vivo não verificado neste complemento.
+
+### Molde das ações de RP e teste individual (2026-10-13)
+
+- `src/rp/actionUi.ts` centraliza apresentação dos comandos de bola/defesa: emoji por ação, título, narração contextual por setor, atributo, dado efetivo e bônus, mínima real das constantes, resultado e orientação baseada no estado posterior. Citação/itálico contínuos, linhas vazias com `> ㅤ`. Não inventa rolagens: o campo Roll mostra o dado do atributo; resultado conserva o texto real do motor.
+- `persistAndReply` cobre PvE; `streetAct` cobre lances contra NPC ou aguardando humano; `resolvePending` mostra a defesa e resultado do duelo; saída do goleiro oficial também usa o molde. Sem mudança de probabilidades/minimas do motor.
+- `/partida testar setor situacao forca` cria sessão individual contra NPC, sem clube e sem gravar partida, XP, fitness ou lesão; ficha existente obrigatória. `src/rp/testSession.ts`: sessão por guild/usuário, snapshot da ficha, TTL1h, máximo500; guarda estado apenas em memória. Rodízio individual liberado no teste. `/partida encerrar-teste` remove. Reinício descarta sessões. Partida real ativa tem prioridade e impede abertura do teste; uma partida encerrada não impede. `/partida status` consulta o teste.
+- Usar setor6/7 para chute normal,5 para colocado; situação receive/aerial para domínio/cabeceio, defense para defender, fk/pen/throwin/goalkick para bola parada. Reabrir testar reposiciona. Ações públicas; abertura/encerramento privados. Requer build, deploy dos comandos (/partida ganhou subcomandos) e reinício habitual.
+
+### Embeds e rolagem por botão (2026-10-13; substitui automação anterior)
+
+- Ações/defesas usam `rpActionEmbed`, mantendo citação/itálico dentro do embed público. `src/rp/rollFlow.ts` intercepta comandos de bola e `/campeonato penalti`: intenção validada e anunciada, botão Rolar pessoal, execução só após clique. Saída do goleiro e lateral não lançam dados e continuam sem botão de rolagem.
+- Sessões de rolagem têm autor/guild, TTL10min, máximo500, trava por partida, impressão do estado e bloqueio de duplo clique/blacklist. Reinício descarta botões ainda não rolados: reenviar comando. `RP_ROLL_PREFIX` é roteado em interactionCreate. Defesa por botão primeiro escolhe a abordagem e depois mostra botão Rolar.
+- `rollRandom.ts` usa AsyncLocalStorage para reaproveitar o sorteio do clique no motor, sem estado aleatório global compartilhado. Ataque PvP guarda `pendingAction.attackSample` no JSON persistido; a defesa não sorteia novamente o ataque. O resultado só é emitido após a oposição humana clicar. NPC rola automaticamente (decisão explícita do usuário); teste solo também.
+- Retirada resolução automática da defesa humana aos5min: após3min, companheiro pode clicar para rolar no lugar. Recuperação após reinício mantém lance aguardando oposição. Na disputa de pênaltis, humanos também precisam clicar; não há cobrança/defesa humana automática por ausência. NPC e ordens continuam automatizados conforme configuração.
+- `competitions/live.ts`: NPC joga uma ação por ciclo, mostra embed e guarda ataque antes de pedir defesa. Outbox aceita embeds no runtime. Pênaltis humanos usam mesmo fluxo de botão, exibindo dado, resultado real e próximo cobrador/goleiro. Nenhuma alteração de schema: campo novo é JSON. Build e reinício ativam (não mudou definição de slash commands nesta etapa).

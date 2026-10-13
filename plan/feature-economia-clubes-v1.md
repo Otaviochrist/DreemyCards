@@ -2,15 +2,15 @@
 goal: Reformar a economia pessoal e financeira dos clubes do RP
 version: 1
 date_created: 2026-10-09
-last_updated: 2026-10-09
+last_updated: 2026-10-13
 owner: Codex e Otavio
-status: In progress
+status: Completed
 tags: [economia, clubes, prisma, continuidade]
 ---
 
 # Introduction
 
-![Status: In progress](https://img.shields.io/badge/status-In%20progress-yellow)
+![Status: Completed](https://img.shields.io/badge/status-Completed-brightgreen)
 
 Documento de continuidade da implementação autorizada por Otavio. Deve ser atualizado após cada etapa. Outra IA deve ler este arquivo, conferir `git diff` e continuar da primeira tarefa pendente. Não desfazer mudanças locais preexistentes.
 
@@ -57,15 +57,16 @@ Documento de continuidade da implementação autorizada por Otavio. Deve ser atu
 | Task     | Description                                                                                    | Completed | Date       |
 | -------- | ---------------------------------------------------------------------------------------------- | --------- | ---------- |
 | TASK-007 | Inicialização de usuários existentes, bootstrap financeiro dos clubes, adaptar reset de ficha  | ✅        | 2026-10-09 |
-| TASK-008 | Gerar Prisma, typecheck, lint e testes significativos das invariantes econômicas               |           |            |
-| TASK-009 | Aplicar schema/inicialização ao banco de testes autorizado, build e atualizar AGENTS/documento |           |            |
+| TASK-008 | Gerar Prisma, typecheck, lint e testes significativos das invariantes econômicas               | ✅        | 2026-10-13 |
+| TASK-009 | Aplicar schema/inicialização ao banco de testes autorizado, build e atualizar AGENTS/documento | ✅        | 2026-10-13 |
 
 ### Registro de continuidade
 
-- Ponto atual: TASK-001 até TASK-007 implementadas. TASK-008 teve build, typecheck, lint, formatação e 89 testes aprovados; ajustes finais posteriores ainda exigem repetir validação. TASK-009 teve schema aplicado e carteiras inicializadas; documentação final e ativação no Discord permanecem pendentes.
-- Branch: main, alterações locais preservadas. Nenhum commit criado.
-- Próximo passo: finalizar/revisar correção de cooldown em pack/obter, repetir validações após os últimos ajustes, gerar build atualizado. Não aplicar reset de dinheiro novamente. Schema e inicialização já foram executados com sucesso.
-- As quatro carteiras existentes na base consultada somavam €1.980.700.000; há 0 clubes e 3 fichas. Usuário confirmou ambiente controlado de testes e autorizou reiniciar saldos para R$10.000.
+- Estado atual em 2026-10-13: TASK-001 a TASK-009 concluídas. Implementação e validação final prontas; ativação no Discord é etapa operacional pendente, descrita ao fim deste arquivo.
+- Base da retomada: commit `9217a0c` (`economia nao completa`), checkout limpo ao iniciar. O usuário commitou o trabalho anterior entre sessões. Nesta retomada nenhum commit foi criado; correções de formatação e documentação estão no workspace.
+- Schema e inicialização foram executados em 2026-10-09. Naquele momento foram criadas 5 carteiras de R$10.000 (total R$50.000); não reinicializar riqueza nem assumir que esse total permanece igual depois de uso do bot.
+- Carteiras antigas somavam €1.980.700.000 em 4 contas de cartas; havia 3 fichas e 0 clubes na consulta inicial. Saldos legados preservados. Usuário autorizou reiniciar a economia no ambiente controlado.
+- Para continuar, ler primeiro o encerramento de 2026-10-13 abaixo. O checkpoint de 2026-10-09 permanece como histórico, com pendências que já foram resolvidas.
 
 ## 3. Alternatives
 
@@ -145,3 +146,34 @@ Documento de continuidade da implementação autorizada por Otavio. Deve ser atu
 5. Ativação no Discord permanece pendente: reiniciar o processo com build atualizado e registrar slash commands com `npm run deploy`. Não afirmar que foi verificado no Discord ao vivo. Não abrir temporada automaticamente: staff abre pelo `/admin` quando decidir começar pagamentos.
 
 **Controle de entrega:** nenhuma alteração commitada, nenhum deploy de slash commands executado, nenhum bot reiniciado por esta implementação. Os arquivos estão salvos no workspace `main`. Documento segue `In progress` porque a última correção e a validação conjunta ainda faltam.
+
+
+### Encerramento da implementação — 2026-10-13
+
+**Etapa concluída:** TASK-009. Os itens pendentes no checkpoint anterior foram revisados e resolvidos. Não existe implementação econômica pendente para esta versão.
+
+**Correção final de cooldown:** `awardCardsWithStatus` em `src/controllers/economyManager.ts` grava cartas, crédito de repetidas, cobrança e cooldown na mesma transação Serializable. Conflito, saldo insuficiente e cooldown têm motivos distintos. `packCommand.ts` utiliza essa operação para packs pagos e diários. `/obter` grava a recompensa antes da resposta Discord: carta nova já pertence ao elenco, botão Manter confirma, botão Vender remove e credita atomicamente usando `sellPlayer`. Repetidas são vendidas imediatamente sem botões de novo crédito. Se o processo reiniciar ou a mensagem falhar depois da transação, a recompensa continua no banco; botões antigos podem expirar, mas a carta pode ser vendida pelo `/shop`.
+
+**Outras correções confirmadas:** fechamento da temporada reavalia folhas vencidas dentro da transação antes de desativar; reset de ficha informa e audita encerramento do contrato do sucessor acima do limite de 40%; relatório da staff apresenta salários emitidos nos últimos 7 dias, incluindo folhas atrasadas.
+
+**Validação final em Node24:**
+
+- `npm run build`: aprovado, com cliente Prisma gerado e compilação TypeScript.
+- `npm run typecheck` e `npm run lint`: aprovados.
+- `npm test -- --runInBand`: 9 suites e 89 testes aprovados.
+- `npm run verify:economy`: aprovado usando endpoint direto e schema aleatório temporário descartado; cobre carteira, concorrência, compra/venda/packs, contratos, aceites, reserva, folha histórica/idempotência e orçamento único. Não alterou o schema da economia ativa.
+- Formatação: corrigidos somente `packCommand.ts` e `obterCommand.ts`, os dois arquivos que ainda tinham problemas após a última edição; `npm run format:check` aprovado; `git diff --check` também aprovado.
+- O teste de integração atual não simula a interface Discord nem todos os ramos de cooldown. Atomicidade foi conferida no serviço; comportamento visual e aceites no cliente Discord ainda dependem de validação ao vivo.
+
+**Ativação operacional pendente (não realizada pelo agente):**
+
+1. Usar Node24 (por exemplo `nvm use 24`). Neste workspace o build já existe; em outro checkout executar `npm run build`.
+2. Registrar a nova assinatura de `/clube` e a descrição de `/obter` com `npm run deploy`, no ambiente com `DISCORD_CLIENT_ID`, token e guild corretos.
+3. Reiniciar o bot com o processo/hosting habitual, usando esse build. Não iniciar uma segunda instância sem encerrar a anterior.
+4. Staff abre a temporada pelo `/admin` → Temporada financeira → ação `abrir` e nome. Não há temporada aberta automaticamente, portanto não há emissão salarial até essa ação.
+5. Jogador cria ficha e assume clube; dono propõe contrato com `/clube convidar usuario:<id> salario:<reais>`. Jogador aceita o ID em `/clube aceitar`; dono aceita seu próprio contrato para receber salário.
+6. Para transferências, staff abre a janela; comprador propõe `/clube propor-transferencia`, vendedor e jogador aceitam o ID. Monitorar relatório e encerrar temporada pela staff quando necessário.
+
+**Limites e decisões preservadas:** máximo teórico R$685.000 de salários/semana se os vinte clubes ocuparem todo o teto. Temporada não tem limite automático de duração: controle de emissão é responsabilidade da staff, conforme decisão aprovada. Campeonatos, tabela, bilheteria e prêmios continuam fora desta versão.
+
+**Continuidade:** `AGENTS.md` atualizado com boot, carteira, cooldown, scripts e resultados finais. Nenhum novo reset, novo aporte, abertura de temporada, deploy Discord ou reinício foi executado nesta retomada. Publicação/reinício não foram verificados ao vivo.

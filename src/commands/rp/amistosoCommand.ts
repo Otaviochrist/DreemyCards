@@ -1,3 +1,5 @@
+import { announceStreetDefenseRoll } from "../../rp/rollFlow";
+import { rpActionEmbed } from "../../rp/actionUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -352,10 +354,12 @@ async function onReady(client: DreemyClient, interaction: ButtonInteraction, uui
 }
 
 async function onRollover(client: DreemyClient, interaction: ButtonInteraction): Promise<boolean> {
+    await interaction.deferUpdate();
     const result = await resolvePending(client, rolloverUuid(interaction.customId), interaction.user.id, "desarme");
     if (!result.ok) return ephemeral(interaction, result.error);
-    await interaction.update({
-        content: `<@${interaction.user.id}> rolou no lugar.\n${result.text}`,
+    await interaction.editReply({
+        content: "",
+        embeds: [rpActionEmbed(result.text)],
         components: [],
         allowedMentions: { parse: [] },
     });
@@ -363,10 +367,7 @@ async function onRollover(client: DreemyClient, interaction: ButtonInteraction):
 }
 
 async function onDefense(client: DreemyClient, interaction: ButtonInteraction, uuid: string, kind: StreetDefenseKind): Promise<boolean> {
-    const result = await resolvePending(client, uuid, interaction.user.id, kind);
-    if (!result.ok) return ephemeral(interaction, result.error);
-    await interaction.update({ content: result.text, components: [], allowedMentions: { parse: [] } });
-    return true;
+    return announceStreetDefenseRoll(client, interaction, uuid, kind);
 }
 
 function parseSide(value: string | undefined): StreetSide | null {

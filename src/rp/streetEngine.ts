@@ -1,3 +1,4 @@
+import { currentActionSample } from "./rollRandom";
 import { MINIMA, type RpAttr, type RpPosition } from "../config/rp";
 import { dieFor, hitsMin, onNaturalPosition, skillBonus, totalRoll } from "./dice";
 import { applyControl, applyDribble, applyHeader, applyPass, applyRun, applySetPiece, applyShot, type EngineResult } from "./engine";
@@ -27,18 +28,46 @@ export function streetCanRepeatRotation(state: StreetMatchState, side: StreetSid
 
 /** The engine always plays as "human"; the away side sees a mirrored possession and score. */
 export function toSideView(state: StreetMatchState, side: StreetSide): StreetMatchState {
-    if (side === "home") return state;
+    if (side === "home")
+        return state.competition
+            ? { ...state, npcConst: state.competition.npcConst.away, gkOut: state.competition.gkOutSide === "away" }
+            : state;
     return {
         ...state,
         possession: state.possession === "human" ? "npc" : "human",
         humanGoals: state.npcGoals,
         npcGoals: state.humanGoals,
+        npcConst: state.competition?.npcConst.home ?? state.npcConst,
+        gkOut: state.competition ? state.competition.gkOutSide === "home" : state.gkOut,
     };
 }
 
 export function fromSideView(view: MatchState, side: StreetSide, base: StreetMatchState): StreetMatchState {
     const merged = { ...base, ...view } as StreetMatchState;
-    return side === "home" ? merged : toSideView(merged, "away");
+    const result = side === "home" ? merged : toSideView(merged, "away");
+    if (base.competition && view.half !== base.half)
+        Object.assign(result, {
+            offensiveThisHalf: 0,
+            sector: 4,
+            possession: "npc",
+            phase: "open",
+            deadBall: "kickoff",
+            ballHolder: null,
+            lastActorKey: null,
+            needsControl: false,
+            aerial: false,
+            gkOut: false,
+            consecutiveLongPass: false,
+            avancarStreak: 0,
+            lastDribble: null,
+            pendingControllerId: null,
+            pendingSide: null,
+            pendingSince: null,
+            pendingAction: null,
+        });
+    const meta = base.competition ? { ...base.competition } : null;
+    if (meta && (view.half !== base.half || (meta.gkOutSide === otherSide(side) && !view.gkOut))) delete meta.gkOutSide;
+    return { ...result, npcConst: base.npcConst, ...(meta ? { competition: meta, gkOut: meta.gkOutSide === "away" } : {}) };
 }
 
 function positionScore(position: RpPosition, sector: number): number {
@@ -79,10 +108,19 @@ export function runStreetAction(
     random: () => number = Math.random,
     opponent: SheetView | null = null,
     blocks = false,
+    target: SheetView | null = null,
 ): EngineResult {
+    const receiver = target ? { kind: "sheet" as const, sheetId: target.id, controllerId: target.discordId } : null;
     switch (action.kind) {
         case "pass":
-            return applyPass(view, sheet, action.pass, null, random, opponent);
+            return applyPass(
+                view,
+                sheet,
+                action.pass,
+                target ? { kind: "sheet", sheetId: target.id, controllerId: target.discordId } : null,
+                random,
+                opponent,
+            );
         case "run":
             return applyRun(view, sheet, random, opponent);
         case "control":
@@ -92,10 +130,18 @@ export function runStreetAction(
         case "shot":
             return applyShot(view, sheet, action.placed, blocks, random, opponent);
         case "header":
-            return applyHeader(view, sheet, action.header, random, opponent);
+            return applyHeader(view, sheet, action.header, random, opponent, receiver);
         case "setPiece":
-            return applySetPiece(view, sheet, action.piece, random, opponent);
+            return applySetPiece(view, sheet, action.piece, random, opponent, receiver);
     }
+}
+
+export function passingAction(action: StreetAction): action is Extract<StreetAction, { kind: "pass" | "header" | "setPiece" }> {
+    return (
+        action.kind === "pass" ||
+        (action.kind === "header" && action.header === "passe") ||
+        (action.kind === "setPiece" && (action.piece === "throwin" || action.piece === "gkLaunch"))
+    );
 }
 
 export function withPending(
@@ -135,12 +181,19 @@ export function resolveStreetPending(
     kind: StreetDefenseKind,
     random: () => number = Math.random,
     now = Date.now(),
+    target: SheetView | null = null,
 ): StreetResult {
     const pending = state.pendingAction;
     if (!pending || state.pendingSide === null) return { ok: false, error: "Não há lance aguardando defesa." };
     const attackingSide = otherSide(state.pendingSide);
     const cleared = clearPending(state);
-    const view = toSideView(cleared, attackingSide);
+    const rawView = toSideView(cleared, attackingSide);
+    const view =
+        streetCanRepeatRotation(cleared, attackingSide) ||
+        attacker.discordId.startsWith("npc:") ||
+        (passingAction(pending.action) && target && target.discordId !== attacker.discordId)
+            ? { ...rawView, lastActorKey: null }
+            : rawView;
     if (kind === "carrinho") {
         const tackle = totalRoll(
             dieFor(roller.dice, "desarme", onNaturalPosition(roller.position, "desarme")),
@@ -148,16 +201,40 @@ export function resolveStreetPending(
             random,
         );
         if (!hitsMin(tackle.total, MINIMA.carrinho)) {
-            const foul: MatchState = { ...view, deadBall: "fk", phase: "dead", possession: "human", ballHolder: null, lastActionAt: now };
+            const penalty = Boolean(state.competition && state.sector >= 6);
+            const foul: MatchState = {
+                ...view,
+                deadBall: penalty ? "pen" : "fk",
+                phase: "dead",
+                possession: "human",
+                ballHolder: null,
+                lastActionAt: now,
+            };
             const next = fromSideView(foul, attackingSide, cleared);
             return {
                 ok: true,
                 state: next,
-                text: streetText(next, `Carrinho de <@${roller.discordId}> em falta (${tackle.total}). Falta para o ataque.`),
+                text: streetText(
+                    next,
+                    `Carrinho de <@${roller.discordId}> em falta (${tackle.total}). ${penalty ? "Pênalti" : "Falta"} para o ataque.`,
+                ),
             };
         }
     }
-    const result = runStreetAction(view, attacker, pending.action, random, roller, kind === "bloqueio");
+    const attackerSample = pending.attackSample ?? (currentActionSample() === undefined ? undefined : Math.random());
+    let usedAttack = false;
+    let draws = 0;
+    const duelRandom = () => {
+        draws++;
+        if (!usedAttack) {
+            usedAttack = true;
+            return attackerSample ?? random();
+        }
+        // A condução tem um segundo dado do atacante (drible) antes do desarme.
+        if (attackerSample !== undefined && pending.action.kind === "run" && draws === 2) return Math.random();
+        return random();
+    };
+    const result = runStreetAction(view, attacker, pending.action, duelRandom, roller, kind === "bloqueio", target);
     if (!result.ok) return { ok: false, error: result.error };
     const next = fromSideView(result.state, attackingSide, cleared);
     return { ok: true, state: next, text: streetText(next, engineLine(result.text)) };
@@ -169,12 +246,12 @@ export function engineLine(text: string): string {
 }
 
 export function streetText(state: StreetMatchState, line: string): string {
-    const clock = `T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7`;
+    const clock = `${state.half > 2 ? "PR" : "T"}${state.half > 2 ? state.half - 2 : state.half} ${state.offensiveThisHalf}/${state.actionsPerHalf ?? 21} · setor ${state.sector}/7`;
     const posse = sideInPossession(state) === "home" ? "posse da Casa" : "posse de Fora";
     const extra = state.needsControl ? " · precisa dominar/cabecear" : "";
     const dead = state.deadBall ? ` · bola parada: ${state.deadBall}` : "";
     const end = state.phase === "ended" ? ` · fim (${state.endedReason ?? "—"})` : "";
-    return `**Casa ${state.humanGoals}–${state.npcGoals} Fora** · ${clock} · ${posse}${extra}${dead}${end}\n${line}`;
+    return `**${state.competition?.homeName ?? "Casa"} ${state.humanGoals}–${state.npcGoals} ${state.competition?.awayName ?? "Fora"}** · ${clock} · ${posse}${extra}${dead}${end}\n${line}`;
 }
 
 export function asStreetState(state: MatchState): StreetMatchState | null {

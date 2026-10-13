@@ -1,3 +1,6 @@
+import { currentActionSample } from "./rollRandom";
+import { actionFromInteraction, formatRpAction, rpActionEmbed, sampledActionTotal } from "./actionUi";
+import { getRpTest, isRpTestId, saveRpTest, stopRpTest } from "./testSession";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type DreemyClient from "../client";
 import { XP_PER_MATCH } from "../config/rp";
@@ -30,14 +33,32 @@ export async function persistAndReply(
     state: MatchState,
     text: string,
 ): Promise<unknown> {
-    await saveMatch(client, liveId, state);
-    if (state.phase === "ended") await finishMatch(client, liveId, state);
-    if (interaction.deferred || interaction.replied) return interaction.followUp({ content: text });
-    return interaction.reply({ content: text });
+    const test = getRpTest(interaction.guildId, interaction.user.id);
+    const before = isRpTestId(liveId) ? test?.state : (await liveForUser(client, interaction.user.id))?.state;
+    const sheet = isRpTestId(liveId) ? test?.sheet : await loadSheetView(client, interaction.user.id);
+    const action = actionFromInteraction(interaction);
+    const content =
+        action && sheet && before
+            ? formatRpAction(action, sheet, before, state, text, {
+                  test: isRpTestId(liveId),
+                  rolled:
+                      currentActionSample() === undefined
+                          ? undefined
+                          : (sampledActionTotal(action, sheet, before, currentActionSample()!) ?? undefined),
+              })
+            : text;
+    if (isRpTestId(liveId)) saveRpTest(interaction.guildId, interaction.user.id, liveId, state);
+    else {
+        await saveMatch(client, liveId, state);
+        if (state.phase === "ended") await finishMatch(client, liveId, state);
+    }
+    if (interaction.deferred || interaction.replied)
+        return interaction.editReply({ content: "", embeds: [rpActionEmbed(content)], components: [], allowedMentions: { parse: [] } });
+    return interaction.reply({ embeds: [rpActionEmbed(content)], allowedMentions: { parse: [] } });
 }
 
 export async function finishMatch(client: DreemyClient, liveId: string, state: MatchState): Promise<void> {
-    if (isStreetLiveId(liveId)) return;
+    if (isStreetLiveId(liveId) || isRpTestId(liveId)) return;
     const live = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
     if (!live) return;
     if (state.endedReason === "cancelled") {
@@ -88,12 +109,19 @@ export async function finishMatch(client: DreemyClient, liveId: string, state: M
 
 export async function requireLive(
     client: DreemyClient,
-    _interaction: ChatInputCommandInteraction,
+    _interaction: Pick<ChatInputCommandInteraction, "user" | "guildId">,
 ): Promise<{ error: string } | { sheet: SheetView; liveId: string; state: MatchState; clubId: string }> {
     const sheet = await loadSheetView(client, _interaction.user.id);
     if (!sheet) return { error: "Crie sua ficha no menu de `/ficha`." };
-    const live = await liveForUser(client, _interaction.user.id);
+    const current = await liveForUser(client, _interaction.user.id);
+    const live = current?.state.phase === "ended" && getRpTest(_interaction.guildId, _interaction.user.id) ? null : current;
+    if (!live) {
+        const test = getRpTest(_interaction.guildId, _interaction.user.id);
+        if (test) return { sheet: test.sheet, liveId: test.liveId, state: test.state, clubId: "" };
+    } else stopRpTest(_interaction.guildId, _interaction.user.id);
     if (!live) return { error: "Seu clube não tem partida ao vivo. Use `/partida iniciar`." };
+    if (live.state.competition && live.state.competition.guildId !== _interaction.guildId)
+        return { error: "Esta partida pertence a outro servidor." };
     const row = await getSheet(client, _interaction.user.id);
     if (!live.street && row && row.injuryGames > 0) return { error: `Você está lesionado por mais ${row.injuryGames} jogo(s).` };
     return { sheet, ...live };

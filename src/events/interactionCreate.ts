@@ -1,3 +1,5 @@
+import { announceRpRoll, handleRpRoll, RP_ROLL_PREFIX } from "../rp/rollFlow";
+import { COMPETITION_ADMIN_PREFIX, handleCompetitionAdminPanel } from "../controllers/competitionAdminPanel";
 import { Interaction } from "discord.js";
 import DreemyClient from "../client";
 import { handleRegisterButton, handleRegisterModal } from "../components/registerComponents";
@@ -10,6 +12,7 @@ import { isUserBlacklisted } from "../security/authorization";
 import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, replyError } from "../ui/theme";
 import { handleStreetComponent } from "../commands/rp/amistosoCommand";
+import { COMPETITION_PREFIX, handleCompetitionButton } from "../competitions/ui";
 
 function isExpiredInteractionError(error: unknown): boolean {
     return error instanceof Error && "code" in error && (error as { code?: number }).code === 10062;
@@ -69,6 +72,7 @@ export default class InteractionCreateEvent {
                     }
                 }
 
+                if (await announceRpRoll(this.client, interaction, command)) return;
                 await command.handleExecution(this.client, interaction);
             } catch (error) {
                 if (isExpiredInteractionError(error)) {
@@ -81,6 +85,26 @@ export default class InteractionCreateEvent {
             return;
         }
 
+        if (interaction.isButton() && interaction.customId.startsWith(RP_ROLL_PREFIX)) {
+            await handleRpRoll(this.client, interaction);
+            return;
+        }
+        if (interaction.isButton() && interaction.customId.startsWith(COMPETITION_PREFIX)) {
+            try {
+                await handleCompetitionButton(this.client, interaction);
+            } catch (error) {
+                if (!isExpiredInteractionError(error)) console.error("Erro no painel de competição:", error);
+                await safeReplyError(interaction, MESSAGES.generic);
+            }
+            return;
+        }
+        if (
+            (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) &&
+            interaction.customId.startsWith(COMPETITION_ADMIN_PREFIX)
+        ) {
+            await handleCompetitionAdminPanel(this.client, interaction);
+            return;
+        }
         if (interaction.isButton() && interaction.customId.startsWith("admin:")) {
             await handleAdminButton(this.client, interaction);
             return;
@@ -90,6 +114,14 @@ export default class InteractionCreateEvent {
             return;
         }
         try {
+            if (
+                (interaction.isButton() || interaction.isUserSelectMenu()) &&
+                interaction.customId.startsWith("street:") &&
+                (await isUserBlacklisted(this.client, interaction.user.id))
+            ) {
+                await safeReplyError(interaction, MESSAGES.blacklisted);
+                return;
+            }
             if (await handleStreetComponent(this.client, interaction)) return;
         } catch (error) {
             if (isExpiredInteractionError(error)) return;

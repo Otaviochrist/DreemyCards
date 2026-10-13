@@ -1,3 +1,6 @@
+import type { RpAttr } from "../config/rp";
+import { currentActionSample, actionRandom } from "./rollRandom";
+import { sampledActionTotal, rpActionEmbed, formatRpAction } from "./actionUi";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ChatInputCommandInteraction } from "discord.js";
 import type { Prisma as Db } from "@prisma/client";
 import type DreemyClient from "../client";
@@ -10,11 +13,11 @@ import {
     fromSideView,
     oppositionAttr,
     pendingAge,
+    passingAction,
     resolveStreetPending,
     runStreetAction,
     sideInPossession,
     streetCanRepeatRotation,
-    STREET_AUTO_MS,
     STREET_REACTION_MS,
     streetDefenderFor,
     streetText,
@@ -27,21 +30,18 @@ import type { SheetView, StreetAction, StreetMatchState } from "./types";
 const ROLLOVER_PREFIX = "street:rollover:";
 const timers = new Map<string, NodeJS.Timeout[]>();
 
-const ACTION_LABEL: Record<StreetAction["kind"], string> = {
-    pass: "um passe",
-    run: "uma arrancada",
-    control: "dominar",
-    dribble: "um drible",
-    shot: "um chute",
-    header: "um cabeceio",
-    setPiece: "uma bola parada",
-};
-
-function defenseButtons(uuid: string): ActionRowBuilder<ButtonBuilder> {
+function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBuilder> {
+    if (attr === "defesaGk" || attr === "defesaPenalti" || attr === "defesaFalta")
+        return new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`street:defend:${uuid}:desarme`)
+                .setLabel("🧤 Preparar defesa do goleiro")
+                .setStyle(ButtonStyle.Primary),
+        );
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Desarme").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`street:defend:${uuid}:bloqueio`).setLabel("Bloqueio").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Carrinho").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Preparar desarme").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:bloqueio`).setLabel("Preparar bloqueio").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Preparar carrinho").setStyle(ButtonStyle.Danger),
     );
 }
 
@@ -73,7 +73,11 @@ async function postToMatch(client: DreemyClient, row: StreetMatchRow, content: s
     const channel = await client.channels.fetch(row.channelId).catch(() => null);
     if (!channel?.isSendable()) return;
     await channel
-        .send({ content, components: withRollover ? [rolloverButton(row.uuid)] : [], allowedMentions: { parse: ["users"] } })
+        .send({
+            embeds: [rpActionEmbed(content)],
+            components: withRollover ? [rolloverButton(row.uuid)] : [],
+            allowedMentions: { parse: ["users"] },
+        })
         .catch(() => undefined);
 }
 
@@ -86,10 +90,8 @@ function scheduleTimers(client: DreemyClient, uuid: string, state: StreetMatchSt
     clearTimers(uuid);
     const age = pendingAge(state);
     const offer = setTimeout(() => void offerRollover(client, uuid), Math.max(0, STREET_REACTION_MS - age));
-    const auto = setTimeout(() => void autoResolve(client, uuid), Math.max(0, STREET_REACTION_MS + STREET_AUTO_MS - age));
     offer.unref?.();
-    auto.unref?.();
-    timers.set(uuid, [offer, auto]);
+    timers.set(uuid, [offer]);
 }
 
 async function offerRollover(client: DreemyClient, uuid: string): Promise<void> {
@@ -106,17 +108,9 @@ async function offerRollover(client: DreemyClient, uuid: string): Promise<void> 
     await postToMatch(
         client,
         result.row,
-        `<@${state.pendingControllerId}> não reagiu em 3 min. ${mentions || "Companheiros"}: alguém pode rolar no lugar. Em ${STREET_AUTO_MS / 60_000} min o bot rola automático.`,
+        `<@${state.pendingControllerId}> não reagiu em 3 min. ${mentions || "Companheiros"}: alguém pode rolar no lugar. O resultado continuará aguardando uma rolagem da defesa.`,
         team.length > 0,
     );
-}
-
-async function autoResolve(client: DreemyClient, uuid: string): Promise<void> {
-    const row = await streetMatchById(client, uuid);
-    const state = row ? streetStateOf(row) : null;
-    if (!row || !state?.pendingControllerId) return;
-    const text = await resolvePending(client, uuid, state.pendingControllerId, "desarme", true);
-    if (text.ok) await postToMatch(client, row, `Rolagem automática.\n${text.text}`);
 }
 
 /**
@@ -140,30 +134,79 @@ export async function resolvePending(
     if (!auto && rollerId !== state.pendingControllerId && pendingAge(state) < STREET_REACTION_MS) {
         return { ok: false, error: `Este lance é de <@${state.pendingControllerId}>. Companheiros podem rolar após 3 min.` };
     }
-    const [attacker, roller] = await sheetsOf(client, [state.pendingAction.actorId, rollerId]);
+    const { matchSheet } = await import("../competitions/live");
+    const [attacker, roller] = state.competition
+        ? [matchSheet(state, state.pendingAction.actorId), matchSheet(state, rollerId)]
+        : await sheetsOf(client, [state.pendingAction.actorId, rollerId]);
     if (!attacker || !roller) return { ok: false, error: "Ficha não encontrada para resolver o lance." };
+    const targetId = passingAction(state.pendingAction.action) ? state.pendingAction.action.targetId : undefined;
+    const target = targetId ? (state.competition ? matchSheet(state, targetId) : await loadSheetView(client, targetId)) : null;
     const expected = { actorId: state.pendingAction.actorId, since: state.pendingSince };
     let text = "";
+    let outcome = "";
     const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
         const latest = streetStateOf(current);
         if (!latest?.pendingAction || latest.pendingAction.actorId !== expected.actorId || latest.pendingSince !== expected.since) {
             return "Este lance já foi resolvido.";
         }
-        const result = resolveStreetPending(latest, attacker, roller, kind);
+        const result = resolveStreetPending(latest, attacker, roller, kind, actionRandom, Date.now(), target);
         if (!result.ok) return result.error;
-        text = result.text;
+        outcome = engineLine(result.text);
+        const defendingSide = latest.pendingSide!;
+        const attr = oppositionAttr(latest.pendingAction.action) ?? "desarme";
+        text =
+            formatRpAction(
+                { kind: "defense", defense: kind, attr },
+                roller,
+                toSideView(latest, defendingSide),
+                toSideView(result.state, defendingSide),
+                engineLine(result.text),
+                {
+                    scoreboard: streetText(result.state, "").trim(),
+                    rolled:
+                        currentActionSample() === undefined
+                            ? undefined
+                            : (sampledActionTotal(
+                                  { kind: "defense", defense: kind, attr },
+                                  roller,
+                                  toSideView(latest, defendingSide),
+                                  currentActionSample()!,
+                              ) ?? undefined),
+                },
+            ) + `\n> ㅤ\n> *Lance adversário de <@${attacker.discordId}>. O resultado considera a ação e a defesa.*`;
+
         return statePatch(result.state);
     });
     if (!saved.ok) return saved;
+    const source = state.pendingAction;
+    if (source.messageId && source.channelId) {
+        const channel = await client.channels.fetch(source.channelId).catch(() => null);
+        if (channel && "messages" in channel) {
+            const message = await channel.messages.fetch(source.messageId).catch(() => null);
+            const after = streetStateOf(saved.row);
+            if (message && after) {
+                const attackingSide = state.pendingSide === "home" ? "away" : "home";
+                const attackView = toSideView(state, attackingSide);
+                const content = formatRpAction(source.action, attacker, attackView, toSideView(after, attackingSide), outcome, {
+                    rolled:
+                        source.attackSample === undefined
+                            ? undefined
+                            : (sampledActionTotal(source.action, attacker, attackView, source.attackSample) ?? undefined),
+                    scoreboard: streetText(after, "").trim(),
+                });
+                // Atualiza a intenção original: resultado só após a oposição, sem aviso de espera obsoleto.
+                await message.edit({ content: "", embeds: [rpActionEmbed(content)], components: [] }).catch(() => undefined);
+            }
+        }
+    }
     clearTimers(uuid);
     return { ok: true, text };
 }
 
-async function settleIfOverdue(client: DreemyClient, row: StreetMatchRow): Promise<void> {
+export async function settleIfOverdue(client: DreemyClient, row: StreetMatchRow): Promise<void> {
     const state = streetStateOf(row);
     if (!state?.pendingControllerId) return;
-    if (pendingAge(state) >= STREET_REACTION_MS + STREET_AUTO_MS) await autoResolve(client, row.uuid);
-    else if (!timers.has(row.uuid)) scheduleTimers(client, row.uuid, state);
+    if (!timers.has(row.uuid) && !state.rolloverOffered) scheduleTimers(client, row.uuid, state);
 }
 
 export async function streetAct(
@@ -172,6 +215,7 @@ export async function streetAct(
     liveId: string,
     action: StreetAction,
 ): Promise<unknown> {
+    if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
     const fail = (error: string) => replyError(interaction, error);
     const uuid = rawStreetId(liveId);
     const before = await streetMatchById(client, uuid);
@@ -180,53 +224,86 @@ export async function streetAct(
     const row = await streetMatchById(client, uuid);
     const state = row ? streetStateOf(row) : null;
     if (!row || !state || row.status !== "live") return fail("O amistoso não está ao vivo.");
+    if (state.phase === "penalties") return fail("Disputa de pênaltis: use /campeonato ordem-penaltis e /campeonato penalti.");
     if (state.pendingControllerId) return fail(`Aguardando a defesa de <@${state.pendingControllerId}>.`);
     const side = sideOf(state, interaction.user.id);
     if (!side) return fail("Você não está neste amistoso.");
     if (side !== sideInPossession(state)) return fail("A bola está com o outro time.");
-    const sheets = await sheetsOf(client, [...state.homePlayers, ...state.awayPlayers]);
+    const sheets = state.competition
+        ? Object.values(state.competition.sheets)
+        : await sheetsOf(client, [...state.homePlayers, ...state.awayPlayers]);
     const sheet = sheets.find((entry) => entry.discordId === interaction.user.id);
     if (!sheet) return fail("Crie sua ficha no menu de `/ficha`.");
+    if (state.ballHolder?.kind === "sheet" && state.ballHolder.controllerId !== interaction.user.id && !state.deadBall)
+        return fail(`A bola está com <@${state.ballHolder.controllerId}>. Aguarde o passe.`);
+    const teammates = side === "home" ? state.homePlayers : state.awayPlayers;
+    const targetId = action.kind === "pass" ? (action.targetId ?? teammates.find((id) => id !== interaction.user.id)) : undefined;
+    const target = targetId ? (sheets.find((s) => s.discordId === targetId) ?? null) : null;
+    if (
+        action.kind === "pass" &&
+        targetId &&
+        (!target || !teammates.includes(targetId) || (teammates.length > 1 && targetId === interaction.user.id))
+    )
+        return fail("Escolha outro jogador escalado do mesmo time para receber.");
+    if (passingAction(action) && targetId) action = { ...action, targetId };
 
     const view = toSideView(state, side);
-    const actionView = streetCanRepeatRotation(state, side) ? { ...view, lastActorKey: null } : view;
-    const check = runStreetAction(actionView, sheet, action, () => 0.5);
+    const transfer = passingAction(action) && target && target.discordId !== interaction.user.id;
+    const actionView = streetCanRepeatRotation(state, side) || transfer ? { ...view, lastActorKey: null } : view;
+    const check = runStreetAction(actionView, sheet, action, () => 0.5, null, false, target);
     if (!check.ok) return fail(check.error);
 
     const attr = oppositionAttr(action);
     const defender = attr ? streetDefenderFor(state, sheets, attr) : null;
     if (defender) {
+        const attackSample = actionRandom();
+        const actionMessage = await interaction.fetchReply();
         const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
+            if (current.updatedAt.getTime() !== row.updatedAt.getTime()) return "O jogo mudou. Confira o status e tente novamente.";
             const latest = streetStateOf(current);
             if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
-            return statePatch(withPending(latest, defender, interaction.user.id, action));
+            const pending = withPending(latest, defender, interaction.user.id, action);
+            pending.pendingAction!.attackSample = attackSample;
+            pending.pendingAction!.messageId = actionMessage.id;
+            pending.pendingAction!.channelId = interaction.channelId ?? undefined;
+            return statePatch(pending);
         });
         if (!saved.ok) return fail(saved.error);
         const pendingState = streetStateOf(saved.row);
         if (pendingState) scheduleTimers(client, uuid, pendingState);
-        return interaction.reply({
-            content:
-                `<@${defender.sheet.discordId}>, <@${interaction.user.id}> tenta ${ACTION_LABEL[action.kind]}. ` +
-                "Escolha a defesa em até 3 min. Depois disso, um companheiro poderá rolar no seu lugar.",
-            components: [defenseButtons(uuid)],
+        return interaction.editReply({
+            content: "",
+            embeds: [
+                rpActionEmbed(
+                    formatRpAction(action, sheet, actionView, actionView, "", {
+                        rolled: sampledActionTotal(action, sheet, actionView, attackSample) ?? undefined,
+                        pendingId: defender.sheet.discordId,
+                        scoreboard: streetText(pendingState ?? state, "").trim(),
+                    }),
+                ),
+            ],
+            components: [defenseButtons(uuid, attr ?? undefined)],
             allowedMentions: { users: [defender.sheet.discordId] },
         });
     }
 
     let text = "";
     const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
+        if (current.updatedAt.getTime() !== row.updatedAt.getTime()) return "O jogo mudou. Confira o status e tente novamente.";
         const latest = streetStateOf(current);
         if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
         const latestView = toSideView(latest, side);
-        const actionState = streetCanRepeatRotation(latest, side) ? { ...latestView, lastActorKey: null } : latestView;
-        const result = runStreetAction(actionState, sheet, action);
+        const actionState = streetCanRepeatRotation(latest, side) || transfer ? { ...latestView, lastActorKey: null } : latestView;
+        const result = runStreetAction(actionState, sheet, action, actionRandom, null, false, target);
         if (!result.ok) return result.error;
         const next = fromSideView(result.state, side, clearPending(latest));
-        text = streetText(next, engineLine(result.text));
+        text = formatRpAction(action, sheet, actionState, toSideView(next, side), engineLine(result.text), {
+            scoreboard: streetText(next, "").trim(),
+        });
         return statePatch(next);
     });
     if (!saved.ok) return fail(saved.error);
-    return interaction.reply({ content: text, allowedMentions: { parse: [] } });
+    return interaction.editReply({ content: "", embeds: [rpActionEmbed(text)], components: [], allowedMentions: { parse: [] } });
 }
 
 export async function streetDefend(
@@ -235,10 +312,11 @@ export async function streetDefend(
     liveId: string,
     kind: StreetDefenseKind,
 ): Promise<unknown> {
+    if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
     const uuid = rawStreetId(liveId);
     const row = await streetMatchById(client, uuid);
     if (row) await settleIfOverdue(client, row);
     const result = await resolvePending(client, uuid, interaction.user.id, kind);
     if (!result.ok) return replyError(interaction, result.error);
-    return interaction.reply({ content: result.text, allowedMentions: { parse: [] } });
+    return interaction.editReply({ content: "", embeds: [rpActionEmbed(result.text)], components: [], allowedMentions: { parse: [] } });
 }

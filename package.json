@@ -6,7 +6,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "prisma generate && tsc",
+    "build": "prisma generate && node scripts/clean-dist.cjs && tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "deploy": "tsx src/deploy-commands.ts",
@@ -21,7 +21,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "format:check": "prettier --check src tests",
     "economy:initialize": "tsx scripts/initialize-economy.ts",
-    "verify:economy": "tsx scripts/verify-economy.ts"
+    "verify:economy": "tsx scripts/verify-economy.ts",
+    "competitions:prepare": "node scripts/prepare-competitions.cjs"
   },
   "main": "./dist/index.js",
   "repository": "https://github.com/flaxeeydeveloper/DreemyCards",

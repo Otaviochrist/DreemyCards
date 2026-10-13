@@ -25,7 +25,29 @@ export type ActorRef = { kind: "sheet"; sheetId: string; controllerId: string } 
 
 export type DeadBall = "throwin" | "goalkick" | "corner" | "fk" | "pen" | "kickoff";
 
-export type MatchPhase = "open" | "await_control" | "await_dribble" | "dead" | "ended";
+export type MatchPhase = "open" | "await_control" | "await_dribble" | "dead" | "ended" | "penalties";
+
+export type ShootoutState = {
+    orders: { home: string[]; away: string[] };
+    ready: { home: boolean; away: boolean };
+    kicks: { side: StreetSide; kicker: string; scored: boolean; shot: number; save: number }[];
+    since: number;
+    pending: { side: StreetSide; kicker: string; shot: number; since: number } | null;
+    winner: StreetSide | null;
+};
+export type CompetitionMatchMeta = {
+    fixtureId: string;
+    guildId: string;
+    homeName: string;
+    awayName: string;
+    npcConst: { home: number; away: number };
+    sheets: Record<string, SheetView>;
+    decisive: boolean;
+    extraTime: boolean;
+    gkOutSide?: StreetSide;
+    baseline: { home: number; away: number };
+    shootout?: ShootoutState;
+};
 
 export type MatchState = {
     scheduledId: string;
@@ -33,7 +55,9 @@ export type MatchState = {
     possession: Side;
     humanGoals: number;
     npcGoals: number;
-    half: 1 | 2;
+    half: 1 | 2 | 3 | 4;
+    actionsPerHalf?: number;
+    competition?: CompetitionMatchMeta;
     offensiveThisHalf: number;
     ballHolder: ActorRef | null;
     lastActorKey: string | null;
@@ -64,15 +88,15 @@ export type StreetMatchState = MatchState & {
 };
 
 export type StreetAction =
-    | { kind: "pass"; pass: "short" | "long" }
+    | { kind: "pass"; pass: "short" | "long"; targetId?: string }
     | { kind: "run" }
     | { kind: "control" }
     | { kind: "dribble"; dribble: keyof typeof DRIBBLE_STARS }
     | { kind: "shot"; placed: boolean }
-    | { kind: "header"; header: "chute" | "dominio" | "passe" }
-    | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "gkLaunch" };
+    | { kind: "header"; header: "chute" | "dominio" | "passe"; targetId?: string }
+    | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "gkLaunch"; targetId?: string };
 
-export type StreetPendingAction = { actorId: string; action: StreetAction };
+export type StreetPendingAction = { actorId: string; action: StreetAction; attackSample?: number; messageId?: string; channelId?: string };
 
 export function emptyDice(value = 12): DiceMap {
     return {

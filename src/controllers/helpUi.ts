@@ -3,6 +3,10 @@ import { version } from "../../package.json";
 import { BRAND, COLORS } from "../ui/theme";
 
 export const HELP_PAGES = {
+    competicoes: {
+        name: "Competições",
+        value: "`/campeonato listar` mostra as edições do servidor.\n`/campeonato ver` abre a tabela; `/campeonato jogos` mostra rodadas e IDs dos jogos.\nO capitão usa `/campeonato escalar` para confirmar os humanos do clube; NPC completam as vagas. Depois, os comandos de bola e `/partida status` funcionam normalmente.\n\nNo empate decisivo, a edição define se haverá prorrogação. Para a disputa: `/campeonato ordem-penaltis` e `/campeonato penalti`.\n\nA staff cria e configura pelo `/admin` → Gerenciar competições (também disponível em `/campeonato-admin`): participantes, regras, faixas, destinos, prêmios, datas, resultados e encerramento. Publicação, próxima fase e premiação exigem prévia e confirmação. `/campeonato vagas` mostra classificações e rebaixamentos conquistados.",
+    },
     inicio: {
         name: "Início",
         value: "**Comece pelo RP**\n1. Use `/ficha` e escolha *Criar ficha*.\n2. Escolha sua posição e habilidade.\n3. Use `/clube assumir` para entrar em um clube disponível ou peça um convite.\n4. Quando a staff agendar um jogo para o clube, use `/partida iniciar`.\n\nAs outras páginas explicam o RP e o sistema de cartas.",
@@ -33,7 +37,7 @@ export const HELP_PAGES = {
     },
     rp: {
         name: "RP",
-        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador> salario:<valor>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
+        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador> salario:<valor>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nPara testar sozinho: `/partida testar` escolhe setor e situação contra NPC, sem XP ou lesões; `/partida encerrar-teste` encerra. Precisa apenas de ficha.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
     },
 } as const;
 

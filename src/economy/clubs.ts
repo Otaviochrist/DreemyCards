@@ -1,3 +1,4 @@
+import { clubNotice } from "../competitions/communication";
 import type { PrismaClient, dreemyeconomy_seasons } from "@prisma/client";
 import { CLUB_HUMANS_MAX } from "../config/rp";
 import {
@@ -91,7 +92,7 @@ export async function proposeContract(db: PrismaClient, actorId: string, playerI
         }
         await checkWages(tx, club.uuid, playerId, weeklySalary, season.uuid);
         const seller = isTransfer ? await tx.dreemyrp_clubs.findUniqueOrThrow({ where: { uuid: member!.clubId } }) : null;
-        return tx.dreemyeconomy_offers.create({
+        const offer = await tx.dreemyeconomy_offers.create({
             data: {
                 kind: isTransfer ? "transfer" : "contract",
                 seasonId: season.uuid,
@@ -105,6 +106,13 @@ export async function proposeContract(db: PrismaClient, actorId: string, playerI
                 expiresAt: new Date(Date.now() + OFFER_TTL_MS),
             },
         });
+        await clubNotice(
+            tx,
+            [club.uuid, ...(seller ? [seller.uuid] : [])],
+            `offer:${offer.uuid}`,
+            `Proposta de ${isTransfer ? "transferência" : "contrato"} para <@${playerId}> registrada. Jogador e partes envolvidas consultam detalhes em /clube propostas. ID: ${offer.uuid}.`,
+        );
+        return offer;
     });
 }
 
@@ -188,6 +196,12 @@ export async function acceptOffer(db: PrismaClient, actorId: string, offerId: st
             playerId: offer.discordId,
             salary: offer.weeklySalary.toString(),
         });
+        await clubNotice(
+            tx,
+            [buyer.uuid, ...(seller ? [seller.uuid] : [])],
+            `accepted:${offerId}`,
+            `Contrato de <@${offer.discordId}> com **${buyer.name}** confirmado. Detalhes financeiros disponíveis às partes e à staff.`,
+        );
         return "Contrato aceito e vínculo atualizado. O primeiro pagamento vence na próxima segunda-feira da temporada.";
     });
 }
@@ -200,6 +214,12 @@ export async function rejectOffer(db: PrismaClient, actorId: string, offerId: st
         if (![offer.discordId, offer.proposedBy, seller && seller.ownerId].includes(actorId))
             throw new Error("Você não participa desta proposta.");
         await tx.dreemyeconomy_offers.update({ where: { uuid: offerId }, data: { status: "rejected" } });
+        await clubNotice(
+            tx,
+            [offer.buyerClubId, ...(offer.sellerClubId ? [offer.sellerClubId] : [])],
+            `rejected:${offerId}`,
+            `Proposta ${offerId} encerrada sem cobrança.`,
+        );
     });
 }
 
@@ -218,6 +238,7 @@ export async function leaveClub(db: PrismaClient, actorId: string, releasedPlaye
         await tx.dreemyeconomy_contracts.updateMany({ where: { discordId: player, endedAt: null }, data: { endedAt: now } });
         await tx.dreemyrp_members.update({ where: { uuid: member.uuid }, data: { leftAt: now } });
         await ledger(tx, "club.leave", `club:${club.name}`, 0n, actorId, { player });
+        await clubNotice(tx, [club.uuid], `leave:${member.uuid}`, `Vínculo de <@${player}> com **${club.name}** encerrado.`);
     });
 }
 
@@ -233,6 +254,7 @@ export async function changeOwner(db: PrismaClient, actorId: string, targetId: s
         await tx.dreemyrp_members.updateMany({ where: { clubId: club.uuid, leftAt: null }, data: { role: "player" } });
         await tx.dreemyrp_members.update({ where: { uuid: member.uuid }, data: { role: "owner" } });
         await ledger(tx, "club.owner", `club:${club.name}`, 0n, actorId, { targetId });
+        await clubNotice(tx, [club.uuid], `owner:${club.uuid}:${Date.now()}`, `<@${targetId}> assumiu a gestão de **${club.name}**.`);
     });
 }
 

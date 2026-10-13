@@ -39,6 +39,10 @@ export async function mutateStreetMatch(
             data: patch,
         });
         if (changed.count > 0) {
+            if (row.competitionFixtureId) {
+                const { advanceCompetition } = await import("../competitions/live");
+                await advanceCompetition(client, uuid);
+            }
             const updated = await streetMatchById(client, uuid);
             if (updated) return { ok: true, row: updated };
         }
@@ -51,6 +55,7 @@ function activeWindow(now = Date.now()): Prisma.dreemyrp_street_matchesWhereInpu
         OR: [
             { status: "lobby", createdAt: { gt: new Date(now - STREET_LOBBY_MS) } },
             { status: "live", updatedAt: { gt: new Date(now - WO_MS) } },
+            { status: "live", competitionFixtureId: { not: null } },
         ],
     };
 }
@@ -70,7 +75,7 @@ export async function streetMatchesForUser(client: DreemyClient, discordId: stri
 
 export async function liveStreetMatchFor(client: DreemyClient, discordId: string): Promise<StreetMatchRow | null> {
     const rows = await client.prisma.dreemyrp_street_matches.findMany({
-        where: { status: "live", updatedAt: { gt: new Date(Date.now() - WO_MS) } },
+        where: { status: "live", OR: [{ updatedAt: { gt: new Date(Date.now() - WO_MS) } }, { competitionFixtureId: { not: null } }] },
     });
     return rows.find((row) => row.homePlayers.includes(discordId) || row.awayPlayers.includes(discordId)) ?? null;
 }
@@ -106,6 +111,10 @@ export async function saveStreetState(client: DreemyClient, uuid: string, state:
         where: { uuid },
         data: { state: state as unknown as Prisma.InputJsonValue, status: state.phase === "ended" ? "done" : "live" },
     });
+    if (state.competition) {
+        const { advanceCompetition } = await import("../competitions/live");
+        await advanceCompetition(client, uuid);
+    }
 }
 
 export function streetLiveId(uuid: string): string {

@@ -134,12 +134,7 @@ export default class extends Command {
         return this.reveal(client, interaction, pack, players, result.duplicates);
     }
 
-    async openDaily(
-        client: DreemyClient,
-        interaction: ChatInputCommandInteraction,
-        id: DailyPackId,
-        user: { vantages: unknown },
-    ) {
+    async openDaily(client: DreemyClient, interaction: ChatInputCommandInteraction, id: DailyPackId, user: { vantages: unknown }) {
         const pack = DAILY_PACKS[id];
         const vantages = (user.vantages ?? {}) as Record<string, unknown>;
         if (pack.requires && vantages[pack.requires] !== true) {

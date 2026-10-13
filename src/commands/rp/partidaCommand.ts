@@ -1,3 +1,6 @@
+import { getRpTest, startRpTest, stopRpTest } from "../../rp/testSession";
+import { loadSheetView } from "../../rp/play";
+import { MessageFlags } from "discord.js";
 import { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import DreemyClient from "../../client";
@@ -37,6 +40,8 @@ function rotationForStreet(state: StreetMatchState, side: "home" | "away", block
     if (state.pendingControllerId) {
         return `${label}: ${players.includes(state.pendingControllerId) ? `defensor <@${state.pendingControllerId}> deve reagir` : "aguardando defesa"}.`;
     }
+    if (state.ballHolder?.kind === "sheet" && players.includes(state.ballHolder.controllerId))
+        return `${label}: bola com <@${state.ballHolder.controllerId}>; ele pode receber/controlar e passar a um companheiro. Demais aguardam o passe.`;
     if (sideInPossession(state) !== side) return `${label}: inaptos, sem posse.`;
     if (streetCanRepeatRotation(state, side)) {
         return `${label}: aptos ${players.map((id) => `<@${id}>`).join(", ")} · NPCs completam o time; o humano pode agir novamente.`;
@@ -57,10 +62,58 @@ export default class extends Command {
     buildCommand() {
         this.guildOnly()
             .addSubcommand((sub) => sub.setName("iniciar").setDescription("Iniciar o jogo agendado do seu clube"))
-            .addSubcommand((sub) => sub.setName("status").setDescription("Ver o jogo ao vivo"));
+            .addSubcommand((sub) => sub.setName("status").setDescription("Ver o jogo ao vivo"))
+            .addSubcommand((sub) =>
+                sub
+                    .setName("testar")
+                    .setDescription("Testar comandos sozinho contra NPC, sem XP ou lesões")
+                    .addIntegerOption((o) =>
+                        o.setName("setor").setDescription("Setor inicial: 1 a 7; chute normal em 6/7").setMinValue(1).setMaxValue(7),
+                    )
+                    .addStringOption((o) =>
+                        o
+                            .setName("situacao")
+                            .setDescription("Situação inicial da bola")
+                            .addChoices(
+                                { name: "Bola nos pés", value: "open" },
+                                { name: "Receber passe rasteiro", value: "receive" },
+                                { name: "Receber bola alta", value: "aerial" },
+                                { name: "Defender ataque do NPC", value: "defense" },
+                                { name: "Falta", value: "fk" },
+                                { name: "Pênalti", value: "pen" },
+                                { name: "Lateral", value: "throwin" },
+                                { name: "Tiro de meta / lançamento", value: "goalkick" },
+                            ),
+                    )
+                    .addIntegerOption((o) => o.setName("forca").setDescription("Força do NPC (padrão 0)").setMinValue(0).setMaxValue(5)),
+            )
+            .addSubcommand((sub) => sub.setName("encerrar-teste").setDescription("Encerrar sua partida de teste"));
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const sub = interaction.options.getSubcommand();
+        if (sub === "encerrar-teste") {
+            stopRpTest(interaction.guildId, interaction.user.id);
+            return interaction.reply({ content: "Partida de teste encerrada.", flags: MessageFlags.Ephemeral });
+        }
+        if (sub === "testar") {
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            const currentLive = await liveForUser(client, interaction.user.id);
+            if (currentLive && currentLive.state.phase !== "ended")
+                return replyError(interaction, "Você está em uma partida. Termine antes de abrir o teste.");
+            const sheet = await loadSheetView(client, interaction.user.id);
+            if (!sheet) return replyError(interaction, "Crie sua ficha pelo /ficha primeiro.");
+            const test = startRpTest(
+                interaction.guildId!,
+                sheet,
+                interaction.options.getInteger("setor") ?? 6,
+                interaction.options.getString("situacao") ?? "open",
+                interaction.options.getInteger("forca") ?? 0,
+            );
+            return interaction.editReply(
+                `Teste liberado no setor ${test.state.sector}/7. Use os comandos normais de bola: /chute, /passe, /correr, /dominar, /drible, /cabeceio, /goleiro e /bola-parada; /defender quando o NPC estiver com a posse. As mensagens de ação são públicas. Sem XP, lesão, clube ou alteração de partida oficial. O teste dura 1h e termina ao reiniciar o bot. Use /partida testar para reposicionar a bola e /partida encerrar-teste para sair.`,
+            );
+        }
         if (interaction.options.getSubcommand() === "status") return this.status(client, interaction);
         return this.start(client, interaction);
     }
@@ -76,7 +129,11 @@ export default class extends Command {
             where: { clubId: pack.club.uuid, status: "open" },
             orderBy: { createdAt: "asc" },
         });
-        if (!fixture) return replyError(interaction, "Não há jogo agendado em aberto.");
+        if (!fixture)
+            return replyError(
+                interaction,
+                "Não há jogo avulso em aberto. Para jogos de competição, confirme a escalação em /campeonato escalar.",
+            );
         const friendly = fixture.competition === "Amistoso";
         if (!friendly && roster.length < CLUB_HUMANS_MIN) {
             return replyError(interaction, `Mínimo de ${CLUB_HUMANS_MIN} pessoas no clube.`);
@@ -106,7 +163,16 @@ export default class extends Command {
     }
 
     private async status(client: DreemyClient, interaction: ChatInputCommandInteraction) {
+        const test = getRpTest(interaction.guildId, interaction.user.id);
+        const currentForTest = test ? await liveForUser(client, interaction.user.id) : null;
+        if (test && (!currentForTest || currentForTest.state.phase === "ended"))
+            return replyPublicStatus(
+                interaction,
+                `**Partida de teste — sem XP ou lesões**\n${narrate(test.state, "Use /partida testar para reposicionar a bola.")}`,
+            );
         const current = await liveForUser(client, interaction.user.id);
+        if (current?.state.competition && current.state.competition.guildId !== interaction.guildId)
+            return replyError(interaction, "A partida pertence a outro servidor.");
         if (current?.street) return this.streetStatus(client, interaction, current.liveId, current.state as StreetMatchState);
 
         const pack = await activeClubFor(client, interaction.user.id);
@@ -159,21 +225,23 @@ export default class extends Command {
             : "Nenhuma defesa pendente.";
         const next = state.pendingControllerId
             ? "aguardar defesa"
-            : state.phase === "await_dribble"
-              ? "o mesmo jogador deve usar /drible"
-              : state.phase === "await_control"
-                ? "/dominar ou /cabeceio"
-                : state.phase === "dead"
-                  ? "/bola-parada"
-                  : state.phase === "ended"
-                    ? "partida encerrada"
-                    : possessionSide === viewerSide
-                      ? "/passe, /correr, /drible, /chute..."
-                      : "aguardar a posse ou defender";
+            : state.phase === "penalties"
+              ? "/campeonato ordem-penaltis e /campeonato penalti"
+              : state.phase === "await_dribble"
+                ? "o mesmo jogador deve usar /drible"
+                : state.phase === "await_control"
+                  ? "/dominar ou /cabeceio"
+                  : state.phase === "dead"
+                    ? "/bola-parada"
+                    : state.phase === "ended"
+                      ? "partida encerrada"
+                      : possessionSide === viewerSide
+                        ? "/passe, /correr, /drible, /chute..."
+                        : "aguardar a posse ou defender";
         return replyPublicStatus(
             interaction,
-            "**Amistoso**\n" +
-                `Placar: **Casa ${state.humanGoals}–${state.npcGoals} Fora** · T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7\n` +
+            `**${state.competition ? "Partida oficial de competição" : "Amistoso"}**\n` +
+                `Placar: **${state.competition?.homeName ?? "Casa"} ${state.humanGoals}–${state.npcGoals} ${state.competition?.awayName ?? "Fora"}** · ${state.half > 2 ? "PR" : "T"}${state.half > 2 ? state.half - 2 : state.half} ${state.offensiveThisHalf}/${state.actionsPerHalf ?? 21} · setor ${state.sector}/7\n` +
                 `Sua posição: **${viewerSide === "home" ? "Casa" : "Fora"}** · Posse: **${possessionSide === "home" ? "Casa" : "Fora"}**\n` +
                 `Próxima ação: **${next}**\n` +
                 `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +

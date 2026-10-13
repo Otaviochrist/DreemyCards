@@ -1,7 +1,7 @@
 import type { MatchState } from "./types";
 
 export function narrate(state: MatchState, line: string): string {
-    const clock = `T${state.half} ${state.offensiveThisHalf}/21 · setor ${state.sector}/7`;
+    const clock = `${state.half > 2 ? "PR" : "T"}${state.half > 2 ? state.half - 2 : state.half} ${state.offensiveThisHalf}/${state.actionsPerHalf ?? 21} · setor ${state.sector}/7`;
     const score = `${state.humanGoals}–${state.npcGoals}`;
     const posse = state.possession === "human" ? "posse nossa" : "posse do NPC";
     const extra = state.needsControl ? " · precisa dominar/cabecear" : "";

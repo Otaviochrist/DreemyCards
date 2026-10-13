@@ -1,4 +1,5 @@
 import { startPayroll } from "../economy/payroll";
+import { startCompetitions } from "../competitions/runtime";
 import { ActivityType } from "discord.js";
 import DreemyClient from "../client";
 import { success, time } from "../functions/logger";
@@ -9,6 +10,7 @@ export default class ClientReadyEvent {
 
     async execute(): Promise<void> {
         startPayroll(this.client.prisma);
+        startCompetitions(this.client);
         this.client.user?.setPresence({ activities: [{ name: "@flaxeeydeveloper", type: ActivityType.Custom }], status: "idle" });
         console.log(`[ ${success(`DreemyCards@${version}`)} ] ${time()} Pronto para uso.`);
     }

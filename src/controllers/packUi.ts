@@ -74,20 +74,23 @@ export function packCardEmbed(opts: {
     duplicate: boolean;
     client: Client;
 }): EmbedBuilder {
-    const buy = calculatePlayer(opts.player, "compra");
     const sell = calculatePlayer(opts.player, "venda");
     const pos = resolvePlayerPosition(opts.player);
     const rarity = RARITY_LABEL[opts.player.raridade] ?? opts.player.raridade;
+    const emoji = { gk: "🧤", zag: "🛡️", mc: "🎯", p: "⚡", ca: "⚽" }[opts.player.pos] ?? "⚽";
     const embed = new EmbedBuilder()
         .setAuthor({ name: `${opts.label} · ${opts.index}/${opts.total}` })
-        .setTitle(opts.player.nome)
+        .setTitle(`*ılıl﹑ㆍ❝${opts.player.nome} \`${emoji}\`﹒ ${opts.player.overall} OVRㆍ ❞ㆍ*`)
         .setColor(opts.color)
         .setDescription(
-            sceneBody(`${opts.player.nome} entra no elenco.`, [
-                rarity,
-                `${opts.player.overall} OVR · ${pos}`,
-                opts.duplicate ? `duplicata · ${sell.format}` : buy.format,
-            ]),
+            [
+                `> *╰┈➤ ・Estatísticas gerais: ${opts.player.habilidade} de habilidade · ${pos}*`,
+                "> ㅤ",
+                `> *╰┈➤ ・Repetida: ${opts.duplicate ? "Sim" : "Não"}*`,
+                "> ㅤ",
+                `> *╰┈➤ ・Raridade: ${rarity}*`,
+                ...(opts.duplicate ? ["> ㅤ", `> *Repetida · vendida por **${sell.format}**.*`] : []),
+            ].join("\n"),
         )
         .setFooter(brandFooter(opts.client, "Packs"));
     if (opts.player.foto_card) embed.setImage(opts.player.foto_card);

@@ -245,6 +245,7 @@ model dreemyrp_street_matches {
   homePlayers  String[]
   awayPlayers  String[]
   npcConst     Int      @default(0)
+  competitionFixtureId String? @unique
   state        Json?
   status       String   @default("lobby")
   messageId    String?
@@ -256,4 +257,120 @@ model dreemyrp_street_matches {
   @@index([challengedId, status])
   @@index([homeCaptain, status])
   @@index([awayCaptain, status])
+}
+
+model dreemycompetitions_npcs {
+  uuid String @id @default(cuid())
+  name String @unique
+  crestUrl String
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
+model dreemycompetitions_editions {
+  uuid String @id @default(cuid())
+  guildId String
+  name String
+  season String
+  format String
+  status String @default("draft")
+  config Json @default("{}")
+  stage Int @default(0)
+  channelId String
+  negotiationChannelId String?
+  messageId String?
+  createdBy String
+  publishedAt DateTime?
+  closedAt DateTime?
+  prizesPaidAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, status])
+}
+
+model dreemycompetitions_participants {
+  uuid String @id @default(cuid())
+  editionId String
+  teamKey String
+  clubId String?
+  npcId String?
+  name String
+  crestUrl String?
+  npcConst Int @default(0)
+  group Int @default(0)
+  seed Int
+  entryStage Int @default(0)
+  originRightId String?
+
+  @@unique([editionId, teamKey])
+  @@index([editionId, group])
+}
+
+model dreemycompetitions_fixtures {
+  uuid String @id @default(cuid())
+  editionId String
+  stage Int
+  round Int
+  group Int @default(0)
+  tieId String
+  leg Int @default(1)
+  homeId String
+  awayId String
+  status String @default("scheduled")
+  scheduledAt DateTime?
+  lineup Json @default("{}")
+  readyDeadline DateTime?
+  homeGoals Int?
+  awayGoals Int?
+  homePenalties Int?
+  awayPenalties Int?
+  winnerId String?
+  effectsApplied Boolean @default(false)
+  revision Int @default(0)
+  staleNotifiedAt DateTime?
+  settledAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@unique([editionId, stage, tieId, leg])
+  @@index([editionId, stage, status])
+}
+
+model dreemycompetitions_results {
+  uuid String @id @default(cuid())
+  fixtureId String
+  revision Int
+  result Json
+  reason String
+  actorId String
+  createdAt DateTime @default(now())
+
+  @@unique([fixtureId, revision])
+}
+
+model dreemycompetitions_entitlements {
+  uuid String @id @default(cuid())
+  editionId String
+  participantId String
+  zoneId String
+  destination Json
+  targetEditionId String?
+  status String @default("pending")
+  createdAt DateTime @default(now())
+
+  @@unique([editionId, participantId, zoneId])
+}
+
+model dreemycompetitions_outbox {
+  uuid String @id @default(cuid())
+  sourceKey String @unique
+  channelId String
+  payload Json
+  messageId String?
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  sentAt DateTime?
+  claimedAt DateTime?
+
+  @@index([status, createdAt])
 }

@@ -17,6 +17,9 @@ export const ADMIN_CANCEL_PREFIX = "admin:cancel:";
 export const ADMIN_PANEL_MS = 600_000;
 
 export const ADMIN_ACTIONS = {
+    competicao_criar: { label: "Criar competição", description: "Liga, mata-mata ou grupos em rascunho" },
+    competicao_gerenciar: { label: "Gerenciar competições", description: "Todas as ações: regras, jogos, vagas, fases e premiação" },
+    competicao_npc: { label: "Cadastrar clube NPC", description: "Clube estrangeiro com escudo, sem orçamento" },
     economia_temporada: { label: "Temporada financeira", description: "Abrir ou encerrar temporada e contratos" },
     economia_janela: { label: "Janela de transferências", description: "Abrir ou fechar negociações entre clubes" },
     economia_aporte: { label: "Aporte ao clube", description: "Adicionar verba de transferências com motivo" },
@@ -27,7 +30,7 @@ export const ADMIN_ACTIONS = {
     partida_listar: { label: "Listar partidas", description: "Listar as últimas partidas gravadas" },
     partida_remover: { label: "Remover partida", description: "Remover uma partida do histórico pelo ID" },
     partida_resetar: { label: "Resetar histórico", description: "Apagar o histórico de partidas (pede confirmação)" },
-    agendar: { label: "Agendar jogo", description: "Agendar jogo oficial do RP contra clube NPC" },
+    agendar: { label: "Agendar jogo avulso", description: "Jogo oficial fora de uma competição cadastrada" },
     wo: { label: "Aplicar W.O.", description: "Encerrar um jogo ao vivo do RP em W.O." },
     lesao: { label: "Ajustar lesão", description: "Ajustar os jogos de lesão de um jogador" },
     ficha_resetar: { label: "Resetar ficha", description: "Zerar dados e treinos da ficha (pede confirmação)" },
@@ -36,17 +39,30 @@ export const ADMIN_ACTIONS = {
 
 export type AdminAction = keyof typeof ADMIN_ACTIONS;
 
+const ADMIN_GROUPS = [
+    { name: "Competições", actions: ["competicao_criar", "competicao_gerenciar", "competicao_npc"] },
+    { name: "Finanças", actions: ["economia_temporada", "economia_janela", "economia_aporte", "economia_relatorio", "money"] },
+    { name: "Usuários e cartas", actions: ["blacklist", "player"] },
+    { name: "Partidas de cartas", actions: ["partida_listar", "partida_remover", "partida_resetar"] },
+    { name: "Roleplay", actions: ["agendar", "wo", "lesao", "ficha_resetar"] },
+    { name: "Catálogo", actions: ["catalogo_recarregar"] },
+] satisfies { name: string; actions: AdminAction[] }[];
+
 export function adminEmbed(mention: string): EmbedBuilder {
+    const grouped = new Set<AdminAction>(ADMIN_GROUPS.flatMap((group) => group.actions));
+    const remaining = (Object.keys(ADMIN_ACTIONS) as AdminAction[]).filter((action) => !grouped.has(action));
+    const groups = [...ADMIN_GROUPS, ...(remaining.length ? [{ name: "Outras ações", actions: remaining }] : [])];
     return new EmbedBuilder()
         .setTitle(`*${BRAND}*`)
         .setColor(COLORS.neutral)
-        .setDescription(`*Painel da staff, ${mention}.\nEscolha uma ação no menu.*`)
+        .setDescription(`*Painel da staff, ${mention}.\nEscolha uma das ${Object.keys(ADMIN_ACTIONS).length} ações no menu abaixo.*`)
         .addFields(
-            { name: "***Cartas***", value: "> *Blacklist*\n> *Dinheiro*\n> *Cartas*" },
-            { name: "***Partidas***", value: "> *Listar partidas*\n> *Remover partida*\n> *Resetar histórico*" },
-            { name: "***RP***", value: "> *Agendar jogo*\n> *Aplicar W.O.*\n> *Ajustar lesão*\n> *Resetar ficha*" },
-            { name: "***Finanças do RP***", value: "> *Temporada*\n> *Janela*\n> *Aporte*\n> *Relatório*" },
-            { name: "***Catálogo***", value: "> *Recarregar jogadores*" },
+            groups.map((group) => ({
+                name: `***${group.name}***`,
+                value: group.actions
+                    .map((action) => `> *${ADMIN_ACTIONS[action].label} — ${ADMIN_ACTIONS[action].description}*`)
+                    .join("\n> ㅤ\n"),
+            })),
         )
         .setFooter({ text: `v${version} · acesso restrito · expira em 10 minutos` });
 }
@@ -77,6 +93,18 @@ function modal(action: AdminAction, title: string, rows: ActionRowBuilder<TextIn
 /** Monta o modal da ação; retorna null para ações sem input (execução direta). */
 export function adminModalFor(action: AdminAction): ModalBuilder | null {
     switch (action) {
+        case "competicao_criar":
+            return modal(action, "Criar competição", [
+                input("nome", "Nome da competição"),
+                input("temporada", "Temporada/edição"),
+                input("formato", "Formato: liga, copa ou grupos"),
+                input("canal", "ID do canal de jogos e tabela"),
+                input("negociacoes", "ID do canal de negociações", false),
+            ]);
+        case "competicao_npc":
+            return modal(action, "Clube estrangeiro NPC", [input("nome", "Nome do clube"), input("escudo", "URL https do escudo")]);
+        case "competicao_gerenciar":
+            return null;
         case "economia_temporada":
             return modal(action, "Temporada financeira", [
                 input("acao", "Ação: abrir ou encerrar"),
@@ -122,7 +150,7 @@ export function adminModalFor(action: AdminAction): ModalBuilder | null {
         case "agendar":
             return modal(action, "Agendar jogo", [
                 input("clube", "Clube humano"),
-                input("campeonato", "Campeonato"),
+                input("campeonato", "Nome do evento avulso"),
                 input("rodada", "Rodada"),
                 input("adversario", "Clube NPC adversário"),
                 input("constante", "Constante NPC (opcional)", false),

@@ -1,3 +1,7 @@
+import { showCompetitionAdminMenu } from "./competitionAdminPanel";
+import { validateCompetitionChannel } from "../competitions/channels";
+import { createEdition, registerNpc } from "../competitions/service";
+import { type CompetitionFormat } from "../competitions/config";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -84,6 +88,12 @@ export async function handleAdminSelect(client: DreemyClient, interaction: Strin
         await interaction.showModal(modal);
         return;
     }
+    if (action === "competicao_gerenciar") {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        await showCompetitionAdminMenu(client, interaction);
+
+        return;
+    }
     // catalogo_recarregar: sem input, executa na hora.
     try {
         await cards2client(client);
@@ -149,6 +159,38 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             await interaction.editReply({ content: denyText(message) });
         };
 
+        if (action === "competicao_criar") {
+            const format = ({ liga: "league", copa: "knockout", grupos: "groups" } as Record<string, CompetitionFormat>)[
+                field("formato").toLowerCase()
+            ];
+            if (!format) return fail("Formato: liga, copa ou grupos.");
+            for (const channelId of [field("canal"), field("negociacoes")].filter(Boolean)) {
+                await validateCompetitionChannel(client, channelId, interaction.guildId!);
+            }
+            const e = await createEdition(
+                client.prisma,
+                { id: actorId, guildId: interaction.guildId!, staff: true },
+                {
+                    name: field("nome"),
+                    season: field("temporada"),
+                    format,
+                    channelId: field("canal"),
+                    negotiationChannelId: field("negociacoes") || undefined,
+                },
+            );
+            return done(
+                `Rascunho criado: \`${e.uuid}\`. Use /admin → Gerenciar competições para configurar participantes, regras, faixas e prêmios; confira a prévia antes de publicar.`,
+            );
+        }
+        if (action === "competicao_npc") {
+            const npc = await registerNpc(
+                client.prisma,
+                { id: actorId, guildId: interaction.guildId!, staff: true },
+                field("nome"),
+                field("escudo"),
+            );
+            return done(`NPC sem orçamento cadastrado: **${npc.name}** · \`npc:${npc.uuid}\`.`);
+        }
         if (action === "economia_temporada") {
             const operation = field("acao").toLowerCase();
             if (operation === "abrir") {
