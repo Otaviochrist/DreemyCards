@@ -12,6 +12,7 @@ import {
     loseDribbleAfterRun,
     succeedRun,
     tickOffensive,
+    settlePeriod,
     woIfStale,
 } from "../src/rp/matchState";
 import { actorKey, emptyDice, kickoffState, type ActorRef } from "../src/rp/types";
@@ -51,7 +52,7 @@ describe("rp match clock", () => {
         for (let i = 0; i < ACTIONS_PER_HALF - 1; i++) state = tickOffensive(state, 2);
         expect(state.half).toBe(1);
         expect(state.offensiveThisHalf).toBe(ACTIONS_PER_HALF - 1);
-        state = tickOffensive(state, 3);
+        state = settlePeriod(state, tickOffensive(state, 3), 3);
         expect(state.half).toBe(2);
         expect(state.sector).toBe(4);
         expect(state.deadBall).toBe("kickoff");

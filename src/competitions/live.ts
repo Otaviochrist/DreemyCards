@@ -223,6 +223,7 @@ function npcAction(state: StreetMatchState): StreetAction {
     if (state.phase === "await_dribble") return { kind: "dribble", dribble: "avancar" };
     if (state.needsControl) return state.aerial ? { kind: "header", header: "dominio" } : { kind: "control" };
     if (state.deadBall === "pen" || state.deadBall === "fk") return { kind: "setPiece", piece: state.deadBall };
+    if (state.deadBall === "corner") return { kind: "setPiece", piece: "corner" };
     if (state.deadBall === "throwin") return { kind: "setPiece", piece: "throwin" };
     if (state.deadBall === "goalkick") return { kind: "setPiece", piece: "gkLaunch" };
     return state.sector >= 6 ? { kind: "shot", placed: false } : { kind: "pass", pass: "short" };

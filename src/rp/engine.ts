@@ -13,7 +13,7 @@ import {
     type RpSkillId,
 } from "../config/rp";
 import { pickRandom } from "../functions/random";
-import { canUseDribble, dieFor, duelHigher, hitsMin, npcDie, onNaturalPosition, resolveGk, skillBonus, shotMin, totalRoll } from "./dice";
+import { canUseDribble, dieFor, hitsMin, npcDie, onNaturalPosition, resolveGk, skillBonus, shotMin, totalRoll } from "./dice";
 import {
     applyDominar,
     applyHeaderControl,
@@ -26,6 +26,7 @@ import {
     loseDribbleAfterRun,
     succeedRun,
     tickOffensive,
+    settlePeriod,
     turnover,
     winDribble,
     woIfStale,
@@ -34,7 +35,8 @@ import { LINES, narrate } from "./templates";
 import type { ActorRef, MatchState, SheetView } from "./types";
 import { actorKey } from "./types";
 
-export type EngineResult = { ok: true; state: MatchState; text: string } | { ok: false; error: string; state: MatchState };
+export type EngineResult =
+    { ok: true; state: MatchState; text: string; headerShot?: number } | { ok: false; error: string; state: MatchState };
 
 function bonus(sheet: SheetView, attr: RpAttr, sector?: number, placedShot = false): number {
     return skillBonus(sheet.skillId, attr, sector, placedShot);
@@ -71,7 +73,7 @@ function assertHumanOnBall(state: MatchState, sheet: SheetView): string | null {
     return null;
 }
 
-export function applyPass(
+function performPass(
     state: MatchState,
     sheet: SheetView,
     kind: "short" | "long",
@@ -81,7 +83,7 @@ export function applyPass(
 ): EngineResult {
     if (kind === "long" && state.consecutiveLongPass)
         return { ok: false, error: "Passe longo não pode ser usado duas vezes seguidas.", state };
-    if (state.needsControl && !state.aerial) return { ok: false, error: "Domine a bola antes.", state };
+    if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
     if (blocked === "wo")
         return { ok: true, state: woIfStale(state, Date.now(), WO_MS), text: narrate(woIfStale(state, Date.now(), WO_MS), LINES.wo()) };
@@ -96,11 +98,11 @@ export function applyPass(
     return { ok: true, state: next, text: narrate(next, LINES.passOut(pass.total)) };
 }
 
-export function applyRun(
+function performRun(
     state: MatchState,
     sheet: SheetView,
     random: () => number = actionRandom,
-    opponent: SheetView | null = null,
+    _opponent: SheetView | null = null,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -113,29 +115,25 @@ export function applyRun(
         return { ok: true, state: next, text: narrate(next, LINES.runFail(run.total)) };
     }
     const next = succeedRun(state, actorOf(sheet));
-    const tackle = oppose(sheet, "desarme", state, opponent);
-    const duel = duelHigher(faces(sheet, "drible"), tackle.faces, bonus(sheet, "drible"), tackle.bonus, random);
-    if (duel.winner === "a") {
-        const won = winDribble(next, actorOf(sheet), "pos-correr");
-        return { ok: true, state: won, text: narrate(won, `${LINES.runOk(run.total)} ${LINES.dribbleWin(duel.a)}`) };
-    }
-    const lost = loseDribbleAfterRun(next);
-    return { ok: true, state: lost, text: narrate(lost, `${LINES.runOk(run.total)} ${LINES.dribbleLose(duel.a, duel.b)}`) };
+    return { ok: true, state: next, text: narrate(next, LINES.runOk(run.total)) };
 }
 
-export function applyControl(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
-    if (!state.needsControl || state.aerial) return { ok: false, error: "Não há domínio de chão agora (bola alta = /cabeceio).", state };
+function performControl(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
+    if (!state.needsControl) return { ok: false, error: "Não há bola para dominar agora.", state };
+    const blocked = assertHumanOnBall(state, sheet);
+    if (blocked) return { ok: false, error: blocked, state };
     const roll = totalRoll(faces(sheet, "dominio"), bonus(sheet, "dominio"), random);
     const next = applyDominar(state, actorOf(sheet), roll.total);
     const line = hitsMin(roll.total, MINIMA.dominio) ? LINES.controlOk(roll.total) : LINES.controlFail(roll.total);
     return { ok: true, state: next, text: narrate(next, line) };
 }
 
-export function applyDribble(
+function performDribble(
     state: MatchState,
     sheet: SheetView,
     kind: keyof typeof DRIBBLE_STARS,
     random: () => number = actionRandom,
+    opponent: SheetView | null = null,
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -158,14 +156,20 @@ export function applyDribble(
         ];
     const roll = totalRoll(faces(sheet, "drible"), bonus(sheet, "drible"), random);
     if (!hitsMin(roll.total, min)) {
-        const next = turnover(tickOffensive(state));
+        const next = turnover(state);
         return { ok: true, state: next, text: narrate(next, `Drible falhou (${roll.total}).`) };
     }
-    const next = winDribble(tickOffensive(state), actorOf(sheet), kind);
+    const defender = oppose(sheet, "desarme", state, opponent);
+    const block = totalRoll(defender.faces, defender.bonus, random);
+    if (block.total >= roll.total) {
+        const next = loseDribbleAfterRun(state);
+        return { ok: true, state: next, text: narrate(next, LINES.dribbleLose(roll.total, block.total)) };
+    }
+    const next = winDribble(state, actorOf(sheet), kind);
     return { ok: true, state: next, text: narrate(next, LINES.dribbleWin(roll.total)) };
 }
 
-export function applyShot(
+function performShot(
     state: MatchState,
     sheet: SheetView,
     placed: boolean,
@@ -188,7 +192,7 @@ export function applyShot(
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
     const keeper = oppose(sheet, "defesaGk", state, opponent);
-    const gk = totalRoll(keeper.faces, keeper.bonus, random);
+    const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
     const next = finishShot(state, shot.total, gk.total);
     const kind = resolveGk(shot.total, gk.total);
     const line =
@@ -200,18 +204,26 @@ export function applyShot(
     return { ok: true, state: next, text: narrate(next, line) };
 }
 
-export function applyHeader(
+function performHeader(
     state: MatchState,
     sheet: SheetView,
     kind: "chute" | "dominio" | "passe",
     random: () => number = actionRandom,
     opponent: SheetView | null = null,
     target: ActorRef | null = null,
+    deferKeeper = false,
 ): EngineResult {
     if (!legalHeader(state)) return { ok: false, error: "Cabeceio só após lançamento do GK ou passe longo (bola alta).", state };
     const blocked = assertHumanOnBall(state, sheet);
     if (blocked) return { ok: false, error: blocked === "wo" ? LINES.wo() : blocked, state };
     const roll = totalRoll(faces(sheet, "cabeceio"), bonus(sheet, "cabeceio"), random);
+    const minimum = kind === "dominio" ? MINIMA.cabeceioDominio : kind === "passe" ? MINIMA.cabeceioPasse : MINIMA.cabeceioChute;
+    const marker = oppose(sheet, "cabeceio", state, opponent);
+    const response = totalRoll(marker.faces, marker.bonus, random);
+    if (roll.total >= minimum && response.total >= roll.total) {
+        const next = turnover(kind === "dominio" ? state : tickOffensive(state));
+        return { ok: true, state: next, text: narrate(next, `Cabeceio perdido (${roll.total} vs cabeceio ${response.total}).`) };
+    }
     if (kind === "dominio") {
         const next = applyHeaderControl(state, actorOf(sheet), roll.total);
         return {
@@ -236,14 +248,18 @@ export function applyHeader(
         return { ok: true, state: next, text: narrate(next, LINES.passOk("de cabeça", roll.total)) };
     }
     if (!hitsMin(roll.total, MINIMA.cabeceioChute) || (state.sector !== 6 && state.sector !== 7 && state.sector !== 5)) {
-        const next = isolatedShot(
-            state.competition ? { ...state, needsControl: false } : tickOffensive({ ...state, needsControl: false }),
-            false,
-        );
+        const next = isolatedShot({ ...state, needsControl: false }, false);
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
-    const keeper = oppose(sheet, "defesaGk", state, opponent);
-    const gk = totalRoll(keeper.faces, keeper.bonus, random);
+    if (deferKeeper)
+        return {
+            ok: true,
+            state,
+            headerShot: roll.total,
+            text: narrate(state, `Disputa aérea vencida (${roll.total} vs ${response.total}). Aguarda defesa do goleiro.`),
+        };
+    const keeper = oppose(sheet, "defesaGk", state, null);
+    const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
     const next = finishShot({ ...state, needsControl: false, aerial: false }, roll.total, gk.total);
     const kindGk = resolveGk(roll.total, gk.total);
     const line =
@@ -255,37 +271,17 @@ export function applyHeader(
     return { ok: true, state: next, text: narrate(next, line) };
 }
 
-export function applySetPiece(
+function performSetPiece(
     state: MatchState,
     sheet: SheetView,
-    kind: "fk" | "pen" | "throwin" | "gkLaunch",
+    kind: "fk" | "pen" | "throwin" | "corner" | "gkLaunch",
     random: () => number = actionRandom,
     opponent: SheetView | null = null,
     target: ActorRef | null = null,
 ): EngineResult {
-    if (state.competition) {
-        if (kind === "throwin" && state.deadBall !== "throwin") return { ok: false, error: "Não há lateral para cobrar agora.", state };
-        if (kind === "fk" && state.deadBall !== "fk") return { ok: false, error: "Não há falta para cobrar agora.", state };
-        if (kind === "pen" && state.deadBall !== "pen") return { ok: false, error: "Não há pênalti para cobrar agora.", state };
-        if (kind === "gkLaunch" && state.deadBall !== "goalkick" && (sheet.position !== "gk" || state.needsControl))
-            return { ok: false, error: "Lançamento é do goleiro com a bola ou na reposição de tiro de meta.", state };
-    }
-    if (kind === "throwin" && state.deadBall !== "throwin" && state.deadBall !== "kickoff") {
-        /* lateral also allowed after throwin flag */
-    }
-    const blocked = assertHumanOnBall(state, sheet);
-    if (blocked && kind !== "gkLaunch") {
-        if (
-            state.deadBall === "throwin" ||
-            state.deadBall === "fk" ||
-            state.deadBall === "pen" ||
-            state.deadBall === "corner" ||
-            state.deadBall === "goalkick" ||
-            state.deadBall === "kickoff"
-        ) {
-            /* ok to take restart */
-        } else if (blocked) return { ok: false, error: blocked === "wo" ? LINES.wo() : blocked, state };
-    }
+    const blocked = assertHumanOnBall({ ...state, lastActorKey: null, ballHolder: state.deadBall ? null : state.ballHolder }, sheet);
+    if (blocked) return { ok: false, error: blocked, state };
+    if (kind === "gkLaunch" && sheet.position !== "gk") return { ok: false, error: "Lançamento é do goleiro.", state };
     if (kind === "gkLaunch") {
         const roll = totalRoll(faces(sheet, "defesaGk"), bonus(sheet, "defesaGk"), random);
         if (!hitsMin(roll.total, MINIMA.gkLaunch))
@@ -333,22 +329,32 @@ export function applySetPiece(
                 text: narrate(turnover(tickOffensive(state)), `Falta para fora (${roll.total}).`),
             };
         const keeper = oppose(sheet, "defesaFalta", state, opponent);
-        const gk = totalRoll(keeper.faces, keeper.bonus, random);
+        const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
         const next = finishShot({ ...state, deadBall: null, phase: "open" }, roll.total, gk.total);
         return { ok: true, state: next, text: narrate(next, `Cobrança ${roll.total} vs ${gk.total}.`) };
     }
-    const { state: next } = completePass(
-        { ...state, deadBall: null, phase: "open", ballHolder: actorOf(sheet) },
-        actorOf(sheet),
-        "short",
-        99,
-        null,
-        target,
-    );
-    return { ok: true, state: next, text: narrate(next, "Lateral cobrado.") };
+    const next: MatchState = {
+        ...tickOffensive(state),
+        deadBall: null,
+        phase: "await_control",
+        ballHolder: target ?? actorOf(sheet),
+        lastActorKey: actorKey(actorOf(sheet)),
+        needsControl: true,
+        aerial: kind === "corner",
+        hybridReception: kind === "throwin",
+        consecutiveLongPass: false,
+    };
+    return {
+        ok: true,
+        state: next,
+        text: narrate(
+            next,
+            kind === "corner" ? "Escanteio cobrado. Bola alta na área." : "Lateral cobrado. Recepção por domínio ou cabeceio.",
+        ),
+    };
 }
 
-export function applyDefend(
+function performDefend(
     state: MatchState,
     sheet: SheetView,
     kind: "desarme" | "bloqueio" | "carrinho",
@@ -390,4 +396,90 @@ export function applyFitness(dice: SheetView["dice"], missedOfficials: number): 
         if (next[key] > FITNESS_THRESHOLD) next[key] -= 1;
     }
     return next;
+}
+
+function keeperAngleBonus(state: MatchState): number {
+    return state.keeperAngle?.side === "npc" ? state.keeperAngle.modifier : 0;
+}
+
+function settleResult(before: MatchState, result: EngineResult): EngineResult {
+    if (!result.ok || result.headerShot !== undefined) return result;
+    const after = settlePeriod(before, result.state);
+    return { ...result, state: after, text: narrate(after, result.text.slice(result.text.indexOf("\n") + 1)) };
+}
+
+export function validateAction(state: MatchState, action: import("./types").StreetAction): string | null {
+    if (state.phase === "ended" || state.phase === "penalties") return "Este período/jogo não aceita ações de bola.";
+    if (action.kind === "gkOut" || action.kind === "headerSave") return null;
+    if (state.deadBall) {
+        const allowed =
+            state.deadBall === "kickoff"
+                ? action.kind === "pass" && action.pass === "short"
+                : action.kind === "setPiece" &&
+                  (action.piece === state.deadBall || (state.deadBall === "goalkick" && action.piece === "gkLaunch"));
+        if (!allowed)
+            return `Bola parada: ${state.deadBall}. Use a cobrança correspondente${state.deadBall === "kickoff" ? " (passe curto)" : ""}.`;
+    } else if (action.kind === "setPiece" && action.piece !== "gkLaunch") return "Não há essa cobrança pendente.";
+    if (state.phase === "await_dribble" && action.kind !== "dribble") return "Conclua a corrida com /drible e aguarde a defesa.";
+    if (action.kind === "dribble" && state.phase !== "await_dribble") return "Use /correr antes de /drible.";
+    return null;
+}
+
+function guarded(state: MatchState, action: import("./types").StreetAction, run: () => EngineResult): EngineResult {
+    const error = validateAction(state, action);
+    return error ? { ok: false, state, error } : settleResult(state, run());
+}
+export const applyPass = (...a: Parameters<typeof performPass>): EngineResult =>
+    guarded(a[0], { kind: "pass", pass: a[2] }, () => performPass(...a));
+export const applyRun = (...a: Parameters<typeof performRun>): EngineResult => guarded(a[0], { kind: "run" }, () => performRun(...a));
+export const applyControl = (...a: Parameters<typeof performControl>): EngineResult =>
+    guarded(a[0], { kind: "control" }, () => performControl(...a));
+export const applyDribble = (...a: Parameters<typeof performDribble>): EngineResult =>
+    guarded(a[0], { kind: "dribble", dribble: a[2] }, () => performDribble(...a));
+export const applyShot = (...a: Parameters<typeof performShot>): EngineResult =>
+    guarded(a[0], { kind: "shot", placed: a[2] }, () => performShot(...a));
+export const applyHeader = (...a: Parameters<typeof performHeader>): EngineResult =>
+    guarded(a[0], { kind: "header", header: a[2] }, () => performHeader(...a));
+export const applySetPiece = (...a: Parameters<typeof performSetPiece>): EngineResult =>
+    guarded(a[0], { kind: "setPiece", piece: a[2] }, () => performSetPiece(...a));
+export const applyDefend = (...a: Parameters<typeof performDefend>): EngineResult => settleResult(a[0], performDefend(...a));
+
+export function applyKeeperAngle(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
+    if (sheet.position !== "gk") return { ok: false, state, error: "Apenas o goleiro pode fechar o ângulo." };
+    if (state.phase === "ended" || state.phase === "penalties" || state.deadBall || state.possession !== "npc" || state.sector < 6)
+        return { ok: false, state, error: "Feche o ângulo apenas contra ataque em 6/7 ou 7/7, com a bola em jogo." };
+    if (state.keeperAngle) return { ok: false, state, error: "O ângulo já foi preparado para esta finalização." };
+    const roll = totalRoll(12, 0, random).total;
+    const modifier = roll < 6 ? -1 : roll > 6 ? 1 : 0;
+    const next: MatchState = { ...state, keeperAngle: { side: "human", modifier }, lastActionAt: Date.now() };
+    return {
+        ok: true,
+        state: next,
+        text: narrate(next, `Fechou o ângulo: d12 = ${roll}. Próxima defesa ${modifier > 0 ? "+" : ""}${modifier}.`),
+    };
+}
+
+export function applyHeaderSave(
+    state: MatchState,
+    sheet: SheetView,
+    shotTotal: number,
+    random: () => number,
+    opponent: SheetView | null,
+): EngineResult {
+    const keeper = oppose(sheet, "defesaGk", state, opponent);
+    const save = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random).total;
+    const next = finishShot({ ...state, needsControl: false, aerial: false, hybridReception: false }, shotTotal, save);
+    const outcome = resolveGk(shotTotal, save);
+    return settleResult(state, {
+        ok: true,
+        state: next,
+        text: narrate(
+            next,
+            outcome === "goal"
+                ? LINES.shotGoal(shotTotal, save)
+                : outcome === "corner"
+                  ? LINES.shotCorner(shotTotal, save)
+                  : LINES.shotHeld(shotTotal, save),
+        ),
+    });
 }

@@ -1,5 +1,5 @@
 import { announceStreetDefenseRoll } from "../../rp/rollFlow";
-import { rpActionEmbed } from "../../rp/actionUi";
+import { rpActionMessage } from "../../rp/actionUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -359,7 +359,8 @@ async function onRollover(client: DreemyClient, interaction: ButtonInteraction):
     if (!result.ok) return ephemeral(interaction, result.error);
     await interaction.editReply({
         content: "",
-        embeds: [rpActionEmbed(result.text)],
+        attachments: [],
+        ...rpActionMessage(result.text),
         components: [],
         allowedMentions: { parse: [] },
     });

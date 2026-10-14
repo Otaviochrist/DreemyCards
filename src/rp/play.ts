@@ -1,5 +1,5 @@
 import { currentActionSample } from "./rollRandom";
-import { actionFromInteraction, formatRpAction, rpActionEmbed, sampledActionTotal } from "./actionUi";
+import { actionFromInteraction, formatRpAction, rpActionMessage, sampledActionTotal } from "./actionUi";
 import { getRpTest, isRpTestId, saveRpTest, stopRpTest } from "./testSession";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type DreemyClient from "../client";
@@ -53,8 +53,14 @@ export async function persistAndReply(
         if (state.phase === "ended") await finishMatch(client, liveId, state);
     }
     if (interaction.deferred || interaction.replied)
-        return interaction.editReply({ content: "", embeds: [rpActionEmbed(content)], components: [], allowedMentions: { parse: [] } });
-    return interaction.reply({ embeds: [rpActionEmbed(content)], allowedMentions: { parse: [] } });
+        return interaction.editReply({
+            content: "",
+            attachments: [],
+            ...rpActionMessage(content),
+            components: [],
+            allowedMentions: { parse: [] },
+        });
+    return interaction.reply({ ...rpActionMessage(content), allowedMentions: { parse: [] } });
 }
 
 export async function finishMatch(client: DreemyClient, liveId: string, state: MatchState): Promise<void> {

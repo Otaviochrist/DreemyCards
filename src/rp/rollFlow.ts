@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import type DreemyClient from "../client";
 import type Command from "../controllers/commandStructure";
 import { isUserBlacklisted } from "../security/authorization";
-import { actionFromInteraction, formatRpAction, rpActionEmbed, type DisplayAction } from "./actionUi";
+import { actionFromInteraction, formatRpAction, rpActionMessage, type DisplayAction } from "./actionUi";
 import { requireLive, loadSheetView } from "./play";
 import { isRpTestId } from "./testSession";
 import { isStreetLiveId, rawStreetId, sideOf, streetMatchById, streetStateOf } from "./streetMatch";
@@ -63,7 +63,8 @@ async function enqueue(q: Omit<Queue, "expiresAt" | "busy">, description: string
     try {
         await q.source.editReply({
             content: "",
-            embeds: [rpActionEmbed(description)],
+            attachments: [],
+            ...rpActionMessage(description),
             components: [row(token)],
             allowedMentions: { parse: [] },
         });
@@ -76,11 +77,11 @@ async function enqueue(q: Omit<Queue, "expiresAt" | "busy">, description: string
 async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommandInteraction, command: Command): Promise<boolean> {
     prune();
     let action = actionFromInteraction(i);
-    if (!action || action.kind === "gkOut" || (action.kind === "setPiece" && action.piece === "throwin")) return false;
+    if (!action || (action.kind === "setPiece" && (action.piece === "throwin" || action.piece === "corner"))) return false;
     await i.deferReply();
     const ctx = await requireLive(client, i);
     if ("error" in ctx) {
-        await i.editReply({ embeds: [rpActionEmbed(`> *${ctx.error}*`)] });
+        await i.editReply({ attachments: [], ...rpActionMessage(`> *${ctx.error}*`) });
         return true;
     }
     let sheet = ctx.sheet,
@@ -102,7 +103,7 @@ async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommand
             if (state.pendingSide !== side || (state.pendingControllerId !== i.user.id && pendingAge(state) < STREET_REACTION_MS))
                 throw new Error(`A defesa pertence a <@${state.pendingControllerId}>. Aguarde sua vez.`);
             action = { ...action, attr: oppositionAttr(state.pendingAction.action) ?? "desarme" };
-        } else if (state.pendingAction)
+        } else if (state.pendingAction && action.kind !== "gkOut")
             throw new Error(`Aguardando a oposição de <@${state.pendingControllerId}>. Resolva esse lance antes do próximo.`);
     }
     const display = action;
@@ -170,7 +171,8 @@ export async function announceStreetDefenseRoll(
                     if (!result.ok) throw new Error(result.error);
                     await i.editReply({
                         content: "",
-                        embeds: [rpActionEmbed(result.text)],
+                        attachments: [],
+                        ...rpActionMessage(result.text),
                         components: [],
                         allowedMentions: { parse: [] },
                     });
@@ -211,7 +213,8 @@ export async function handleRpRoll(client: DreemyClient, i: ButtonInteraction): 
     } catch (error) {
         await q.source.editReply({
             content: "",
-            embeds: [rpActionEmbed(`> *${error instanceof Error ? error.message : "Não foi possível rolar agora."}*`)],
+            attachments: [],
+            ...rpActionMessage(`> *${error instanceof Error ? error.message : "Não foi possível rolar agora."}*`),
             components: [],
         });
     } finally {
@@ -236,7 +239,8 @@ export async function announceRpRoll(client: DreemyClient, i: ChatInputCommandIn
     } catch (error) {
         await i.editReply({
             content: "",
-            embeds: [rpActionEmbed(`> *${competitionError(error)}*`)],
+            attachments: [],
+            ...rpActionMessage(`> *${competitionError(error)}*`),
             components: [],
             allowedMentions: { parse: [] },
         });

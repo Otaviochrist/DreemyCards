@@ -22,7 +22,7 @@ export function eligible(state: MatchState, actor: ActorRef): boolean {
 
 export function claimBall(state: MatchState, actor: ActorRef): MatchState {
     if (state.deadBall === "kickoff" && !state.ballHolder) {
-        return { ...state, ballHolder: actor, deadBall: null, phase: "open", lastActionAt: Date.now() };
+        return { ...state, ballHolder: actor, phase: "open", lastActionAt: Date.now() };
     }
     if (!state.ballHolder && state.possession === "human" && state.phase === "open") {
         return { ...state, ballHolder: actor, lastActionAt: Date.now() };
@@ -30,32 +30,41 @@ export function claimBall(state: MatchState, actor: ActorRef): MatchState {
     return state;
 }
 
+/** Count the action first; the period changes only after its result is resolved. */
 export function tickOffensive(state: MatchState, now = Date.now()): MatchState {
-    const nextCount = state.offensiveThisHalf + 1;
-    if (nextCount < (state.actionsPerHalf ?? ACTIONS_PER_HALF)) {
-        return { ...state, offensiveThisHalf: nextCount, lastActionAt: now };
-    }
-    if (state.half === 1 || state.half === 3) {
-        return {
-            ...state,
-            half: state.half === 1 ? 2 : 4,
-            offensiveThisHalf: 0,
-            sector: KICKOFF_SECTOR,
-            possession: "human",
-            ballHolder: null,
-            lastActorKey: null,
-            needsControl: false,
-            aerial: false,
-            gkOut: false,
-            phase: "open",
-            deadBall: "kickoff",
-            lastActionAt: now,
-            consecutiveLongPass: false,
-            avancarStreak: 0,
-            lastDribble: null,
-        };
-    }
-    return { ...state, offensiveThisHalf: nextCount, phase: "ended", endedReason: "fulltime", lastActionAt: now };
+    return { ...state, offensiveThisHalf: state.offensiveThisHalf + 1, lastActionAt: now };
+}
+
+export function settlePeriod(before: MatchState, after: MatchState, now = Date.now()): MatchState {
+    if (after.phase === "ended" || after.offensiveThisHalf < (after.actionsPerHalf ?? ACTIONS_PER_HALF)) return after;
+    if (after.phase === "await_dribble")
+        return { ...after, lastAttack: Boolean(before.lastAttack || (before.runStartSector ?? before.sector) >= 5) };
+    const terminal = after.possession !== before.possession || after.deadBall === "kickoff";
+    if (!terminal && (before.lastAttack || (before.runStartSector ?? before.sector) >= 5)) return { ...after, lastAttack: true };
+    if (after.half === 2 || after.half === 4)
+        return { ...after, phase: "ended", endedReason: "fulltime", lastAttack: false, keeperAngle: undefined };
+    return {
+        ...after,
+        half: after.half === 1 ? 2 : 4,
+        offensiveThisHalf: 0,
+        sector: KICKOFF_SECTOR,
+        possession: "human",
+        ballHolder: null,
+        lastActorKey: null,
+        needsControl: false,
+        aerial: false,
+        hybridReception: false,
+        gkOut: false,
+        keeperAngle: undefined,
+        lastAttack: false,
+        phase: "open",
+        deadBall: "kickoff",
+        lastActionAt: now,
+        consecutiveLongPass: false,
+        avancarStreak: 0,
+        lastDribble: null,
+        runStartSector: undefined,
+    };
 }
 
 export function turnover(state: MatchState, now = Date.now()): MatchState {
@@ -68,6 +77,8 @@ export function turnover(state: MatchState, now = Date.now()): MatchState {
         ballHolder: null,
         needsControl: false,
         aerial: false,
+        hybridReception: false,
+        keeperAngle: undefined,
         gkOut: false,
         lastActorKey: state.ballHolder ? actorKey(state.ballHolder) : state.lastActorKey,
         phase: "open",
@@ -76,6 +87,7 @@ export function turnover(state: MatchState, now = Date.now()): MatchState {
         consecutiveLongPass: false,
         avancarStreak: 0,
         lastDribble: null,
+        runStartSector: undefined,
     };
 }
 
@@ -96,7 +108,7 @@ export function completePass(
     let next = tickOffensive(state, now);
     if (next.phase === "ended") return { state: next, outcome };
     if (outcome === "intercept" || outcome === "out") {
-        const after = turnover({ ...next, sector: state.sector }, now);
+        const after = turnover({ ...next, sector: outcome === "out" ? clampSector(state.sector + 1) : state.sector }, now);
         if (outcome === "out") {
             return { state: { ...after, deadBall: "throwin", phase: "dead", possession: after.possession }, outcome };
         }
@@ -111,9 +123,11 @@ export function completePass(
         lastActorKey: actorKey(actor),
         needsControl: true,
         aerial: kind === "long",
+        hybridReception: false,
         consecutiveLongPass: kind === "long",
         avancarStreak: 0,
         lastDribble: null,
+        runStartSector: undefined,
         gkOut: false,
         phase: kind === "long" ? "await_control" : "await_control",
         deadBall: null,
@@ -137,6 +151,7 @@ export function succeedRun(state: MatchState, actor: ActorRef, now = Date.now())
         ballHolder: actor,
         lastActorKey: actorKey(actor),
         phase: "await_dribble",
+        runStartSector: state.sector,
         needsControl: false,
         aerial: false,
         consecutiveLongPass: false,
@@ -159,6 +174,7 @@ export function winDribble(state: MatchState, actor: ActorRef, kind: string, now
         phase: "open",
         needsControl: false,
         lastDribble: kind,
+        runStartSector: undefined,
         avancarStreak: kind === "avancar" ? state.avancarStreak + 1 : 0,
         consecutiveLongPass: false,
         lastActionAt: now,
@@ -171,6 +187,8 @@ export function applyDominar(state: MatchState, actor: ActorRef, total: number, 
         ...state,
         needsControl: false,
         aerial: false,
+        hybridReception: false,
+        lastActorKey: null,
         phase: "open",
         ballHolder: actor,
         lastActionAt: now,
@@ -183,6 +201,8 @@ export function applyHeaderControl(state: MatchState, actor: ActorRef, total: nu
         ...state,
         needsControl: false,
         aerial: false,
+        hybridReception: false,
+        lastActorKey: null,
         phase: "open",
         ballHolder: actor,
         lastActionAt: now,
@@ -200,7 +220,7 @@ export function isolatedShot(state: MatchState, defenderBlocks: boolean, now = D
 
 export function finishShot(state: MatchState, shotTotal: number, gkTotal: number, now = Date.now()): MatchState {
     const next = tickOffensive(state, now);
-    if (next.phase === "ended" && !state.competition) return next;
+
     const result = resolveGk(shotTotal, gkTotal);
     if (result === "goal") {
         const humanScores = state.possession === "human";
@@ -215,6 +235,8 @@ export function finishShot(state: MatchState, shotTotal: number, gkTotal: number
             needsControl: false,
             aerial: false,
             gkOut: false,
+            hybridReception: false,
+            keeperAngle: undefined,
             phase: next.phase === "ended" ? "ended" : "open",
             deadBall: "kickoff",
             consecutiveLongPass: false,
@@ -223,9 +245,9 @@ export function finishShot(state: MatchState, shotTotal: number, gkTotal: number
     }
     if (next.phase === "ended") return next;
     if (result === "corner") {
-        return { ...next, deadBall: "corner", phase: "dead", gkOut: false };
+        return { ...next, deadBall: "corner", phase: "dead", gkOut: false, keeperAngle: undefined };
     }
-    return turnover({ ...next, gkOut: false }, now);
+    return turnover({ ...next, gkOut: false, keeperAngle: undefined }, now);
 }
 
 export function legalShot(state: MatchState, placed: boolean): boolean {
@@ -234,7 +256,7 @@ export function legalShot(state: MatchState, placed: boolean): boolean {
 }
 
 export function legalHeader(state: MatchState): boolean {
-    return state.aerial === true && state.needsControl === true;
+    return Boolean(state.needsControl && (state.aerial || state.hybridReception));
 }
 
 export function woIfStale(state: MatchState, now: number, woMs: number): MatchState {

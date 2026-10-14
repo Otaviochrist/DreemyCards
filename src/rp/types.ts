@@ -65,6 +65,10 @@ export type MatchState = {
     avancarStreak: number;
     lastDribble: string | null;
     aerial: boolean;
+    hybridReception?: boolean;
+    lastAttack?: boolean;
+    runStartSector?: number;
+    keeperAngle?: { side: Side; modifier: -1 | 0 | 1 };
     gkOut: boolean;
     needsControl: boolean;
     phase: MatchPhase;
@@ -90,11 +94,13 @@ export type StreetMatchState = MatchState & {
 export type StreetAction =
     | { kind: "pass"; pass: "short" | "long"; targetId?: string }
     | { kind: "run" }
+    | { kind: "gkOut" }
+    | { kind: "headerSave"; shotTotal: number }
     | { kind: "control" }
     | { kind: "dribble"; dribble: keyof typeof DRIBBLE_STARS }
     | { kind: "shot"; placed: boolean }
     | { kind: "header"; header: "chute" | "dominio" | "passe"; targetId?: string }
-    | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "gkLaunch"; targetId?: string };
+    | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "corner" | "gkLaunch"; targetId?: string };
 
 export type StreetPendingAction = { actorId: string; action: StreetAction; attackSample?: number; messageId?: string; channelId?: string };
 

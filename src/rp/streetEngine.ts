@@ -1,7 +1,18 @@
 import { currentActionSample } from "./rollRandom";
 import { MINIMA, type RpAttr, type RpPosition } from "../config/rp";
 import { dieFor, hitsMin, onNaturalPosition, skillBonus, totalRoll } from "./dice";
-import { applyControl, applyDribble, applyHeader, applyPass, applyRun, applySetPiece, applyShot, type EngineResult } from "./engine";
+import {
+    applyHeaderSave,
+    applyKeeperAngle,
+    applyControl,
+    applyDribble,
+    applyHeader,
+    applyPass,
+    applyRun,
+    applySetPiece,
+    applyShot,
+    type EngineResult,
+} from "./engine";
 import type { MatchState, SheetView, StreetAction, StreetMatchState, StreetSide } from "./types";
 
 export const STREET_REACTION_MS = 3 * 60_000;
@@ -35,6 +46,7 @@ export function toSideView(state: StreetMatchState, side: StreetSide): StreetMat
     return {
         ...state,
         possession: state.possession === "human" ? "npc" : "human",
+        keeperAngle: state.keeperAngle ? { ...state.keeperAngle, side: state.keeperAngle.side === "human" ? "npc" : "human" } : undefined,
         humanGoals: state.npcGoals,
         npcGoals: state.humanGoals,
         npcConst: state.competition?.npcConst.home ?? state.npcConst,
@@ -45,7 +57,7 @@ export function toSideView(state: StreetMatchState, side: StreetSide): StreetMat
 export function fromSideView(view: MatchState, side: StreetSide, base: StreetMatchState): StreetMatchState {
     const merged = { ...base, ...view } as StreetMatchState;
     const result = side === "home" ? merged : toSideView(merged, "away");
-    if (base.competition && view.half !== base.half)
+    if (view.half !== base.half)
         Object.assign(result, {
             offensiveThisHalf: 0,
             sector: 4,
@@ -78,9 +90,9 @@ function positionScore(position: RpPosition, sector: number): number {
 }
 
 export function oppositionAttr(action: StreetAction): RpAttr | null {
-    if (action.kind === "pass" || action.kind === "run") return "desarme";
-    if (action.kind === "shot") return "defesaGk";
-    if (action.kind === "header") return action.header === "chute" ? "defesaGk" : null;
+    if (action.kind === "pass" || action.kind === "dribble") return "desarme";
+    if (action.kind === "shot" || action.kind === "headerSave") return "defesaGk";
+    if (action.kind === "header") return "cabeceio";
     if (action.kind === "setPiece") return action.piece === "pen" ? "defesaPenalti" : action.piece === "fk" ? "defesaFalta" : null;
     return null;
 }
@@ -90,6 +102,8 @@ export function streetDefenderFor(state: StreetMatchState, sheets: SheetView[], 
     const side = otherSide(sideInPossession(state));
     const ids = side === "home" ? state.homePlayers : state.awayPlayers;
     const candidates = sheets.filter((sheet) => ids.includes(sheet.discordId));
+    if (!state.competition && state.homePlayers.length === 1 && state.awayPlayers.length === 1 && candidates[0])
+        return { side, sheet: candidates[0] };
     if (GK_ATTRS.includes(attr)) {
         const keeper = candidates.find((sheet) => sheet.position === "gk");
         return keeper ? { side, sheet: keeper } : null;
@@ -109,9 +123,14 @@ export function runStreetAction(
     opponent: SheetView | null = null,
     blocks = false,
     target: SheetView | null = null,
+    deferKeeper = false,
 ): EngineResult {
     const receiver = target ? { kind: "sheet" as const, sheetId: target.id, controllerId: target.discordId } : null;
     switch (action.kind) {
+        case "gkOut":
+            return applyKeeperAngle(view, sheet, random);
+        case "headerSave":
+            return applyHeaderSave(view, sheet, action.shotTotal, random, opponent);
         case "pass":
             return applyPass(
                 view,
@@ -126,11 +145,11 @@ export function runStreetAction(
         case "control":
             return applyControl(view, sheet, random);
         case "dribble":
-            return applyDribble(view, sheet, action.dribble, random);
+            return applyDribble(view, sheet, action.dribble, random, opponent);
         case "shot":
             return applyShot(view, sheet, action.placed, blocks, random, opponent);
         case "header":
-            return applyHeader(view, sheet, action.header, random, opponent, receiver);
+            return applyHeader(view, sheet, action.header, random, opponent, receiver, deferKeeper);
         case "setPiece":
             return applySetPiece(view, sheet, action.piece, random, opponent, receiver);
     }
@@ -140,7 +159,7 @@ export function passingAction(action: StreetAction): action is Extract<StreetAct
     return (
         action.kind === "pass" ||
         (action.kind === "header" && action.header === "passe") ||
-        (action.kind === "setPiece" && (action.piece === "throwin" || action.piece === "gkLaunch"))
+        (action.kind === "setPiece" && (action.piece === "throwin" || action.piece === "corner" || action.piece === "gkLaunch"))
     );
 }
 
@@ -182,6 +201,7 @@ export function resolveStreetPending(
     random: () => number = Math.random,
     now = Date.now(),
     target: SheetView | null = null,
+    keeper: StreetController | null = null,
 ): StreetResult {
     const pending = state.pendingAction;
     if (!pending || state.pendingSide === null) return { ok: false, error: "Não há lance aguardando defesa." };
@@ -194,11 +214,15 @@ export function resolveStreetPending(
         (passingAction(pending.action) && target && target.discordId !== attacker.discordId)
             ? { ...rawView, lastActorKey: null }
             : rawView;
+    if (kind === "carrinho" && oppositionAttr(pending.action) !== "desarme")
+        return { ok: false, error: "Este lance exige a resposta do atributo indicado, sem carrinho." };
+    let tackleSample: number | undefined;
     if (kind === "carrinho") {
+        tackleSample = random();
         const tackle = totalRoll(
             dieFor(roller.dice, "desarme", onNaturalPosition(roller.position, "desarme")),
             skillBonus(roller.skillId, "desarme", state.sector),
-            random,
+            () => tackleSample!,
         );
         if (!hitsMin(tackle.total, MINIMA.carrinho)) {
             const penalty = Boolean(state.competition && state.sector >= 6);
@@ -223,18 +247,47 @@ export function resolveStreetPending(
     }
     const attackerSample = pending.attackSample ?? (currentActionSample() === undefined ? undefined : Math.random());
     let usedAttack = false;
-    let draws = 0;
+
     const duelRandom = () => {
-        draws++;
+        if (pending.action.kind === "headerSave") return random();
         if (!usedAttack) {
             usedAttack = true;
             return attackerSample ?? random();
         }
-        // A condução tem um segundo dado do atacante (drible) antes do desarme.
-        if (attackerSample !== undefined && pending.action.kind === "run" && draws === 2) return Math.random();
-        return random();
+        return tackleSample ?? random();
     };
-    const result = runStreetAction(view, attacker, pending.action, duelRandom, roller, kind === "bloqueio", target);
+    let result = runStreetAction(
+        view,
+        attacker,
+        pending.action,
+        duelRandom,
+        roller,
+        kind === "bloqueio",
+        target,
+        pending.action.kind === "header",
+    );
+    if (result.ok && result.headerShot !== undefined) {
+        if (keeper) {
+            const next = withPending(
+                cleared,
+                keeper,
+                attacker.discordId,
+                { kind: "headerSave", shotTotal: result.headerShot },
+                Math.max(now, (state.pendingSince ?? 0) + 1),
+            );
+            next.pendingAction!.messageId = pending.messageId;
+            next.pendingAction!.channelId = pending.channelId;
+            return {
+                ok: true,
+                state: next,
+                text: streetText(
+                    next,
+                    `Disputa aérea vencida. Cabeceio ${result.headerShot}; aguarda defesa de <@${keeper.sheet.discordId}>.`,
+                ),
+            };
+        }
+        result = applyHeaderSave(view, attacker, result.headerShot, random, null);
+    }
     if (!result.ok) return { ok: false, error: result.error };
     const next = fromSideView(result.state, attackingSide, cleared);
     return { ok: true, state: next, text: streetText(next, engineLine(result.text)) };
@@ -250,8 +303,13 @@ export function streetText(state: StreetMatchState, line: string): string {
     const posse = sideInPossession(state) === "home" ? "posse da Casa" : "posse de Fora";
     const extra = state.needsControl ? " · precisa dominar/cabecear" : "";
     const dead = state.deadBall ? ` · bola parada: ${state.deadBall}` : "";
+    const last = state.lastAttack
+        ? " · ÚLTIMO LANCE — ataque em conclusão"
+        : state.offensiveThisHalf === (state.actionsPerHalf ?? 21) - 1
+          ? " · próximo lance é o último"
+          : "";
     const end = state.phase === "ended" ? ` · fim (${state.endedReason ?? "—"})` : "";
-    return `**${state.competition?.homeName ?? "Casa"} ${state.humanGoals}–${state.npcGoals} ${state.competition?.awayName ?? "Fora"}** · ${clock} · ${posse}${extra}${dead}${end}\n${line}`;
+    return `**${state.competition?.homeName ?? "Casa"} ${state.humanGoals}–${state.npcGoals} ${state.competition?.awayName ?? "Fora"}** · ${clock} · ${posse}${extra}${dead}${last}${end}\n${line}`;
 }
 
 export function asStreetState(state: MatchState): StreetMatchState | null {

@@ -1,6 +1,7 @@
+import { applyHeaderSave } from "./engine";
 import type { RpAttr } from "../config/rp";
 import { currentActionSample, actionRandom } from "./rollRandom";
-import { sampledActionTotal, rpActionEmbed, formatRpAction } from "./actionUi";
+import { sampledActionTotal, rpActionMessage, formatRpAction } from "./actionUi";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ChatInputCommandInteraction } from "discord.js";
 import type { Prisma as Db } from "@prisma/client";
 import type DreemyClient from "../client";
@@ -31,6 +32,13 @@ const ROLLOVER_PREFIX = "street:rollover:";
 const timers = new Map<string, NodeJS.Timeout[]>();
 
 function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBuilder> {
+    if (attr === "cabeceio")
+        return new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`street:defend:${uuid}:desarme`)
+                .setLabel("Preparar disputa de cabeceio")
+                .setStyle(ButtonStyle.Primary),
+        );
     if (attr === "defesaGk" || attr === "defesaPenalti" || attr === "defesaFalta")
         return new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
@@ -74,7 +82,7 @@ async function postToMatch(client: DreemyClient, row: StreetMatchRow, content: s
     if (!channel?.isSendable()) return;
     await channel
         .send({
-            embeds: [rpActionEmbed(content)],
+            ...rpActionMessage(content),
             components: withRollover ? [rolloverButton(row.uuid)] : [],
             allowedMentions: { parse: ["users"] },
         })
@@ -141,6 +149,10 @@ export async function resolvePending(
     if (!attacker || !roller) return { ok: false, error: "Ficha não encontrada para resolver o lance." };
     const targetId = passingAction(state.pendingAction.action) ? state.pendingAction.action.targetId : undefined;
     const target = targetId ? (state.competition ? matchSheet(state, targetId) : await loadSheetView(client, targetId)) : null;
+    const allSheets = state.competition
+        ? Object.values(state.competition.sheets)
+        : await sheetsOf(client, [...state.homePlayers, ...state.awayPlayers]);
+    const keeper = streetDefenderFor(state, allSheets, "defesaGk");
     const expected = { actorId: state.pendingAction.actorId, since: state.pendingSince };
     let text = "";
     let outcome = "";
@@ -149,7 +161,7 @@ export async function resolvePending(
         if (!latest?.pendingAction || latest.pendingAction.actorId !== expected.actorId || latest.pendingSince !== expected.since) {
             return "Este lance já foi resolvido.";
         }
-        const result = resolveStreetPending(latest, attacker, roller, kind, actionRandom, Date.now(), target);
+        const result = resolveStreetPending(latest, attacker, roller, kind, actionRandom, Date.now(), target, keeper);
         if (!result.ok) return result.error;
         outcome = engineLine(result.text);
         const defendingSide = latest.pendingSide!;
@@ -163,6 +175,7 @@ export async function resolvePending(
                 engineLine(result.text),
                 {
                     scoreboard: streetText(result.state, "").trim(),
+                    pendingId: result.state.pendingControllerId ?? undefined,
                     rolled:
                         currentActionSample() === undefined
                             ? undefined
@@ -193,13 +206,25 @@ export async function resolvePending(
                             ? undefined
                             : (sampledActionTotal(source.action, attacker, attackView, source.attackSample) ?? undefined),
                     scoreboard: streetText(after, "").trim(),
+                    pendingId: after.pendingControllerId ?? undefined,
                 });
                 // Atualiza a intenção original: resultado só após a oposição, sem aviso de espera obsoleto.
-                await message.edit({ content: "", embeds: [rpActionEmbed(content)], components: [] }).catch(() => undefined);
+                await message
+                    .edit({
+                        content: "",
+                        attachments: [],
+                        ...rpActionMessage(content),
+                        components: after.pendingAction
+                            ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined)]
+                            : [],
+                    })
+                    .catch(() => undefined);
             }
         }
     }
-    clearTimers(uuid);
+    const after = streetStateOf(saved.row);
+    if (after?.pendingControllerId) scheduleTimers(client, uuid, after);
+    else clearTimers(uuid);
     return { ok: true, text };
 }
 
@@ -237,10 +262,10 @@ export async function streetAct(
     if (state.ballHolder?.kind === "sheet" && state.ballHolder.controllerId !== interaction.user.id && !state.deadBall)
         return fail(`A bola está com <@${state.ballHolder.controllerId}>. Aguarde o passe.`);
     const teammates = side === "home" ? state.homePlayers : state.awayPlayers;
-    const targetId = action.kind === "pass" ? (action.targetId ?? teammates.find((id) => id !== interaction.user.id)) : undefined;
+    const targetId = passingAction(action) ? (action.targetId ?? teammates.find((id) => id !== interaction.user.id)) : undefined;
     const target = targetId ? (sheets.find((s) => s.discordId === targetId) ?? null) : null;
     if (
-        action.kind === "pass" &&
+        passingAction(action) &&
         targetId &&
         (!target || !teammates.includes(targetId) || (teammates.length > 1 && targetId === interaction.user.id))
     )
@@ -273,15 +298,14 @@ export async function streetAct(
         if (pendingState) scheduleTimers(client, uuid, pendingState);
         return interaction.editReply({
             content: "",
-            embeds: [
-                rpActionEmbed(
-                    formatRpAction(action, sheet, actionView, actionView, "", {
-                        rolled: sampledActionTotal(action, sheet, actionView, attackSample) ?? undefined,
-                        pendingId: defender.sheet.discordId,
-                        scoreboard: streetText(pendingState ?? state, "").trim(),
-                    }),
-                ),
-            ],
+            attachments: [],
+            ...rpActionMessage(
+                formatRpAction(action, sheet, actionView, actionView, "", {
+                    rolled: sampledActionTotal(action, sheet, actionView, attackSample) ?? undefined,
+                    pendingId: defender.sheet.discordId,
+                    scoreboard: streetText(pendingState ?? state, "").trim(),
+                }),
+            ),
             components: [defenseButtons(uuid, attr ?? undefined)],
             allowedMentions: { users: [defender.sheet.discordId] },
         });
@@ -294,7 +318,19 @@ export async function streetAct(
         if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
         const latestView = toSideView(latest, side);
         const actionState = streetCanRepeatRotation(latest, side) || transfer ? { ...latestView, lastActorKey: null } : latestView;
-        const result = runStreetAction(actionState, sheet, action, actionRandom, null, false, target);
+        let result = runStreetAction(actionState, sheet, action, actionRandom, null, false, target, action.kind === "header");
+        if (result.ok && result.headerShot !== undefined) {
+            const keeper = streetDefenderFor(latest, sheets, "defesaGk");
+            if (keeper) {
+                const pending = withPending(latest, keeper, sheet.discordId, { kind: "headerSave", shotTotal: result.headerShot });
+                text = formatRpAction(action, sheet, actionState, actionState, engineLine(result.text), {
+                    pendingId: keeper.sheet.discordId,
+                    scoreboard: streetText(pending, "").trim(),
+                });
+                return statePatch(pending);
+            }
+            result = applyHeaderSave(actionState, sheet, result.headerShot, actionRandom, null);
+        }
         if (!result.ok) return result.error;
         const next = fromSideView(result.state, side, clearPending(latest));
         text = formatRpAction(action, sheet, actionState, toSideView(next, side), engineLine(result.text), {
@@ -303,7 +339,26 @@ export async function streetAct(
         return statePatch(next);
     });
     if (!saved.ok) return fail(saved.error);
-    return interaction.editReply({ content: "", embeds: [rpActionEmbed(text)], components: [], allowedMentions: { parse: [] } });
+    const after = streetStateOf(saved.row);
+    if (after?.pendingControllerId) {
+        scheduleTimers(client, uuid, after);
+        const msg = await interaction.fetchReply();
+        await mutateStreetMatch(client, uuid, "live", (current) => {
+            const latest = streetStateOf(current);
+            if (!latest?.pendingAction || latest.pendingSince !== after.pendingSince) return "O lance mudou.";
+            return statePatch({
+                ...latest,
+                pendingAction: { ...latest.pendingAction, messageId: msg.id, channelId: interaction.channelId ?? undefined },
+            });
+        });
+    }
+    return interaction.editReply({
+        content: "",
+        attachments: [],
+        ...rpActionMessage(text),
+        components: after?.pendingAction ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined)] : [],
+        allowedMentions: { users: after?.pendingControllerId ? [after.pendingControllerId] : [] },
+    });
 }
 
 export async function streetDefend(
@@ -318,5 +373,11 @@ export async function streetDefend(
     if (row) await settleIfOverdue(client, row);
     const result = await resolvePending(client, uuid, interaction.user.id, kind);
     if (!result.ok) return replyError(interaction, result.error);
-    return interaction.editReply({ content: "", embeds: [rpActionEmbed(result.text)], components: [], allowedMentions: { parse: [] } });
+    return interaction.editReply({
+        content: "",
+        attachments: [],
+        ...rpActionMessage(result.text),
+        components: [],
+        allowedMentions: { parse: [] },
+    });
 }

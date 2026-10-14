@@ -29,7 +29,7 @@ export function actionFromInteraction(i: ChatInputCommandInteraction): DisplayAc
         case "cabeceio":
             return { kind: "header", header: type as "chute" | "dominio" | "passe" };
         case "bola-parada":
-            return { kind: "setPiece", piece: type as "fk" | "pen" | "throwin" };
+            return { kind: "setPiece", piece: type as "fk" | "pen" | "throwin" | "corner" };
         case "goleiro":
             return type === "sair" ? { kind: "gkOut" } : { kind: "setPiece", piece: "gkLaunch" };
         case "defender":
@@ -92,6 +92,14 @@ export function actionInfo(
                 minimum: `${MINIMA[action.dribble]} · ${DRIBBLE_STARS[action.dribble]}★`,
                 description: `encarou a marcação ${place} e escolheu a finta ${action.dribble} para criar uma passagem. Trabalhou o movimento do corpo e a mudança de direção, tentando induzir o adversário ao lado errado. A execução precisa abrir espaço sem deixar a bola exposta para o desarme.`,
             };
+        case "headerSave":
+            return {
+                title: "Cabeceio",
+                emoji: "🗣️",
+                attr: "cabeceio",
+                minimum: "Disputa aérea vencida; aguarda defesaGk",
+                description: `venceu a disputa aérea e finalizou com cabeceio ${action.shotTotal}. O goleiro deve responder para definir o resultado.`,
+            };
         case "header":
             return {
                 title: "Cabeceio",
@@ -129,6 +137,13 @@ export function actionInfo(
                     minimum: "Sem rolagem mínima; cobrança de lateral",
                     text: "pegou a bola junto à linha lateral e procurou uma opção para recolocar o time em movimento. Observou os companheiros e preparou a reposição, buscando um receptor que pudesse continuar a jogada sem entregar a posse.",
                 },
+                corner: {
+                    title: "Escanteio",
+                    emoji: "🚩",
+                    attr: null,
+                    minimum: "Cobrança de escanteio",
+                    text: "cobrou o escanteio para a área. A bola chega alta e pode ser dominada ou disputada de cabeça.",
+                },
                 gkLaunch: {
                     title: "Lançamento do goleiro",
                     emoji: "🧤",
@@ -140,6 +155,15 @@ export function actionInfo(
             return { ...details, description: details.text };
         }
         case "defense":
+            if (action.attr === "cabeceio")
+                return {
+                    title: "Disputa de cabeceio",
+                    emoji: "🗣️",
+                    attr: "cabeceio",
+                    minimum: "Disputa de cabeceio contra cabeceio",
+                    description:
+                        "subiu para disputar a bola. Sua rolagem de cabeceio decide quem vence o contato; uma finalização vencedora ainda exige a defesa do goleiro.",
+                };
             if (action.attr === "defesaGk" || action.attr === "defesaPenalti" || action.attr === "defesaFalta")
                 return {
                     title: "Defesa do goleiro",
@@ -172,10 +196,10 @@ export function actionInfo(
             return {
                 title: "Saída do goleiro",
                 emoji: "🧤",
-                attr: null,
-                minimum: "Sem rolagem",
+                attr: "defesaGk",
+                minimum: "d12 fixo: 1–5 = −1; 6 = neutro; 7–12 = +1 na próxima defesa",
                 description:
-                    "deixou a posição entre as traves e avançou para participar da jogada. A saída oferece apoio ao time, mas deixa o gol desprotegido durante a movimentação. O ataque adversário pode aproveitar esse espaço na próxima finalização.",
+                    "avançou para fechar o ângulo do chute em 6/7 ou 7/7. O resultado do d12 modifica apenas a próxima defesa; a ficha permanece igual.",
             };
     }
 }
@@ -186,19 +210,19 @@ function nextStep(state: MatchState): string {
         return "Os capitães devem definir `/campeonato ordem-penaltis`; os cobradores e goleiros usam `/campeonato penalti`.";
     if (state.deadBall)
         return {
-            kickoff: "A bola volta ao meio. O time com a posse pode iniciar a construção com `/passe` ou `/correr`.",
+            kickoff: "A bola volta ao meio. O time com a posse pode iniciar a construção com `/passe tipo:Curto`.",
             throwin: "O time com a posse deve cobrar o lateral com `/bola-parada tipo:Lateral`.",
             goalkick: "O goleiro do time com a posse pode repor com `/goleiro tipo:Lançamento`.",
-            corner: "Há escanteio. Confira `/partida status`: este motor ainda não oferece um comando específico de cobrança de escanteio.",
+            corner: "O time com a posse deve cobrar com `/bola-parada tipo:Escanteio`.",
             fk: "O time com a posse deve cobrar a falta com `/bola-parada tipo:Falta`.",
             pen: "O cobrador do time com a posse deve usar `/bola-parada tipo:Pênalti`.",
         }[state.deadBall];
     if (state.possession === "npc")
         return "A posse passou ao adversário. A defesa pode reagir com `/defender`; confira `/partida status` para acompanhar quem está apto.";
     if (state.needsControl)
-        return `${state.ballHolder?.kind === "sheet" ? `<@${state.ballHolder.controllerId}>` : "Quem recebe"} deve usar ${state.aerial ? "`/cabeceio` para dominar, passar ou finalizar a bola alta" : "`/dominar` antes de continuar a jogada"}.`;
+        return `${state.ballHolder?.kind === "sheet" ? `<@${state.ballHolder.controllerId}>` : "Quem recebe"} deve usar ${state.aerial || state.hybridReception ? "`/dominar` ou `/cabeceio` (domínio, passe ou chute)" : "`/dominar` antes de continuar a jogada"}.`;
     if (state.phase === "await_dribble") return "O jogador com a bola deve concluir a disputa com `/drible`.";
-    return `O time com a posse pode continuar com passe, condução ou drible${state.sector >= 5 ? ", ou finalizar com o tipo de chute permitido neste setor" : ""}. Respeite o rodízio; consulte \`/partida status\` para ver quem está apto.`;
+    return `O time com a posse pode continuar com passe ou condução${state.sector >= 5 ? ", ou finalizar com o tipo de chute permitido neste setor" : ""}. Respeite o rodízio; consulte \`/partida status\` para ver quem está apto.`;
 }
 export function formatRpAction(
     action: DisplayAction,
@@ -211,8 +235,14 @@ export function formatRpAction(
     const info = actionInfo(action, before),
         user = sheet.discordId.startsWith("npc:") ? "NPC" : `<@${sheet.discordId}>`;
     let die = info.attr ? dieFor(sheet.dice, info.attr, onNaturalPosition(sheet.position, info.attr)) : null;
+    if (action.kind === "gkOut") die = 12;
     if (action.kind === "shot" && action.placed && die !== null) die = Math.min(die, DIE_MAX_PLACED_SHOT);
-    const bonus = info.attr ? skillBonus(sheet.skillId, info.attr, before.sector, action.kind === "shot" && action.placed) : 0;
+    const angle =
+        action.kind === "defense" && action.attr === "defesaGk" && before.keeperAngle?.side === "human" ? before.keeperAngle.modifier : 0;
+    const bonus =
+        action.kind === "gkOut"
+            ? 0
+            : (info.attr ? skillBonus(sheet.skillId, info.attr, before.sector, action.kind === "shot" && action.placed) : 0) + angle;
     const line = outcome.includes("\n") ? outcome.slice(outcome.indexOf("\n") + 1) : outcome;
     const next =
         options.next ??
@@ -232,8 +262,20 @@ export function formatRpAction(
         `⊹₊﹒›﹐ **Roll do usuário** ﹕ ${die === null ? "Sem rolagem" : `d${die}${bonus ? ` ${bonus > 0 ? "+" : ""}${bonus} de bônus` : ""} (atributo da ficha: d${sheet.dice[info.attr!]})`}`,
         `⊹₊﹒›﹐ **Requisito mínimo** ﹕ ${info.minimum}`,
         ...(options.rolled !== undefined ? [`⊹₊﹒›﹐ **Rolagem obtida** ﹕ ${options.rolled}`] : []),
-        ...(!options.pendingId && !options.awaitingRoll && line.trim() ? ["", `凌﹒›﹐ **Resultado** ﹕ ${line}`] : []),
-        ...(action.kind === "gkOut" && !options.awaitingRoll ? ["", "凌﹒›﹐ **Efeito** ﹕ Gol desprotegido."] : []),
+        ...((!options.pendingId || action.kind === "defense") && !options.awaitingRoll && line.trim()
+            ? ["", `凌﹒›﹐ **Resultado** ﹕ ${line}`]
+            : []),
+        ...(before.half !== after.half
+            ? ["", `**Fim do ${before.half === 1 ? "primeiro tempo" : "período"}. Saída do próximo período em 4/7, com passe curto.**`]
+            : []),
+        ...(after.lastAttack
+            ? [
+                  "",
+                  "**ÚLTIMO LANCE: o ataque continua até gol, defesa com posse ou recuperação adversária. Cobranças de escanteio, falta e pênalti continuam.**",
+              ]
+            : after.offensiveThisHalf === (after.actionsPerHalf ?? 21) - 1
+              ? ["", "**Atenção: o próximo lance é o último do período.**"]
+              : []),
         "",
         `໒ ${next}`,
         "",
@@ -255,9 +297,18 @@ export function rpActionEmbed(text: string): EmbedBuilder {
         .setFooter({ text: "Dreemy Champions · próxima ação indicada no lance" });
 }
 export function sampledActionTotal(action: DisplayAction, sheet: SheetView, state: MatchState, sample: number): number | null {
+    if (action.kind === "gkOut") return Math.floor(sample * 12) + 1;
+    if (action.kind === "headerSave") return action.shotTotal;
     const { attr } = actionInfo(action, state);
     if (!attr) return null;
     let faces = dieFor(sheet.dice, attr, onNaturalPosition(sheet.position, attr));
     if (action.kind === "shot" && action.placed) faces = Math.min(faces, DIE_MAX_PLACED_SHOT);
-    return Math.floor(sample * faces) + 1 + skillBonus(sheet.skillId, attr, state.sector, action.kind === "shot" && action.placed);
+    const angle =
+        action.kind === "defense" && action.attr === "defesaGk" && state.keeperAngle?.side === "human" ? state.keeperAngle.modifier : 0;
+    return Math.floor(sample * faces) + 1 + skillBonus(sheet.skillId, attr, state.sector, action.kind === "shot" && action.placed) + angle;
+}
+
+import { withRpBanner } from "./actionBanners";
+export function rpActionMessage(text: string) {
+    return withRpBanner(rpActionEmbed(text), text);
 }

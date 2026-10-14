@@ -6,8 +6,13 @@ export function narrate(state: MatchState, line: string): string {
     const posse = state.possession === "human" ? "posse nossa" : "posse do NPC";
     const extra = state.needsControl ? " · precisa dominar/cabecear" : "";
     const dead = state.deadBall ? ` · bola parada: ${state.deadBall}` : "";
+    const last = state.lastAttack
+        ? " · ÚLTIMO LANCE — ataque em conclusão"
+        : state.offensiveThisHalf === (state.actionsPerHalf ?? 21) - 1
+          ? " · próximo lance é o último"
+          : "";
     const end = state.phase === "ended" ? ` · fim (${state.endedReason ?? "—"})` : "";
-    return `**${score}** · ${clock} · ${posse}${extra}${dead}${end}\n${line}`;
+    return `**${score}** · ${clock} · ${posse}${extra}${dead}${last}${end}\n${line}`;
 }
 
 export const LINES = {

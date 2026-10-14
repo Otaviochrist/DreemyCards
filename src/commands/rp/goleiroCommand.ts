@@ -1,10 +1,12 @@
-import { rpActionEmbed, formatRpAction } from "../../rp/actionUi";
+import { rpActionMessage, formatRpAction } from "../../rp/actionUi";
 import { ChatInputCommandInteraction } from "discord.js";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
-import { applySetPiece } from "../../rp/engine";
+import { applyKeeperAngle, applySetPiece } from "../../rp/engine";
 import { persistAndReply, requireLive } from "../../rp/play";
 import { isStreetLiveId, mutateStreetMatch, rawStreetId, sideOf, streetStateOf } from "../../rp/streetMatch";
+import { actionRandom } from "../../rp/rollRandom";
+import { toSideView, fromSideView } from "../../rp/streetEngine";
 import { json } from "../../competitions/config";
 import { streetAct } from "../../rp/streetPlay";
 import { replyError } from "../../ui/theme";
@@ -29,36 +31,26 @@ export default class extends Command {
         if ("error" in ctx) return replyError(interaction, ctx.error);
         const tipo = interaction.options.getString("tipo", true);
         if (tipo === "sair") {
-            if (ctx.state.competition) {
-                await interaction.deferReply();
+            if (isStreetLiveId(ctx.liveId)) {
+                if (!interaction.deferred) await interaction.deferReply();
+                let text = "";
                 const saved = await mutateStreetMatch(client, rawStreetId(ctx.liveId), "live", (row) => {
-                    const state = streetStateOf(row),
-                        side = state ? sideOf(state, interaction.user.id) : null;
-                    if (!state?.competition || !side || state.competition.sheets[interaction.user.id]?.position !== "gk")
-                        return "Apenas o goleiro escalado pode sair do gol.";
-                    if (state.phase === "penalties" || state.phase === "ended" || state.pendingAction)
-                        return "Aguarde resolver a fase/lance pendente.";
-                    return { state: json({ ...state, gkOut: side === "away", competition: { ...state.competition, gkOutSide: side } }) };
+                    const state = streetStateOf(row);
+                    const side = state ? sideOf(state, interaction.user.id) : null;
+                    if (!state || !side) return "Você não está nesta partida.";
+                    const sheet = state.competition?.sheets[interaction.user.id] ?? ctx.sheet;
+                    const view = toSideView(state, side);
+                    const result = applyKeeperAngle(view, sheet, actionRandom);
+                    if (!result.ok) return result.error;
+                    text = formatRpAction({ kind: "gkOut" }, sheet, view, result.state, result.text);
+                    return { state: json(fromSideView(result.state, side, state)) };
                 });
                 if (!saved.ok) return replyError(interaction, saved.error);
-                const next = streetStateOf(saved.row);
-                return interaction.editReply({
-                    embeds: [
-                        rpActionEmbed(
-                            formatRpAction(
-                                { kind: "gkOut" },
-                                ctx.state.competition.sheets[interaction.user.id] ?? ctx.sheet,
-                                ctx.state,
-                                next ?? ctx.state,
-                                "Goleiro saiu do gol.",
-                            ),
-                        ),
-                    ],
-                    allowedMentions: { parse: [] },
-                });
+                return interaction.editReply({ attachments: [], ...rpActionMessage(text), components: [], allowedMentions: { parse: [] } });
             }
-            const next = { ...ctx.state, gkOut: true };
-            return persistAndReply(client, interaction, ctx.liveId, next, "Goleiro saiu do gol.");
+            const result = applyKeeperAngle(ctx.state, ctx.sheet, actionRandom);
+            if (!result.ok) return replyError(interaction, result.error);
+            return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
         }
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "setPiece", piece: "gkLaunch" });
         const result = applySetPiece(ctx.state, ctx.sheet, "gkLaunch");
