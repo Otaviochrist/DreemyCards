@@ -1,0 +1,5 @@
+[
+  "src/competitions/playerRankings.ts",
+  "tests/competition-rankings.test.ts",
+  "docs/competicao-rankings.md"
+]

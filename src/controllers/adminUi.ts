@@ -9,6 +9,7 @@ import {
 } from "discord.js";
 import { version } from "../../package.json";
 import { BRAND, COLORS } from "../ui/theme";
+import { competitionCreateModal } from "./competitionCreateUi";
 
 export const ADMIN_SELECT = "admin:select";
 export const ADMIN_MODAL_PREFIX = "admin:modal:";
@@ -17,8 +18,8 @@ export const ADMIN_CANCEL_PREFIX = "admin:cancel:";
 export const ADMIN_PANEL_MS = 600_000;
 
 export const ADMIN_ACTIONS = {
-    competicao_criar: { label: "Criar competição", description: "Liga, mata-mata ou grupos em rascunho" },
-    competicao_gerenciar: { label: "Gerenciar competições", description: "Todas as ações: regras, jogos, vagas, fases e premiação" },
+    competicao_criar: { label: "Criar competição", description: "Escolher uma competição predefinida no código" },
+    competicao_gerenciar: { label: "Gerenciar competições", description: "Configurar por etapas, rodadas, partidas e encerramento" },
     competicao_npc: { label: "Cadastrar clube NPC", description: "Clube estrangeiro com escudo, sem orçamento" },
     economia_temporada: { label: "Temporada financeira", description: "Abrir ou encerrar temporada e contratos" },
     economia_janela: { label: "Janela de transferências", description: "Abrir ou fechar negociações entre clubes" },
@@ -94,13 +95,7 @@ function modal(action: AdminAction, title: string, rows: ActionRowBuilder<TextIn
 export function adminModalFor(action: AdminAction): ModalBuilder | null {
     switch (action) {
         case "competicao_criar":
-            return modal(action, "Criar competição", [
-                input("nome", "Nome da competição"),
-                input("temporada", "Temporada/edição"),
-                input("formato", "Formato: liga, copa ou grupos"),
-                input("canal", "ID do canal de jogos e tabela"),
-                input("negociacoes", "ID do canal de negociações", false),
-            ]);
+            return competitionCreateModal(`${ADMIN_MODAL_PREFIX}${action}`);
         case "competicao_npc":
             return modal(action, "Clube estrangeiro NPC", [input("nome", "Nome do clube"), input("escudo", "URL https do escudo")]);
         case "competicao_gerenciar":

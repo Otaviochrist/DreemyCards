@@ -12,7 +12,13 @@ export async function liveForUser(
     if (street && streetState) return { liveId: streetLiveId(street.uuid), state: streetState, clubId: "", street: true };
     const member = await client.prisma.dreemyrp_members.findFirst({ where: { discordId, leftAt: null } });
     if (!member) return null;
-    const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: member.clubId } });
+    const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: member.clubId }, orderBy: { updatedAt: "desc" } });
     if (!live) return null;
-    return { liveId: live.uuid, state: parseState(live.state), clubId: member.clubId };
+    const state = parseState(live.state) as MatchState & { bridgeStreetId?: string };
+    if (state.bridgeStreetId) {
+        const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
+        const saved = row ? streetStateOf(row) : null;
+        if (row && saved) return { liveId: streetLiveId(row.uuid), state: saved, clubId: member.clubId, street: true };
+    }
+    return { liveId: live.uuid, state, clubId: member.clubId };
 }

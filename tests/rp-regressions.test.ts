@@ -39,7 +39,7 @@ it("permits heading a throw-in reception, but rejects ordinary ground balls", ()
     expect(lateral.ok).toBe(true);
     if (!lateral.ok) return;
     expect(lateral.state).toMatchObject({ sector: 6, hybridReception: true, aerial: false, needsControl: true });
-    expect(applyHeader({ ...lateral.state, lastActorKey: null }, attacker, "dominio", draws(0.8, 0), defender).ok).toBe(true);
+    expect(applyHeader({ ...lateral.state, lastActorKey: null }, attacker, "dominio", draws(0.8, 0.3), defender).ok).toBe(true);
     expect(applyHeader(base({ needsControl: true, aerial: false }), attacker, "dominio").ok).toBe(false);
 });
 it.each(["short", "long"] as const)("rejects a %s pass instead of a lateral", (pass) => {
@@ -51,7 +51,7 @@ it("requires the exact restart and short pass for kickoff", () => {
     const state = base({ deadBall: "kickoff", ballHolder: null });
     expect(applyRun(state, attacker).ok).toBe(false);
     expect(applyPass(state, attacker, "long", null).ok).toBe(false);
-    expect(applyPass(state, attacker, "short", null, draws(0.8, 0)).ok).toBe(true);
+    expect(applyPass(state, attacker, "short", null, draws(0.8, 0.3)).ok).toBe(true);
     expect(applySetPiece(base(), attacker, "throwin").ok).toBe(false);
     expect(applySetPiece(base({ deadBall: "throwin" }), attacker, "fk").ok).toBe(false);
     expect(applySetPiece(base({ possession: "npc", deadBall: "throwin" }), attacker, "throwin").ok).toBe(false);
@@ -70,9 +70,9 @@ it("requires running, then a human tackle against dribble, without another clock
     if (!run.ok) return;
     expect(run.state).toMatchObject({ phase: "await_dribble", offensiveThisHalf: 1 });
     expect(applyPass(run.state, attacker, "short", null).ok).toBe(false);
-    const win = applyDribble(run.state, attacker, "caneta", draws(0.9, 0), defender);
+    const win = applyDribble(run.state, attacker, "caneta", draws(0.9, 0.3), defender);
     const loss = applyDribble(run.state, attacker, "caneta", draws(0.5, 0.9), defender);
-    const fail = applyDribble(run.state, attacker, "caneta", draws(0), defender);
+    const fail = applyDribble(run.state, attacker, "caneta", draws(0, 0.3), defender);
     for (const result of [win, loss, fail]) {
         expect(result.ok).toBe(true);
         if (result.ok) expect(result.state.offensiveThisHalf).toBe(1);
@@ -91,7 +91,7 @@ it("queues a second human save after the aerial duel, retaining the fixed shot",
     const state = base({ sector: 6, needsControl: true, aerial: true, offensiveThisHalf: 20, half: 2 });
     const pending = withPending(state, { side: "away", sheet: defender }, "a", { kind: "header", header: "chute" });
     pending.pendingAction!.attackSample = 0.9;
-    const first = resolveStreetPending(pending, attacker, defender, "desarme", draws(0), Date.now(), null, {
+    const first = resolveStreetPending(pending, attacker, defender, "desarme", draws(0.3), Date.now(), null, {
         side: "away",
         sheet: defender,
     });
@@ -156,7 +156,7 @@ it.each([
         attacker,
         false,
         false,
-        draws(0.6, 0.6),
+        draws(0.99, 0.99),
         defender,
     );
     expect(result.ok).toBe(true);
@@ -171,7 +171,7 @@ it("does not add the angle modifier to penalty saves", () => {
     const plain = applySetPiece({ ...state, keeperAngle: undefined }, attacker, "pen", draws(0.6, 0.6), defender);
     const angle = applySetPiece(state, attacker, "pen", draws(0.6, 0.6), defender);
     expect(angle.ok).toBe(true);
-    if (angle.ok && plain.ok) expect(angle.state).toEqual(plain.state);
+    if (angle.ok && plain.ok) expect({ ...angle.state, lastActionAt: plain.state.lastActionAt }).toEqual(plain.state);
 });
 it("mirrors and restores the goalkeeper modifier with team views", () => {
     const state = base({ keeperAngle: { side: "npc", modifier: 1 } });
@@ -202,7 +202,7 @@ it("retains the last attack and corner until the subsequent held save", () => {
 });
 it("keeps a sector-5 last pass and control alive until possession is lost", () => {
     const state = base({ sector: 5, half: 2, offensiveThisHalf: 20 });
-    const pass = applyPass(state, attacker, "short", null, draws(0.9, 0), defender);
+    const pass = applyPass(state, attacker, "short", null, draws(0.9, 0.3), defender);
     if (!pass.ok) throw new Error(pass.error);
     expect(pass.state).toMatchObject({ lastAttack: true, needsControl: true, phase: "await_control" });
     const lost = applyControl({ ...pass.state, lastActorKey: null }, attacker, () => 0);
@@ -211,7 +211,7 @@ it("keeps a sector-5 last pass and control alive until possession is lost", () =
 });
 it("announces halftime and leaves an intact second-half kickoff at sector 4", () => {
     const state = base({ sector: 3, offensiveThisHalf: 20 });
-    const result = applyPass(state, attacker, "short", null, draws(0.9, 0), defender);
+    const result = applyPass(state, attacker, "short", null, draws(0.9, 0.3), defender);
     if (!result.ok) throw new Error(result.error);
     const after = fromSideView(result.state, "home", state);
     expect(after).toMatchObject({ half: 2, sector: 4, deadBall: "kickoff", possession: "npc", needsControl: false, offensiveThisHalf: 0 });
@@ -227,7 +227,7 @@ it("finishes the dribble response before closing a last run started below sector
     const run = applyRun(state, attacker, draws(0.9));
     if (!run.ok) throw new Error(run.error);
     expect(run.state).toMatchObject({ phase: "await_dribble", offensiveThisHalf: 21, runStartSector: 4 });
-    const dribble = applyDribble(run.state, attacker, "caneta", draws(0.9, 0), defender);
+    const dribble = applyDribble(run.state, attacker, "caneta", draws(0.9, 0.3), defender);
     if (!dribble.ok) throw new Error(dribble.error);
     expect(dribble.state).toMatchObject({ phase: "ended", offensiveThisHalf: 21 });
 });
@@ -241,7 +241,7 @@ it("uses the same tackle roll for its foul check and the dribble opposition", ()
     const state = base({ phase: "await_dribble", sector: 5, offensiveThisHalf: 1 });
     const pending = withPending(state, { side: "away", sheet: defender }, "a", { kind: "dribble", dribble: "caneta" });
     pending.pendingAction!.attackSample = 0.9;
-    const result = resolveStreetPending(pending, attacker, defender, "carrinho", draws(0.3));
+    const result = resolveStreetPending(pending, attacker, defender, "carrinho", draws(0.6));
     if (!result.ok) throw new Error(result.error);
-    expect(result.state).toMatchObject({ possession: "human", phase: "open", offensiveThisHalf: 1 });
+    expect(result.state).toMatchObject({ possession: "human", phase: "open", offensiveThisHalf: 2 });
 });

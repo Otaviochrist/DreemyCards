@@ -1,22 +1,18 @@
-import { formatRpAction, sampledActionTotal, rpActionEmbed } from "../rp/actionUi";
+import { newNarration } from "../rp/narration";
+import { narrationButtons } from "../rp/narrationUi";
+import { workflowOf } from "./workflowState";
+import { advanceBotAction } from "../rp/streetBots";
+import { activeHumans, activeBots, withStreetBots, botById } from "../rp/streetRoster";
+import { isSentOff } from "../rp/discipline";
+import { rpActionEmbed } from "../rp/actionUi";
 import type DreemyClient from "../client";
 import type { PrismaClient } from "@prisma/client";
 import { WO_MS, type RpSkillId } from "../config/rp";
-import { financialTransaction, type Tx } from "../economy/wallet";
+import { financialTransaction, ledger, type Tx } from "../economy/wallet";
 import { applyFitness } from "../rp/engine";
 import { parseDice, parseTrained } from "../rp/store";
-import {
-    fromSideView,
-    oppositionAttr,
-    runStreetAction,
-    sideInPossession,
-    streetDefenderFor,
-    toSideView,
-    withPending,
-    streetText,
-    engineLine,
-} from "../rp/streetEngine";
-import { emptyDice, streetKickoffState, type SheetView, type StreetAction, type StreetMatchState, type StreetSide } from "../rp/types";
+import { streetText } from "../rp/streetEngine";
+import { emptyDice, streetKickoffState, type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
 import { configOf, json } from "./config";
 import { edition, queue } from "./service";
 import { settleFixture, type FixtureLineup, type LineupSide } from "./settlement";
@@ -34,21 +30,19 @@ export function npcSheet(side: StreetSide, index: number, strength: number): She
     };
 }
 export function matchSheet(state: StreetMatchState, id: string): SheetView | null {
-    const frozen = state.competition?.sheets[id];
-    if (frozen) return frozen;
-    const match = /^npc:(home|away):(\d+)$/.exec(id);
-    return match && state.competition
-        ? npcSheet(match[1] as StreetSide, Number(match[2]), state.competition.npcConst[match[1] as StreetSide])
-        : null;
+    if (isSentOff(state, id)) return null;
+    const roster = withStreetBots(state, Object.values(state.competition?.sheets ?? {}));
+    return state.competition?.sheets[id] ?? botById(roster, id);
 }
 async function buildSide(tx: Tx, participantId: string, players: string[], ready: boolean): Promise<LineupSide> {
     const participant = await tx.dreemycompetitions_participants.findUniqueOrThrow({ where: { uuid: participantId } });
     const club = participant.clubId ? await tx.dreemyrp_clubs.findUnique({ where: { uuid: participant.clubId } }) : null;
-    if (!club?.ownerId) return { captain: "", players: [], sheets: [], resting: [], ready: true, clubId: participant.clubId };
+    const members = club ? await tx.dreemyrp_members.findMany({ where: { clubId: club.uuid, leftAt: null } }) : [];
+    if (!club || (!club.ownerId && members.length === 0))
+        return { captain: "", players: [], sheets: [], resting: [], ready: true, clubId: participant.clubId };
     if (players.length < 1 || players.length > 7 || new Set(players).size !== players.length)
         throw new Error("Escale de 1 a 7 humanos distintos; NPC completam as vagas.");
-    const members = await tx.dreemyrp_members.findMany({ where: { clubId: club.uuid, leftAt: null } }),
-        ids = new Set(members.map((m) => m.discordId));
+    const ids = new Set(members.map((m) => m.discordId));
     if (players.some((id) => !ids.has(id))) throw new Error("Todos os escalados devem pertencer ao clube agora.");
     const sheets = await tx.dreemyrp_sheets.findMany({ where: { discordId: { in: [...ids] } } });
     if (players.some((id) => !sheets.find((s) => s.discordId === id) || sheets.find((s) => s.discordId === id)!.injuryGames > 0))
@@ -66,7 +60,7 @@ async function buildSide(tx: Tx, participantId: string, players: string[], ready
         };
     });
     return {
-        captain: club.ownerId,
+        captain: club.ownerId || members[0]?.discordId || "",
         players,
         sheets: views,
         resting: sheets
@@ -83,6 +77,7 @@ export async function setLineup(
     fixtureId: string,
     players: string[],
     confirm: boolean,
+    override?: { staff: boolean; side: StreetSide },
 ) {
     return financialTransaction(
         db,
@@ -91,6 +86,9 @@ export async function setLineup(
                 e = await edition(tx, f.editionId, guildId);
             if (!["open", "review"].includes(e.status) || !["scheduled", "lobby"].includes(f.status) || e.stage !== f.stage)
                 throw new Error("Jogo não está disponível para escalação.");
+            const flow = workflowOf(e.workflow);
+            if (flow.version === 1 && (flow.activeRound === 0 || f.round > flow.activeRound))
+                throw new Error("A rodada ainda não foi liberada pela staff.");
             if (f.scheduledAt && f.scheduledAt > new Date()) throw new Error("O jogo só pode iniciar na data marcada pela staff.");
             if (
                 f.leg === 2 &&
@@ -104,22 +102,35 @@ export async function setLineup(
             const clubs = await tx.dreemyrp_clubs.findMany({
                 where: { uuid: { in: participants.flatMap((p) => (p.clubId ? [p.clubId] : [])) } },
             });
+            const clubMembers = await tx.dreemyrp_members.findMany({ where: { clubId: { in: clubs.map((c) => c.uuid) }, leftAt: null } });
             const side: StreetSide | null =
-                participants.find((p) => p.uuid === f.homeId)?.clubId === clubs.find((c) => c.ownerId === actorId)?.uuid
-                    ? "home"
-                    : participants.find((p) => p.uuid === f.awayId)?.clubId === clubs.find((c) => c.ownerId === actorId)?.uuid
-                      ? "away"
-                      : null;
-            if (!side) throw new Error("Só o capitão atual de um dos clubes pode escalar.");
+                override?.staff && ["home", "away"].includes(override.side)
+                    ? override.side
+                    : participants.find((p) => p.uuid === f.homeId)?.clubId === clubs.find((c) => c.ownerId === actorId)?.uuid
+                      ? "home"
+                      : participants.find((p) => p.uuid === f.awayId)?.clubId === clubs.find((c) => c.ownerId === actorId)?.uuid
+                        ? "away"
+                        : null;
+            if (!side) throw new Error("Só o capitão atual ou a staff autorizada pode escalar.");
             const lineup = f.lineup as FixtureLineup;
+            const selectedClub = participants.find((p) => p.uuid === (side === "home" ? f.homeId : f.awayId))?.clubId;
+            if (
+                override?.staff &&
+                !clubs.find((c) => c.uuid === selectedClub)?.ownerId &&
+                !clubMembers.some((m) => m.clubId === selectedClub)
+            )
+                throw new Error("Esse lado é totalmente bot; use a simulação entre bots.");
             if (f.readyDeadline && f.readyDeadline < new Date()) {
                 if (lineup.home) lineup.home.ready = false;
                 if (lineup.away) lineup.away.ready = false;
             }
             lineup[side] = await buildSide(tx, side === "home" ? f.homeId : f.awayId, players, confirm);
+            if (override?.staff)
+                await ledger(tx, "competition.lineup.staff", `competition:${e.uuid}`, 0n, actorId, { fixtureId, side, players, confirm });
             for (const name of ["home", "away"] as const) {
                 const team = participants.find((p) => p.uuid === (name === "home" ? f.homeId : f.awayId))!;
-                if (!clubs.find((c) => c.uuid === team.clubId)?.ownerId) lineup[name] = await buildSide(tx, team.uuid, [], true);
+                if (!clubs.find((c) => c.uuid === team.clubId)?.ownerId && !clubMembers.some((m) => m.clubId === team.clubId))
+                    lineup[name] = await buildSide(tx, team.uuid, [], true);
             }
             if (!lineup.home?.ready || !lineup.away?.ready) {
                 await tx.dreemycompetitions_fixtures.update({
@@ -131,7 +142,7 @@ export async function setLineup(
                             f.readyDeadline && f.readyDeadline > new Date() ? f.readyDeadline : new Date(Date.now() + 10 * 60_000),
                     },
                 });
-                return "Escalação salva. Ambos os capitães devem confirmar em até 10 minutos com /campeonato escalar confirmar:true.";
+                return "Escalação salva. Os dois capitães devem confirmar a prontidão no painel Competição em até 10 minutos.";
             }
             for (const name of ["home", "away"] as const) {
                 const original = lineup[name]!;
@@ -182,18 +193,20 @@ export async function setLineup(
                 lineup.away!.players,
                 away.npcConst,
             );
+            state.narration = newNarration(state.homePlayers, state.awayPlayers);
             state.competition = {
                 fixtureId: f.uuid,
                 guildId: e.guildId,
                 homeName: home.name,
                 awayName: away.name,
+                crestUrls: { home: home.crestUrl ?? undefined, away: away.crestUrl ?? undefined },
                 npcConst: { home: home.npcConst, away: away.npcConst },
                 sheets: Object.fromEntries([...lineup.home!.sheets, ...lineup.away!.sheets].map((s) => [s.discordId, s])),
                 decisive: !(e.format === "league" || (e.format === "groups" && f.stage === 0)) && (c.legs === 1 || f.leg === 2),
                 extraTime: c.extraTime,
                 baseline: { home: first?.awayGoals ?? 0, away: first?.homeGoals ?? 0 },
             };
-            await tx.dreemyrp_street_matches.create({
+            const liveMatch = await tx.dreemyrp_street_matches.create({
                 data: {
                     challengerId: actorId,
                     homeCaptain: state.homeCaptain,
@@ -202,7 +215,7 @@ export async function setLineup(
                     awayPlayers: state.awayPlayers,
                     npcConst: away.npcConst,
                     competitionFixtureId: f.uuid,
-                    state: json(state),
+                    state: json(withStreetBots(state, Object.values(state.competition.sheets))),
                     status: "live",
                     channelId: e.channelId,
                 },
@@ -212,21 +225,16 @@ export async function setLineup(
                 data: { status: "live", lineup: json(lineup), readyDeadline: null },
             });
             await queue(tx, `kickoff:${f.uuid}`, e.channelId, {
-                content: streetText(state, "Escalações confirmadas. Use os comandos de bola e /partida status."),
+                content: streetText(
+                    state,
+                    "Escalações confirmadas. Atribua narradores aos NPCs aliados antes do primeiro lance. Use /partida status para reabrir o painel.",
+                ),
+                components: [narrationButtons(liveMatch.uuid).toJSON()],
             });
             return "Partida oficial iniciada. Escalações congeladas; NPC completam as vagas.";
         },
         120_000,
     );
-}
-function npcAction(state: StreetMatchState): StreetAction {
-    if (state.phase === "await_dribble") return { kind: "dribble", dribble: "avancar" };
-    if (state.needsControl) return state.aerial ? { kind: "header", header: "dominio" } : { kind: "control" };
-    if (state.deadBall === "pen" || state.deadBall === "fk") return { kind: "setPiece", piece: state.deadBall };
-    if (state.deadBall === "corner") return { kind: "setPiece", piece: "corner" };
-    if (state.deadBall === "throwin") return { kind: "setPiece", piece: "throwin" };
-    if (state.deadBall === "goalkick") return { kind: "setPiece", piece: "gkLaunch" };
-    return state.sector >= 6 ? { kind: "shot", placed: false } : { kind: "pass", pass: "short" };
 }
 export async function advanceCompetition(client: DreemyClient, streetId: string): Promise<void> {
     await financialTransaction(
@@ -237,6 +245,7 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
             const f = await tx.dreemycompetitions_fixtures.findUnique({ where: { uuid: row.competitionFixtureId } }),
                 state = row.state as StreetMatchState;
             if (!f || ["done", "wo", "cancelled"].includes(f.status) || !state.competition) return;
+            Object.assign(state, withStreetBots(state, Object.values(state.competition.sheets)));
             let changed = false;
             const messages: string[] = [];
             const meta = state.competition;
@@ -269,18 +278,19 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
                         state.phase = "penalties";
                         state.endedReason = null;
                         const makeOrder = (side: StreetSide) => {
-                            const humans = side === "home" ? state.homePlayers : state.awayPlayers;
-                            return [...humans, ...Array.from({ length: 7 - humans.length }, (_, i) => `npc:${side}:${i}`)];
+                            return [...activeHumans(state, side), ...activeBots(state, side).map((s) => s.discordId)];
                         };
                         meta.shootout = {
                             orders: { home: makeOrder("home"), away: makeOrder("away") },
-                            ready: { home: state.homePlayers.length === 0, away: state.awayPlayers.length === 0 },
+                            ready: { home: activeHumans(state, "home").length === 0, away: activeHumans(state, "away").length === 0 },
                             kicks: [],
                             since: Date.now(),
                             pending: null,
                             winner: null,
                         };
-                        messages.push("Empate decisivo: pênaltis. Capitães confirmam ordem em /campeonato ordem-penaltis.");
+                        messages.push(
+                            "Empate decisivo: pênaltis. Capitães confirmam ordem em a ordem dos cobradores no painel Competição.",
+                        );
                     }
                     changed = true;
                 }
@@ -288,47 +298,14 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
             if (state.phase === "penalties" && meta.shootout) {
                 if (progressShootout(state)) {
                     changed = true;
-                    messages.push("Disputa de pênaltis atualizada. Consulte /campeonato jogo.");
+                    messages.push("Disputa de pênaltis atualizada. Consulte /competicao → Detalhes da partida.");
                 }
             }
-            for (let steps = 0; steps < 1 && state.phase !== "ended" && state.phase !== "penalties" && !state.pendingAction; steps++) {
-                const side = sideInPossession(state),
-                    humans = side === "home" ? state.homePlayers : state.awayPlayers;
-                if (humans.length) break;
-                const sheet = npcSheet(side, 1, meta.npcConst[side]),
-                    action = npcAction(state),
-                    view = {
-                        ...toSideView(state, side),
-                        lastActorKey: null,
-                        ballHolder: state.ballHolder ? { kind: "sheet" as const, sheetId: sheet.id, controllerId: sheet.discordId } : null,
-                    };
-                const defenderAttr = oppositionAttr(action),
-                    defender = defenderAttr ? streetDefenderFor(state, Object.values(meta.sheets), defenderAttr) : null;
-                const check = runStreetAction(view, sheet, action, () => 0.5);
-                if (!check.ok) break;
-                if (defender) {
-                    const pending = withPending(state, defender, sheet.discordId, action);
-                    pending.pendingAction!.attackSample = Math.random();
-                    Object.assign(state, pending);
-                    messages.push(
-                        formatRpAction(action, sheet, view, view, "", {
-                            pendingId: defender.sheet.discordId,
-                            rolled: sampledActionTotal(action, sheet, view, pending.pendingAction!.attackSample) ?? undefined,
-                            scoreboard: streetText(state, "").trim(),
-                        }),
-                    );
-                    changed = true;
-                    break;
-                }
-                const result = runStreetAction(view, sheet, action);
-                if (!result.ok) break;
-                Object.assign(state, fromSideView(result.state, side, state));
+            const botStep = advanceBotAction(state, Object.values(meta.sheets));
+            if (botStep) {
+                Object.assign(state, botStep.state);
                 changed = true;
-                messages.push(
-                    formatRpAction(action, sheet, view, result.state, engineLine(result.text), {
-                        scoreboard: streetText(state, "").trim(),
-                    }),
-                );
+                messages.push(botStep.text);
             }
             if (state.phase === "ended" && state.endedReason === "fulltime") {
                 const tied = state.humanGoals + meta.baseline.home === state.npcGoals + meta.baseline.away;
@@ -342,7 +319,9 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
                         "system",
                         "Partida oficial disputada.",
                         true,
+                        state,
                     );
+                    if (state.overview) state.overview.ready = true;
                     changed = true;
                 }
             }

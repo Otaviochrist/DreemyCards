@@ -1,3 +1,4 @@
+import { workflowOf } from "./workflowState";
 import {
     ActionRowBuilder,
     AttachmentBuilder,
@@ -57,7 +58,11 @@ export async function tablePayload(client: DreemyClient, id: string, guildId: st
     const teams = data.teams.filter((t) => t.entryStage === 0 && (e.format !== "groups" || t.group === group)),
         games = data.games.filter((f) => f.stage === 0 && (e.format !== "groups" || f.group === group));
     const rows = standings(teams, games, data.config),
-        round = Math.max(1, ...games.filter((f) => ["done", "wo", "live"].includes(f.status)).map((f) => f.round));
+        round = Math.max(
+            workflowOf(e.workflow).activeRound,
+            1,
+            ...games.filter((f) => ["done", "wo", "live"].includes(f.status)).map((f) => f.round),
+        );
     const image = await competitionTable({
         title: `TABELA ${e.name}`,
         subtitle: `${e.season}${e.format === "groups" ? ` · GRUPO ${group + 1}` : ""}`,
@@ -125,10 +130,12 @@ export async function handleCompetitionButton(client: DreemyClient, interaction:
     }
     const [, action, id, pageRaw] = interaction.customId.split(":"),
         page = Number(pageRaw) || 0;
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const privateAdminView = isAdminInteraction(interaction) && interaction.message.flags.has(MessageFlags.Ephemeral);
+    if (privateAdminView) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    else await interaction.deferReply();
     try {
         const data = await snapshot(client.prisma, id, interaction.guildId);
-        if (data.edition.status === "draft" && !isAdminInteraction(interaction)) throw new Error("Rascunho exclusivo da staff.");
+        if (data.edition.status === "draft" && !privateAdminView) throw new Error("Rascunho exclusivo da staff.");
         await interaction.editReply(
             action === "games"
                 ? await gamesPayload(client, id, interaction.guildId, page)

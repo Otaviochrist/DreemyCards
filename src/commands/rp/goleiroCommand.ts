@@ -1,10 +1,12 @@
+import { actingId, selectedActor } from "../../rp/actorContext";
+import { canControl, characterSide } from "../../rp/narration";
 import { rpActionMessage, formatRpAction } from "../../rp/actionUi";
 import { ChatInputCommandInteraction } from "discord.js";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { applyKeeperAngle, applySetPiece } from "../../rp/engine";
 import { persistAndReply, requireLive } from "../../rp/play";
-import { isStreetLiveId, mutateStreetMatch, rawStreetId, sideOf, streetStateOf } from "../../rp/streetMatch";
+import { isStreetLiveId, mutateStreetMatch, rawStreetId, streetStateOf } from "../../rp/streetMatch";
 import { actionRandom } from "../../rp/rollRandom";
 import { toSideView, fromSideView } from "../../rp/streetEngine";
 import { json } from "../../competitions/config";
@@ -36,9 +38,16 @@ export default class extends Command {
                 let text = "";
                 const saved = await mutateStreetMatch(client, rawStreetId(ctx.liveId), "live", (row) => {
                     const state = streetStateOf(row);
-                    const side = state ? sideOf(state, interaction.user.id) : null;
+                    const side = state ? characterSide(state, actingId(interaction.user.id)) : null;
+                    const selected = selectedActor();
+                    if (
+                        selected &&
+                        state &&
+                        (selected.revision !== state.narration?.revision || !canControl(state, interaction.user.id, selected.characterId))
+                    )
+                        return "A atribuição mudou. Envie o comando novamente.";
                     if (!state || !side) return "Você não está nesta partida.";
-                    const sheet = state.competition?.sheets[interaction.user.id] ?? ctx.sheet;
+                    const sheet = ctx.sheet;
                     const view = toSideView(state, side);
                     const result = applyKeeperAngle(view, sheet, actionRandom);
                     if (!result.ok) return result.error;

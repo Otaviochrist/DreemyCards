@@ -1,3 +1,8 @@
+import { chooseActor, handleActorSelection } from "../rp/actorSelection";
+import { handleOverview, OVERVIEW_PREFIX } from "../rp/overviewUi";
+import { handleNarration } from "../rp/narrationUi";
+import { WIZARD_PREFIX, handleCompetitionWizard } from "../controllers/competitionWizard";
+import { handlePlayerCompetitionPanel, PLAYER_PANEL_PREFIX } from "../competitions/playerPanel";
 import { announceRpRoll, handleRpRoll, RP_ROLL_PREFIX } from "../rp/rollFlow";
 import { COMPETITION_ADMIN_PREFIX, handleCompetitionAdminPanel } from "../controllers/competitionAdminPanel";
 import { Interaction } from "discord.js";
@@ -72,6 +77,7 @@ export default class InteractionCreateEvent {
                     }
                 }
 
+                if (await chooseActor(this.client, interaction, command)) return;
                 if (await announceRpRoll(this.client, interaction, command)) return;
                 await command.handleExecution(this.client, interaction);
             } catch (error) {
@@ -85,6 +91,20 @@ export default class InteractionCreateEvent {
             return;
         }
 
+        if (interaction.isButton() && interaction.customId.startsWith(OVERVIEW_PREFIX)) {
+            await handleOverview(this.client, interaction);
+            return;
+        }
+        if (await handleNarration(this.client, interaction)) return;
+        if (await handleActorSelection(this.client, interaction)) return;
+
+        if (
+            (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) &&
+            (interaction.customId.startsWith(PLAYER_PANEL_PREFIX) || interaction.customId.startsWith("competicao:help:"))
+        ) {
+            await handlePlayerCompetitionPanel(this.client, interaction);
+            return;
+        }
         if (interaction.isButton() && interaction.customId.startsWith(RP_ROLL_PREFIX)) {
             await handleRpRoll(this.client, interaction);
             return;
@@ -96,6 +116,13 @@ export default class InteractionCreateEvent {
                 if (!isExpiredInteractionError(error)) console.error("Erro no painel de competição:", error);
                 await safeReplyError(interaction, MESSAGES.generic);
             }
+            return;
+        }
+        if (
+            (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) &&
+            interaction.customId.startsWith(WIZARD_PREFIX)
+        ) {
+            await handleCompetitionWizard(this.client, interaction);
             return;
         }
         if (

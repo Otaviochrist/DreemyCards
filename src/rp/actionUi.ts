@@ -1,14 +1,15 @@
+import { characterLabel } from "./narration";
 import { EmbedBuilder } from "discord.js";
 import { COLORS } from "../ui/theme";
 import type { ChatInputCommandInteraction } from "discord.js";
 import { DIE_MAX_PLACED_SHOT, DRIBBLE_STARS, MINIMA, RP_ATTR_LABEL, type RpAttr } from "../config/rp";
-import { dieFor, onNaturalPosition, shotMin, skillBonus } from "./dice";
+import { effectiveDie, totalRoll, dieFor, onNaturalPosition, shotMin, skillBonus } from "./dice";
 import { narrate } from "./templates";
 import type { MatchState, SheetView, StreetAction } from "./types";
 
 export type DisplayAction =
     | StreetAction
-    | { kind: "defense"; defense: "desarme" | "bloqueio" | "carrinho"; attr?: RpAttr }
+    | { kind: "defense"; defense: "desarme" | "carrinho"; attr?: RpAttr }
     | { kind: "gkOut" }
     | { kind: "shootout"; defend: boolean };
 export function actionFromInteraction(i: ChatInputCommandInteraction): DisplayAction | null {
@@ -33,7 +34,7 @@ export function actionFromInteraction(i: ChatInputCommandInteraction): DisplayAc
         case "goleiro":
             return type === "sair" ? { kind: "gkOut" } : { kind: "setPiece", piece: "gkLaunch" };
         case "defender":
-            return { kind: "defense", defense: type as "desarme" | "bloqueio" | "carrinho" };
+            return { kind: "defense", defense: type === "carrinho" ? "carrinho" : "desarme" };
         default:
             return null;
     }
@@ -173,13 +174,13 @@ export function actionInfo(
                     description: `acompanhou a preparação da finalização ${place} e se posicionou para fechar o ângulo. Ajustou a base e procurou ler a direção da bola antes de reagir, tentando impedir que o chute encontrasse o gol. Sua rolagem será comparada à finalização já registrada do adversário para definir o resultado do duelo.`,
                 };
             return {
-                title: action.defense === "carrinho" ? "Carrinho" : action.defense === "bloqueio" ? "Bloqueio" : "Desarme",
+                title: action.defense === "carrinho" ? "Carrinho" : "Desarme",
                 emoji: "🛡️",
                 attr: action.attr ?? "desarme",
                 minimum:
                     action.defense === "carrinho"
-                        ? `${MINIMA.carrinho} para evitar falta; disputa contra o ataque`
-                        : "Disputa contra a rolagem do ataque",
+                        ? `7 para evitar falta; consome 1 ação extra, sem bônus no duelo`
+                        : "1–3: falta; 4+: disputa contra o ataque",
                 description: `leu a movimentação do adversário ${place} e tentou interromper a jogada com ${action.defense}. Aproximou-se no momento do contato, buscando recuperar a bola ou fechar a trajetória antes que o ataque progredisse. Uma abordagem mal executada pode deixar espaço ou provocar uma falta.`,
             };
         case "shootout":
@@ -197,7 +198,7 @@ export function actionInfo(
                 title: "Saída do goleiro",
                 emoji: "🧤",
                 attr: "defesaGk",
-                minimum: "d12 fixo: 1–5 = −1; 6 = neutro; 7–12 = +1 na próxima defesa",
+                minimum: "d12 fixo: 1–5 = −1; 6 = neutro; 7–12 = +1 face na próxima defesa",
                 description:
                     "avançou para fechar o ângulo do chute em 6/7 ou 7/7. O resultado do d12 modifica apenas a próxima defesa; a ficha permanece igual.",
             };
@@ -207,7 +208,7 @@ function nextStep(state: MatchState): string {
     if (state.phase === "ended")
         return "Este período/jogo terminou. Confira `/partida status` para acompanhar a continuação ou o resultado.";
     if (state.phase === "penalties")
-        return "Os capitães devem definir `/campeonato ordem-penaltis`; os cobradores e goleiros usam `/campeonato penalti`.";
+        return "Os capitães devem definir `/competicao → Ordem dos pênaltis`; os cobradores e goleiros usam `/competicao → Disputa de pênaltis`.";
     if (state.deadBall)
         return {
             kickoff: "A bola volta ao meio. O time com a posse pode iniciar a construção com `/passe tipo:Curto`.",
@@ -220,7 +221,7 @@ function nextStep(state: MatchState): string {
     if (state.possession === "npc")
         return "A posse passou ao adversário. A defesa pode reagir com `/defender`; confira `/partida status` para acompanhar quem está apto.";
     if (state.needsControl)
-        return `${state.ballHolder?.kind === "sheet" ? `<@${state.ballHolder.controllerId}>` : "Quem recebe"} deve usar ${state.aerial || state.hybridReception ? "`/dominar` ou `/cabeceio` (domínio, passe ou chute)" : "`/dominar` antes de continuar a jogada"}.`;
+        return `${state.ballHolder?.kind === "sheet" ? characterLabel(state.ballHolder.controllerId) : "Quem recebe"} deve usar ${state.aerial || state.hybridReception ? "`/dominar` ou `/cabeceio` (domínio, passe ou chute)" : "`/dominar` antes de continuar a jogada"}.`;
     if (state.phase === "await_dribble") return "O jogador com a bola deve concluir a disputa com `/drible`.";
     return `O time com a posse pode continuar com passe ou condução${state.sector >= 5 ? ", ou finalizar com o tipo de chute permitido neste setor" : ""}. Respeite o rodízio; consulte \`/partida status\` para ver quem está apto.`;
 }
@@ -233,12 +234,14 @@ export function formatRpAction(
     options: { pendingId?: string; scoreboard?: string; test?: boolean; awaitingRoll?: boolean; rolled?: number; next?: string } = {},
 ): string {
     const info = actionInfo(action, before),
-        user = sheet.discordId.startsWith("npc:") ? "NPC" : `<@${sheet.discordId}>`;
+        user = characterLabel(sheet.discordId);
     let die = info.attr ? dieFor(sheet.dice, info.attr, onNaturalPosition(sheet.position, info.attr)) : null;
     if (action.kind === "gkOut") die = 12;
     if (action.kind === "shot" && action.placed && die !== null) die = Math.min(die, DIE_MAX_PLACED_SHOT);
     const angle =
-        action.kind === "defense" && action.attr === "defesaGk" && before.keeperAngle?.side === "human" ? before.keeperAngle.modifier : 0;
+        action.kind === "defense" && (action.attr === "defesaGk" || action.attr === "defesaFalta") && before.keeperAngle?.side === "human"
+            ? before.keeperAngle.modifier
+            : 0;
     const bonus =
         action.kind === "gkOut"
             ? 0
@@ -249,7 +252,9 @@ export function formatRpAction(
         (options.awaitingRoll
             ? `${user} deve clicar em **Rolar**. Nenhum dado foi rolado e nenhum resultado foi definido ainda.`
             : options.pendingId
-              ? `<@${options.pendingId}> deve reagir com \`/defender\` ou pelos botões abaixo em até 3 minutos. Depois, um companheiro pode clicar para rolar no seu lugar. A rolagem do ataque já foi registrada; o resultado aguarda a rolagem da oposição.`
+              ? options.pendingId.startsWith("npc:")
+                  ? `${characterLabel(options.pendingId)} aguarda narrador. O capitão ou administrador deve atribuir alguém pelos botões de /partida status. A rolagem do ataque permanece registrada.`
+                  : `${characterLabel(options.pendingId)} deve reagir com \`/defender\` ou pelos botões abaixo com a ficha indicada. Para NPCs, somente o narrador atribuído pode agir; se estiver ausente, o capitão deve substituí-lo. Para fichas humanas, um companheiro pode assumir após 3 minutos. A rolagem do ataque já foi registrada; o resultado aguarda a rolagem da oposição.`
               : nextStep(after));
     const rows = [
         `**ˋ﹒ ${info.emoji} ੭ . ${info.title} — ${user} ര ㆍ◜**`,
@@ -259,7 +264,7 @@ export function formatRpAction(
         `ㅤㅤㅤıll ．𝐈nformações ㆍ${user}．`,
         "",
         `⊹₊﹒›﹐ **Atributo usado** ﹕ ${info.attr ? RP_ATTR_LABEL[info.attr] : "Não se aplica"}`,
-        `⊹₊﹒›﹐ **Roll do usuário** ﹕ ${die === null ? "Sem rolagem" : `d${die}${bonus ? ` ${bonus > 0 ? "+" : ""}${bonus} de bônus` : ""} (atributo da ficha: d${sheet.dice[info.attr!]})`}`,
+        `⊹₊﹒›﹐ **Roll do usuário** ﹕ ${die === null ? "Sem rolagem" : `d${effectiveDie(die, bonus)}${bonus ? ` (${bonus > 0 ? "+" : ""}${bonus} faces)` : ""} (atributo da ficha: d${sheet.dice[info.attr!]})`}`,
         `⊹₊﹒›﹐ **Requisito mínimo** ﹕ ${info.minimum}`,
         ...(options.rolled !== undefined ? [`⊹₊﹒›﹐ **Rolagem obtida** ﹕ ${options.rolled}`] : []),
         ...((!options.pendingId || action.kind === "defense") && !options.awaitingRoll && line.trim()
@@ -304,8 +309,11 @@ export function sampledActionTotal(action: DisplayAction, sheet: SheetView, stat
     let faces = dieFor(sheet.dice, attr, onNaturalPosition(sheet.position, attr));
     if (action.kind === "shot" && action.placed) faces = Math.min(faces, DIE_MAX_PLACED_SHOT);
     const angle =
-        action.kind === "defense" && action.attr === "defesaGk" && state.keeperAngle?.side === "human" ? state.keeperAngle.modifier : 0;
-    return Math.floor(sample * faces) + 1 + skillBonus(sheet.skillId, attr, state.sector, action.kind === "shot" && action.placed) + angle;
+        action.kind === "defense" && (action.attr === "defesaGk" || action.attr === "defesaFalta") && state.keeperAngle?.side === "human"
+            ? state.keeperAngle.modifier
+            : 0;
+    return totalRoll(faces, skillBonus(sheet.skillId, attr, state.sector, action.kind === "shot" && action.placed) + angle, () => sample)
+        .total;
 }
 
 import { withRpBanner } from "./actionBanners";

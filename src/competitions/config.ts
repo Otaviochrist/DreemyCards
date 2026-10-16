@@ -4,13 +4,15 @@ export type CompetitionFormat = "league" | "knockout" | "groups";
 export type Destination = { kind: "competition" | "division" | "phase"; name: string; editionId?: string; phase?: string };
 export type Zone = { id: string; name: string; color: string; from: number; to: number; destination?: Destination };
 export type CompetitionConfig = {
+    preset?: "brasileirao";
     turns: 1 | 2;
     legs: 1 | 2;
     extraTime: boolean;
     groups: number;
     advancePerGroup: number;
     zones: Zone[];
-    prizes: { position: number; amount: string }[];
+    prizes: { position: number; amount: string; salary?: string }[];
+    tieCriteria?: ("won" | "gd" | "gf")[];
     tieBreakOrder: string[];
 };
 export type StaffActor = { id: string; guildId: string; staff: boolean };
@@ -37,6 +39,7 @@ export function httpsUrl(value: string): string {
     return parsed.toString();
 }
 export function validateConfig(c: CompetitionConfig): void {
+    if (c.preset !== undefined && c.preset !== "brasileirao") throw new Error("Modelo de competição inválido.");
     if (![1, 2].includes(c.turns) || ![1, 2].includes(c.legs) || typeof c.extraTime !== "boolean")
         throw new Error("Turnos/pernas: 1 ou 2; prorrogação: true ou false.");
     if (
@@ -78,10 +81,22 @@ export function validateConfig(c: CompetitionConfig): void {
             throw new Error("Destino precisa de tipo e nome válido.");
     }
     for (const p of c.prizes) {
-        if (!Number.isInteger(p.position) || p.position < 1 || p.position > 20 || positions.has(p.position) || !/^\d{1,15}$/.test(p.amount))
+        if (
+            !Number.isInteger(p.position) ||
+            p.position < 1 ||
+            p.position > 20 ||
+            positions.has(p.position) ||
+            !/^\d{1,15}$/.test(p.amount) ||
+            (p.salary !== undefined && !/^\d{1,15}$/.test(p.salary))
+        )
             throw new Error("Prêmios precisam de posição única 1–20 e valor em reais inteiros (string).");
         positions.add(p.position);
     }
+    if (
+        c.tieCriteria &&
+        (c.tieCriteria.length !== 3 || new Set(c.tieCriteria).size !== 3 || c.tieCriteria.some((key) => !["won", "gd", "gf"].includes(key)))
+    )
+        throw new Error("Desempates: vitórias, saldo e gols, em ordem sem repetições.");
     if (c.tieBreakOrder.some((id) => typeof id !== "string") || new Set(c.tieBreakOrder).size !== c.tieBreakOrder.length)
         throw new Error("Ordem de desempate precisa de IDs distintos.");
 }

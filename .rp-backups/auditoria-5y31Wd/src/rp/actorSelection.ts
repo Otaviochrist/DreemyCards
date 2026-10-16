@@ -1,0 +1,170 @@
+import { randomUUID } from "node:crypto";
+import {
+    LabelBuilder,
+    MessageFlags,
+    ModalBuilder,
+    StringSelectMenuBuilder,
+    type ChatInputCommandInteraction,
+    type Interaction,
+    type ModalSubmitInteraction,
+} from "discord.js";
+import type DreemyClient from "../client";
+import type Command from "../controllers/commandStructure";
+import { actionFromInteraction } from "./actionUi";
+import { canControl, characterLabel, characterSide, controlledCharacters } from "./narration";
+import { isUserBlacklisted } from "../security/authorization";
+import { streetStateOf } from "./streetMatch";
+import { withStreetBots, activeBots, activeHumans, botById } from "./streetRoster";
+import { loadSheetView } from "./play";
+import { withSelectedActor } from "./actorContext";
+import type { StreetMatchState } from "./types";
+import { announceRpRoll } from "./rollFlow";
+
+const PREFIX = "rp:actor:";
+type Intent = {
+    userId: string;
+    guildId: string;
+    matchId: string;
+    revision: number;
+    expiresAt: number;
+    source: ChatInputCommandInteraction;
+    command: Command;
+    actors: string[];
+    targets: string[];
+};
+const intents = new Map<string, Intent>();
+// This adapter retains slash options but uses the modal's response token and real user.
+function resumedInteraction(source: ChatInputCommandInteraction, modal: ModalSubmitInteraction): ChatInputCommandInteraction {
+    return new Proxy(modal, {
+        get(target, key) {
+            if (key === "options" || key === "commandName") return source[key];
+            const value = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+        },
+    }) as unknown as ChatInputCommandInteraction;
+}
+export async function chooseActor(client: DreemyClient, i: ChatInputCommandInteraction, command: Command): Promise<boolean> {
+    const action = actionFromInteraction(i);
+    if (!action || action.kind === "shootout" || !i.guildId) return false;
+    const rows = await client.prisma.dreemyrp_street_matches.findMany({ where: { status: "live" } });
+    const matches = rows.filter((row) => {
+        const state = streetStateOf(row);
+        return (
+            state &&
+            (!state.competition || state.competition.guildId === i.guildId) &&
+            Object.entries(state.narration?.assignments ?? {}).some(([id, user]) => user === i.user.id && canControl(state, user, id))
+        );
+    });
+    if (!matches.length) return false;
+    if (matches.length > 1)
+        throw new Error("Você narra mais de uma partida. Encerre ou transfira uma atribuição antes de usar os comandos de bola.");
+    const row = matches[0];
+    if (row.channelId) {
+        const channel = await client.channels.fetch(row.channelId).catch(() => null);
+        if (!channel || !("guildId" in channel) || channel.guildId !== i.guildId) return false;
+    }
+    const raw = streetStateOf(row)!;
+    const sheets = raw.competition
+        ? Object.values(raw.competition.sheets)
+        : (await Promise.all([...raw.homePlayers, ...raw.awayPlayers].map((id) => loadSheetView(client, id)))).filter((s) => s !== null);
+    const state = withStreetBots(raw, sheets);
+    const actors = controlledCharacters(state, i.user.id);
+    const labelFor = (id: string) => {
+        if (id === i.user.id) return "Minha ficha";
+        const npc = botById(state, id);
+        return npc
+            ? `${characterLabel(id)} · ${npc.position.toUpperCase()}`
+            : (client.users?.cache.get(id)?.displayName ?? `Jogador ${id}`).slice(0, 100);
+    };
+    const side = characterSide(state, actors[0]);
+    if (!side) return false;
+    const receives =
+        action.kind === "pass" ||
+        (action.kind === "header" && action.header === "passe") ||
+        (action.kind === "setPiece" && ["throwin", "corner", "gkLaunch"].includes(action.piece));
+    const targets = receives ? [...activeHumans(state, side), ...activeBots(state, side).map((s) => s.discordId)] : [];
+    for (const [key, intent] of intents) if (intent.expiresAt <= Date.now()) intents.delete(key);
+    if (intents.size >= 500) throw new Error("Muitas ações aguardam escolha de personagem. Tente novamente.");
+    const token = randomUUID();
+    const modal = new ModalBuilder()
+        .setCustomId(`${PREFIX}${token}`)
+        .setTitle("Escolher personagem")
+        .addLabelComponents(
+            new LabelBuilder()
+                .setLabel("Quem executará o lance?")
+                .setStringSelectMenuComponent(
+                    new StringSelectMenuBuilder().setCustomId("actor").addOptions(actors.map((id) => ({ label: labelFor(id), value: id }))),
+                ),
+        );
+    if (targets.length)
+        modal.addLabelComponents(
+            new LabelBuilder().setLabel("Quem receberá a bola?").setStringSelectMenuComponent(
+                new StringSelectMenuBuilder().setCustomId("target").addOptions(
+                    targets.map((id) => ({
+                        label: labelFor(id),
+                        value: id,
+                    })),
+                ),
+            ),
+        );
+    intents.set(token, {
+        userId: i.user.id,
+        guildId: i.guildId,
+        matchId: row.uuid,
+        revision: state.narration!.revision,
+        expiresAt: Date.now() + 10 * 60_000,
+        source: i,
+        command,
+        actors,
+        targets,
+    });
+    try {
+        await i.showModal(modal);
+    } catch (error) {
+        intents.delete(token);
+        throw error;
+    }
+    return true;
+}
+export async function handleActorSelection(client: DreemyClient, i: Interaction): Promise<boolean> {
+    if (!i.isModalSubmit() || !i.customId.startsWith(PREFIX)) return false;
+    const token = i.customId.slice(PREFIX.length);
+    const intent = intents.get(token);
+    if (!intent || intent.userId !== i.user.id || intent.guildId !== i.guildId || intent.expiresAt <= Date.now()) {
+        await i.reply({
+            content: "Escolha expirada ou pertencente a outra pessoa. Envie o comando novamente.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+    intents.delete(token);
+    try {
+        if (await isUserBlacklisted(client, i.user.id)) throw new Error("Você não pode executar esta ação.");
+        const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: intent.matchId } });
+        const state: StreetMatchState | null = row ? streetStateOf(row) : null;
+        const characterId = i.fields.getStringSelectValues("actor")[0];
+        const targetId = intent.targets.length ? i.fields.getStringSelectValues("target")[0] : undefined;
+        if (
+            !state ||
+            row!.status !== "live" ||
+            state.narration?.revision !== intent.revision ||
+            !intent.actors.includes(characterId) ||
+            !canControl(state, i.user.id, characterId)
+        )
+            throw new Error("A atribuição mudou ou o personagem não pode atuar. Envie o comando novamente.");
+        if (targetId && (!intent.targets.includes(targetId) || targetId === characterId))
+            throw new Error("Escolha outro personagem do mesmo time para receber.");
+        const resumed = resumedInteraction(intent.source, i);
+        await withSelectedActor(
+            { matchId: intent.matchId, characterId, userId: i.user.id, revision: intent.revision, targetId },
+            async () => {
+                if (!(await announceRpRoll(client, resumed, intent.command))) await intent.command.handleExecution(client, resumed);
+            },
+        );
+    } catch (error) {
+        const content = error instanceof Error ? error.message : "Não foi possível escolher o personagem.";
+        if (i.deferred || i.replied) await i.editReply({ content, components: [] });
+        else await i.reply({ content, flags: MessageFlags.Ephemeral });
+    }
+    return true;
+}

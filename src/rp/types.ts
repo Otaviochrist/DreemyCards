@@ -1,3 +1,4 @@
+import { newOverview } from "./matchOverview";
 import type { DRIBBLE_STARS, RpAttr, RpPosition, RpSkillId } from "../config/rp";
 
 export type Side = "human" | "npc";
@@ -5,8 +6,18 @@ export type Side = "human" | "npc";
 export type StreetSide = "home" | "away";
 
 export type StreetLobbyState = {
+    guildId?: string;
+    opponentMode?: "npc";
     ready: { home: boolean; away: boolean };
     invited: Record<string, StreetSide>;
+    narration?: NarrationState;
+};
+
+export type NarrationState = {
+    revision: number;
+    modes: Record<StreetSide, "manual" | "automatic">;
+    assignments: Record<string, string>;
+    invitations: Record<string, { npcId: string; userId: string; invitedBy: string; expiresAt: number }>;
 };
 
 export type DiceMap = Record<RpAttr, number>;
@@ -40,6 +51,7 @@ export type CompetitionMatchMeta = {
     guildId: string;
     homeName: string;
     awayName: string;
+    crestUrls?: { home?: string; away?: string };
     npcConst: { home: number; away: number };
     sheets: Record<string, SheetView>;
     decisive: boolean;
@@ -50,6 +62,12 @@ export type CompetitionMatchMeta = {
 };
 
 export type MatchState = {
+    bridgeStreetId?: string;
+    guildId?: string;
+    legacySettlement?: { completed: boolean; players: string[] };
+    overview?: MatchOverview;
+    overviewSide?: StreetSide;
+    overviewContext?: { guildId: string; channelId: string; homeName: string; awayName: string };
     scheduledId: string;
     sector: number;
     possession: Side;
@@ -59,6 +77,14 @@ export type MatchState = {
     actionsPerHalf?: number;
     competition?: CompetitionMatchMeta;
     offensiveThisHalf: number;
+    discipline?: Record<string, { yellows: number; sentOff: boolean }>;
+    lastFoul?: {
+        offenderId: string;
+        roll: number;
+        kind: "desarme" | "carrinho" | "cabeceio";
+        card: "none" | "yellow" | "red";
+        secondYellow: boolean;
+    };
     ballHolder: ActorRef | null;
     lastActorKey: string | null;
     consecutiveLongPass: boolean;
@@ -78,8 +104,54 @@ export type MatchState = {
     endedReason: "fulltime" | "wo" | "cancelled" | null;
 };
 
+export type MatchEvent = {
+    seq: number;
+    half: number;
+    turn: number;
+    side: StreetSide;
+    kind: "goal" | "yellow" | "red" | "foul" | "injury" | "penaltyGoal" | "penaltyMiss";
+    actorId: string;
+    assistId?: string;
+    secondYellow?: boolean;
+    injuryGames?: number;
+};
+export type TeamStatistics = {
+    actions: number;
+    passes: number;
+    completedPasses: number;
+    shots: number;
+    onTarget: number;
+    saves: number;
+    dribbles: number;
+    wonDribbles: number;
+    recoveries: number;
+    fouls: number;
+    yellows: number;
+    reds: number;
+    corners: number;
+};
+export type MatchOverview = {
+    version: 1;
+    partial: boolean;
+    teams: Record<StreetSide, TeamStatistics>;
+    events: MatchEvent[];
+    momentum: { seq: number; half: number; turn: number; value: number }[];
+    pressure: Record<StreetSide, number>;
+    assist?: { side: StreetSide; fromId: string; toId: string };
+    ready?: boolean;
+    publication: "pending" | "sent";
+    messageId?: string;
+    publicationClaim?: { token: string; at: number };
+};
+
 export type StreetMatchState = MatchState & {
     matchType: "street";
+    narration?: NarrationState;
+    pendingDefenderId?: string;
+    npcRosters?: Record<StreetSide, SheetView[]>;
+    playerSheets?: Record<string, SheetView>;
+    clubFixture?: { fixtureId: string; clubId: string; resting: string[]; reward: boolean };
+    lastBotActionAt?: number;
     homePlayers: string[];
     awayPlayers: string[];
     homeCaptain: string;
@@ -102,7 +174,15 @@ export type StreetAction =
     | { kind: "header"; header: "chute" | "dominio" | "passe"; targetId?: string }
     | { kind: "setPiece"; piece: "fk" | "pen" | "throwin" | "corner" | "gkLaunch"; targetId?: string };
 
-export type StreetPendingAction = { actorId: string; action: StreetAction; attackSample?: number; messageId?: string; channelId?: string };
+export type StreetPendingAction = {
+    actorId: string;
+    action: StreetAction;
+    attacker?: SheetView;
+    target?: SheetView | null;
+    attackSample?: number;
+    messageId?: string;
+    channelId?: string;
+};
 
 export function emptyDice(value = 12): DiceMap {
     return {
@@ -129,6 +209,7 @@ export function actorKey(actor: ActorRef): string {
 export function kickoffState(scheduledId: string, npcConst: number, now = Date.now()): MatchState {
     return {
         scheduledId,
+        overview: newOverview(),
         sector: 4,
         possession: "human",
         humanGoals: 0,

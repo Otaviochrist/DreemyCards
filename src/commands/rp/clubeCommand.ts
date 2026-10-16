@@ -178,8 +178,16 @@ export default class extends Command {
                 const contracts = await client.prisma.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, endedAt: null } });
                 const committed = contracts.reduce((sum, c) => sum + c.weeklySalary, 0n);
                 const season = await client.prisma.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } });
+                const awards = await client.prisma.dreemyeconomy_salary_awards.findMany({
+                    where: { clubName: club.name, status: { in: ["active", "pending"] } },
+                });
+                const activeBonus = awards.filter((a) => a.status === "active").reduce((sum, a) => sum + a.amount, 0n);
+                const pendingBonus = awards.filter((a) => a.status === "pending").reduce((sum, a) => sum + a.amount, 0n);
                 const details = club.ownerId === userId || isAdminInteraction(interaction);
                 let description = `Transferências: **${formatMoney(budget.transferBalance)}**\nTeto semanal: **${formatMoney(budget.weeklyWageCap)}**\nFolha contratada: **${formatMoney(committed)}**\nDisponível por semana: **${formatMoney(budget.weeklyWageCap - committed)}**\nDespesa anual reservada: **${formatMoney(budget.expenseReserve)}**\nTemporada: ${season?.name ?? "nenhuma"} · janela ${season?.windowOpen ? "aberta" : "fechada"}`;
+                if (activeBonus > 0n)
+                    description += `\nBônus incluído no teto: **+${formatMoney(activeBonus)}/semana**, até encerrar a temporada financeira atual.`;
+                if (pendingBonus > 0n) description += `\nReservado para a próxima temporada: **+${formatMoney(pendingBonus)}/semana**.`;
                 if (details) {
                     description += `\n\nContratos:\n${contracts.map((c) => `<@${c.discordId}> · ${formatMoney(c.weeklySalary)}/semana`).join("\n") || "Nenhum contrato vigente."}`;
                     const entries = await client.prisma.dreemyeconomy_ledger.findMany({

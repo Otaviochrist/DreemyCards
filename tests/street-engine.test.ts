@@ -66,7 +66,7 @@ describe("street engine", () => {
 
     it("gives the free kick to the attacking side when the tackle is a foul", () => {
         const pending = withPending(
-            openPlay({ possession: "npc" }),
+            openPlay({ possession: "npc", phase: "await_dribble" }),
             { side: "home", sheet: sheet("home", "zag") },
             "away",
             { kind: "dribble", dribble: "avancar" },

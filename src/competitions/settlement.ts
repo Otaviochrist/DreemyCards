@@ -1,3 +1,6 @@
+import { freezePlayerStatistics, readPlayerStatistics, unavailableStatistics } from "./playerRankings";
+import { recordInjury } from "../rp/matchOverview";
+import type { MatchState } from "../rp/types";
 import type { PrismaClient, dreemycompetitions_fixtures as Fixture } from "@prisma/client";
 import { XP_PER_MATCH, type RpSkillId } from "../config/rp";
 import { financialTransaction, ledger, type Tx } from "../economy/wallet";
@@ -58,13 +61,29 @@ export async function winnerFor(tx: Tx, f: Fixture, result: FixtureResult): Prom
     if (result.homePenalties === undefined) throw new Error("Empate decisivo precisa ser resolvido em prorrogação/pênaltis.");
     return result.homePenalties > (result.awayPenalties ?? 0) ? f.homeId : f.awayId;
 }
-export async function settleFixture(tx: Tx, f: Fixture, result: FixtureResult, actorId: string, reason: string, applyEffects: boolean) {
+export async function settleFixture(
+    tx: Tx,
+    f: Fixture,
+    result: FixtureResult,
+    actorId: string,
+    reason: string,
+    applyEffects: boolean,
+    matchState?: MatchState,
+) {
     validateResult(result);
     const winnerId = await winnerFor(tx, f, result),
         lineup = f.lineup as FixtureLineup;
     const revision = f.revision + 1;
+    let playerStatistics = result.wo ? unavailableStatistics() : freezePlayerStatistics(matchState, f.uuid, result);
+    if (!matchState && !result.wo && f.revision > 0 && f.homeGoals === result.homeGoals && f.awayGoals === result.awayGoals) {
+        const previous = await tx.dreemycompetitions_results.findUnique({
+            where: { fixtureId_revision: { fixtureId: f.uuid, revision: f.revision } },
+        });
+        const stored = previous?.result as { playerStatistics?: unknown } | undefined;
+        playerStatistics = readPlayerStatistics(stored?.playerStatistics, result) ?? playerStatistics;
+    }
     await tx.dreemycompetitions_results.create({
-        data: { fixtureId: f.uuid, revision, result: json({ ...result, winnerId }), reason, actorId },
+        data: { fixtureId: f.uuid, revision, result: json({ ...result, winnerId, playerStatistics }), reason, actorId },
     });
     if (applyEffects && !result.wo) {
         const seen = new Set<string>();
@@ -82,6 +101,7 @@ export async function settleFixture(tx: Tx, f: Fixture, result: FixtureResult, a
                 const sheet = await tx.dreemyrp_sheets.findUnique({ where: { uuid: view.id } });
                 if (!sheet) continue;
                 const injury = rollInjury(Math.random, (view.skillId as RpSkillId | null) ?? null);
+                if (matchState) recordInjury(matchState, view.discordId, injury, side === lineup.home ? "home" : "away");
                 await tx.dreemyrp_sheets.update({
                     where: { uuid: sheet.uuid },
                     data: {
@@ -149,7 +169,7 @@ export async function settleFixture(tx: Tx, f: Fixture, result: FixtureResult, a
     const e = await tx.dreemycompetitions_editions.findUniqueOrThrow({ where: { uuid: f.editionId } }),
         teams = await tx.dreemycompetitions_participants.findMany({ where: { uuid: { in: [f.homeId, f.awayId] } } });
     await queue(tx, `result:${f.uuid}:${revision}`, e.channelId, {
-        content: `**${e.name}** · ${teams.find((t) => t.uuid === f.homeId)?.name} **${result.homeGoals}–${result.awayGoals}** ${teams.find((t) => t.uuid === f.awayId)?.name}${result.homePenalties !== undefined ? ` · pênaltis ${result.homePenalties}–${result.awayPenalties}` : ""}${result.wo ? " · W.O." : ""}\n${reason}`,
+        content: `**${e.name}** · ${teams.find((t) => t.uuid === f.homeId)?.name} **${result.homeGoals}–${result.awayGoals}** ${teams.find((t) => t.uuid === f.awayId)?.name}${result.homePenalties !== undefined ? ` · pênaltis ${result.homePenalties}–${result.awayPenalties}` : ""}${result.wo ? " · W.O." : ""}`,
     });
     await queue(tx, `table:result:${f.uuid}:${revision}`, e.channelId, { type: "table", editionId: e.uuid });
     return updated;
@@ -161,6 +181,7 @@ export async function staffResult(
     result: FixtureResult,
     reason: string,
     special = false,
+    administrative = false,
 ) {
     requireStaff(actor);
     if (!reason.trim()) throw new Error("Informe o motivo/descrição do resultado.");
@@ -188,7 +209,8 @@ export async function staffResult(
             throw new Error("Reinicie explicitamente o jogo de volta antes de corrigir a ida; o agregado já foi utilizado.");
         const teams = await tx.dreemycompetitions_participants.findMany({ where: { uuid: { in: [f.homeId, f.awayId] } } });
         const clubs = await tx.dreemyrp_clubs.findMany({ where: { uuid: { in: teams.flatMap((t) => (t.clubId ? [t.clubId] : [])) } } });
-        if (!result.wo && !f.effectsApplied && clubs.some((c) => c.ownerId))
+        if (!special && e.status === "closed") throw new Error("Use Revisão excepcional para uma competição encerrada.");
+        if (!administrative && !result.wo && !f.effectsApplied && clubs.some((c) => c.ownerId))
             throw new Error("Jogo com clube humano precisa ser disputado. Staff pode aplicar W.O. ou corrigir um resultado já existente.");
         await tx.dreemyrp_street_matches.updateMany({
             where: { competitionFixtureId: fixtureId },

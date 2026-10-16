@@ -5,7 +5,8 @@ import { STARTER_BALANCE } from "../config/clubEconomy";
 export type Tx = Prisma.TransactionClient;
 
 /** Retry apenas conflitos concorrentes; toda operação deve ser atômica e sem efeitos externos. */
-export async function financialTransaction<T>(db: PrismaClient, operation: (tx: Tx) => Promise<T>, timeoutMs = 20_000): Promise<T> {
+export async function financialTransaction<T>(db: PrismaClient | Tx, operation: (tx: Tx) => Promise<T>, timeoutMs = 20_000): Promise<T> {
+    if (!("$transaction" in db)) return operation(db);
     for (let attempt = 0; ; attempt++) {
         try {
             return await db.$transaction(operation, { isolationLevel: "Serializable", timeout: timeoutMs });

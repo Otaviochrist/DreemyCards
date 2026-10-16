@@ -1,0 +1,11 @@
+[
+  "src/rp/actorContext.ts",
+  "src/rp/actorSelection.ts",
+  "src/rp/narration.ts",
+  "src/rp/narrationUi.ts",
+  "tests/rp-actor-selection.test.ts",
+  "tests/rp-live-selection.test.ts",
+  "tests/rp-narrated-flow.test.ts",
+  "tests/rp-narration.test.ts",
+  "docs/narradores-rp.md"
+]

@@ -1,7 +1,9 @@
+import { publicationProblems, workflowOf } from "./workflowState";
 import { createHash } from "node:crypto";
 import type { PrismaClient, dreemycompetitions_editions as Edition, dreemycompetitions_participants as Participant } from "@prisma/client";
-import { canonSerieAClub } from "../config/serieA";
-import { ensureClubBudget } from "../economy/clubs";
+import { SERIE_A_STRENGTH } from "../config/clubStrength";
+import { SERIE_A_CLUBS, canonSerieAClub } from "../config/serieA";
+import { ensureClubBudget, ensureSerieAClubs } from "../economy/clubs";
 import { financialTransaction, ledger, type Tx } from "../economy/wallet";
 import {
     configOf,
@@ -49,7 +51,14 @@ async function invalidateDraft(tx: Tx, e: Edition) {
 export async function createEdition(
     db: PrismaClient,
     actor: StaffActor,
-    data: { name: string; season: string; format: CompetitionFormat; channelId: string; negotiationChannelId?: string },
+    data: {
+        name: string;
+        season: string;
+        format: CompetitionFormat;
+        channelId: string;
+        negotiationChannelId?: string;
+        preset?: "brasileirao";
+    },
 ) {
     requireStaff(actor);
     if (
@@ -60,11 +69,38 @@ export async function createEdition(
         !["league", "knockout", "groups"].includes(data.format)
     )
         throw new Error("Nome/temporada/formato inválidos.");
+    if (data.preset !== undefined && (data.preset !== "brasileirao" || data.format !== "league"))
+        throw new Error("O modelo Brasileirão exige formato de liga.");
     return financialTransaction(db, async (tx) => {
+        const { preset, ...fields } = data;
+        const config: CompetitionConfig = preset === "brasileirao" ? { ...DEFAULT_CONFIG, preset, turns: 2 } : DEFAULT_CONFIG;
         const e = await tx.dreemycompetitions_editions.create({
-            data: { ...data, guildId: actor.guildId, createdBy: actor.id, config: json(DEFAULT_CONFIG) },
+            data: {
+                ...fields,
+                guildId: actor.guildId,
+                createdBy: actor.id,
+                config: json(config),
+                workflow: json({ version: 1, confirmed: [], activeRound: 0, closedRound: 0, revision: 0 }),
+            },
         });
-        await log(tx, actor, e, "create");
+        if (preset === "brasileirao") {
+            await ensureSerieAClubs(tx);
+            for (let seed = 0; seed < SERIE_A_CLUBS.length; seed++) {
+                const name = SERIE_A_CLUBS[seed];
+                const club = await tx.dreemyrp_clubs.findUniqueOrThrow({ where: { name } });
+                await tx.dreemycompetitions_participants.create({
+                    data: {
+                        editionId: e.uuid,
+                        teamKey: `club:${name}`,
+                        name,
+                        clubId: club.uuid,
+                        npcConst: SERIE_A_STRENGTH[name],
+                        seed,
+                    },
+                });
+            }
+        }
+        await log(tx, actor, e, "create", { preset: preset ?? "custom" });
         return e;
     });
 }
@@ -83,6 +119,8 @@ export async function configure(db: PrismaClient, actor: StaffActor, id: string,
         validateConfig(c);
         if (e.status === "draft") await invalidateDraft(tx, e);
         else if (["open", "review"].includes(e.status)) {
+            if (workflowOf(e.workflow).version === 1)
+                throw new Error("Regras, vagas e prêmios foram fixados na publicação. Use o gerenciamento guiado.");
             if (Object.keys(patch).some((k) => !["zones", "tieBreakOrder"].includes(k)))
                 throw new Error("Após publicar, apenas faixas e desempates podem mudar.");
             if (patch.zones) {
@@ -108,6 +146,7 @@ export async function confirmZones(db: PrismaClient, actor: StaffActor, id: stri
     return financialTransaction(db, async (tx) => {
         const e = await edition(tx, id, actor.guildId),
             c = { ...configOf(e.config), zones };
+        if (workflowOf(e.workflow).version === 1) throw new Error("Vagas fixadas na publicação.");
         validateConfig(c);
         if (e.status !== "open" || e.stage !== 0)
             throw new Error("Vagas só podem mudar antes da próxima fase e enquanto a edição estiver aberta.");
@@ -134,11 +173,16 @@ export async function addParticipant(db: PrismaClient, actor: StaffActor, id: st
         if (team.startsWith("npc:")) {
             const npc = await tx.dreemycompetitions_npcs.findUnique({ where: { uuid: team.slice(4) } });
             if (!npc) throw new Error("NPC não encontrado.");
+            if (configOf(e.config).preset === "brasileirao") throw new Error("O Brasileirão usa somente os 20 clubes da Série A.");
             data = { teamKey: team, name: npc.name, npcId: npc.uuid, crestUrl: npc.crestUrl };
         } else {
             const name = canonSerieAClub(team);
             if (!name) throw new Error("Escolha um clube brasileiro atual ou npc:<ID>.");
-            const club = await tx.dreemyrp_clubs.upsert({ where: { name }, create: { name, ownerId: "" }, update: {} });
+            const club = await tx.dreemyrp_clubs.upsert({
+                where: { name },
+                create: { name, ownerId: "", npcConst: SERIE_A_STRENGTH[name as keyof typeof SERIE_A_STRENGTH] },
+                update: {},
+            });
             data = { teamKey: `club:${name}`, name, clubId: club.uuid, crestUrl: crestUrl ? httpsUrl(crestUrl) : undefined };
         }
         const existing = await tx.dreemycompetitions_participants.findUnique({
@@ -160,6 +204,8 @@ export async function removeParticipant(db: PrismaClient, actor: StaffActor, id:
     return financialTransaction(db, async (tx) => {
         const e = await edition(tx, id, actor.guildId);
         draft(e);
+        if (configOf(e.config).preset === "brasileirao")
+            throw new Error("Os 20 participantes do Brasileirão são fixos. Use participante para ajustar a força ou o escudo.");
         await tx.dreemycompetitions_participants.deleteMany({ where: { uuid: participantId, editionId: id } });
         await invalidateDraft(tx, e);
         await log(tx, actor, e, "participant.remove", { participantId });
@@ -232,13 +278,18 @@ export async function publish(db: PrismaClient, actor: StaffActor, id: string) {
     return financialTransaction(db, async (tx) => {
         const e = await edition(tx, id, actor.guildId);
         draft(e);
+        if (workflowOf(e.workflow).version === 1) {
+            const teams = await tx.dreemycompetitions_participants.findMany({ where: { editionId: id } });
+            const problems = publicationProblems(e, teams);
+            if (problems.length) throw new Error(problems.join("\n"));
+        }
         if (!(await tx.dreemycompetitions_fixtures.count({ where: { editionId: id } })))
             throw new Error("Abra a prévia antes de publicar.");
         await tx.dreemycompetitions_fixtures.updateMany({ where: { editionId: id, status: "draft" }, data: { status: "scheduled" } });
         await tx.dreemycompetitions_editions.update({ where: { uuid: id }, data: { status: "open", publishedAt: new Date() } });
         await log(tx, actor, e, "publish");
         await queue(tx, `competition:publish:${id}`, e.channelId, {
-            content: `**${e.name} · ${e.season}** publicada. Consulte /campeonato ver e /campeonato jogos. Capitães confirmam a escalação em /campeonato escalar.`,
+            content: `**${e.name} · ${e.season}** publicada. Abra /competicao para acompanhar a classificação e o calendário. Capitães confirmam a prontidão na opção Escalação.`,
         });
         await queue(tx, `table:publish:${id}`, e.channelId, { type: "table", editionId: id });
     });
@@ -324,7 +375,7 @@ export async function nextPhase(db: PrismaClient, actor: StaffActor, id: string,
             await tx.dreemycompetitions_editions.update({ where: { uuid: id }, data: { stage: nextStage } });
             await log(tx, actor, e, "phase.open", { stage: nextStage, allowRematch });
             await queue(tx, `phase:${id}:${nextStage}`, e.channelId, {
-                content: `Nova fase de **${e.name}** confirmada pela staff. Consulte /campeonato jogos.`,
+                content: `Nova fase de **${e.name}** confirmada pela staff. Abra /competicao → Calendário.`,
             });
         }
         return schedule.map((f) => ({
@@ -429,29 +480,45 @@ export async function closeEdition(db: PrismaClient, actor: StaffActor, id: stri
             const team = ordered[p.position - 1];
             if (!team) throw new Error("Prêmio aponta para posição inexistente.");
             const club = team.clubId ? await tx.dreemyrp_clubs.findUnique({ where: { uuid: team.clubId } }) : null;
+            const clubName = club?.name ?? canonSerieAClub(team.name);
             payments.push({
                 team: team.name,
                 position: p.position,
-                amount: club?.ownerId && !e.prizesPaidAt ? p.amount : "0",
-                eligible: Boolean(club?.ownerId),
+                amount: clubName && !e.prizesPaidAt ? p.amount : "0",
+                salary: clubName && !e.prizesPaidAt ? (p.salary ?? "0") : "0",
+                eligible: Boolean(clubName),
             });
-            if (confirm && club?.ownerId && !e.prizesPaidAt) {
-                await ensureClubBudget(tx, club.name);
+            if (confirm && clubName && !e.prizesPaidAt) {
+                await ensureClubBudget(tx, clubName);
                 const key = `competition.prize:${id}:${p.position}`;
                 if (!(await tx.dreemyeconomy_ledger.findUnique({ where: { sourceKey: key } }))) {
                     await tx.dreemyeconomy_clubs.update({
-                        where: { clubName: club.name },
+                        where: { clubName: clubName },
                         data: { transferBalance: { increment: BigInt(p.amount) } },
                     });
                     await ledger(
                         tx,
                         "competition.prize",
-                        `club:${club.name}`,
+                        `club:${clubName}`,
                         BigInt(p.amount),
                         actor.id,
                         { editionId: id, position: p.position, participantId: team.uuid },
                         key,
                     );
+                }
+                const salary = BigInt(p.salary ?? "0");
+                if (salary > 0n) {
+                    await tx.dreemyeconomy_salary_awards.upsert({
+                        where: { sourceKey: `competition.salary:${id}:${team.uuid}` },
+                        create: {
+                            sourceKey: `competition.salary:${id}:${team.uuid}`,
+                            editionId: id,
+                            participantId: team.uuid,
+                            clubName: clubName,
+                            amount: salary,
+                        },
+                        update: {},
+                    });
                 }
             }
         }
@@ -509,7 +576,7 @@ export async function closeEdition(db: PrismaClient, actor: StaffActor, id: stri
             });
             await log(tx, actor, e, "close", { payments, destinations });
             await queue(tx, `close:${id}`, e.channelId, {
-                content: `**${e.name}** encerrada. Campeão: **${ordered[0].name}**. Premiação e destinos registrados. Vagas futuras podem ser consultadas em /campeonato vagas.`,
+                content: `**${e.name}** encerrada. Campeão: **${ordered[0].name}**. Premiação e destinos registrados. Vagas futuras podem ser consultadas em /competicao → Vagas.`,
             });
             await queue(tx, `table:close:${id}`, e.channelId, { type: "table", editionId: id });
         }

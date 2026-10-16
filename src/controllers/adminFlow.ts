@@ -1,7 +1,9 @@
+import { WIZARD_PREFIX } from "./competitionWizard";
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
 import { validateCompetitionChannel } from "../competitions/channels";
 import { createEdition, registerNpc } from "../competitions/service";
-import { type CompetitionFormat } from "../competitions/config";
+import { competitionTemplateData } from "../config/competitionTemplates";
+import { competitionCreateValues } from "./competitionCreateUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -160,27 +162,22 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
         };
 
         if (action === "competicao_criar") {
-            const format = ({ liga: "league", copa: "knockout", grupos: "groups" } as Record<string, CompetitionFormat>)[
-                field("formato").toLowerCase()
-            ];
-            if (!format) return fail("Formato: liga, copa ou grupos.");
-            for (const channelId of [field("canal"), field("negociacoes")].filter(Boolean)) {
-                await validateCompetitionChannel(client, channelId, interaction.guildId!);
-            }
-            const e = await createEdition(
-                client.prisma,
-                { id: actorId, guildId: interaction.guildId!, staff: true },
-                {
-                    name: field("nome"),
-                    season: field("temporada"),
-                    format,
-                    channelId: field("canal"),
-                    negotiationChannelId: field("negociacoes") || undefined,
-                },
-            );
-            return done(
-                `Rascunho criado: \`${e.uuid}\`. Use /admin → Gerenciar competições para configurar participantes, regras, faixas e prêmios; confira a prévia antes de publicar.`,
-            );
+            const values = competitionCreateValues(interaction);
+            const data = competitionTemplateData(values.modelo, values.temporada, values.canal);
+            await validateCompetitionChannel(client, data.channelId, interaction.guildId!);
+            const e = await createEdition(client.prisma, { id: actorId, guildId: interaction.guildId!, staff: true }, data);
+            await interaction.editReply({
+                content: okText(`**${data.name} ${data.season}** criado. Continue a configuração por etapas.`),
+                components: [
+                    new ActionRowBuilder<ButtonBuilder>().addComponents(
+                        new ButtonBuilder()
+                            .setCustomId(`${WIZARD_PREFIX}view:${e.uuid}:-:-`)
+                            .setLabel("Configurar campeonato")
+                            .setStyle(ButtonStyle.Primary),
+                    ),
+                ],
+            });
+            return;
         }
         if (action === "competicao_npc") {
             const npc = await registerNpc(
@@ -364,13 +361,34 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
 
         if (action === "wo") {
             const id = field("id");
-            const live = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: id } });
-            if (!live) return fail("Jogo ao vivo não encontrado.");
-            const state = live.state as Record<string, unknown>;
-            state.phase = "ended";
-            state.endedReason = "wo";
-            await client.prisma.dreemyrp_lives.update({ where: { uuid: id }, data: { state: state as InputJsonValue } });
-            await client.prisma.dreemyrp_fixtures.update({ where: { uuid: live.fixtureId }, data: { status: "wo" } });
+            await financialTransaction(client.prisma, async (tx) => {
+                const live = await tx.dreemyrp_lives.findUnique({ where: { uuid: id } });
+                if (!live) throw new Error("Jogo ao vivo não encontrado.");
+                const state = live.state as Record<string, unknown>;
+                if (state.phase === "ended") throw new Error("Esta partida já foi encerrada.");
+                const ended = { ...state, phase: "ended", endedReason: "wo" };
+                if (typeof state.bridgeStreetId === "string") {
+                    const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
+                    if (!row || row.status !== "live") throw new Error("Partida já encerrada ou indisponível.");
+                    await tx.dreemyrp_street_matches.update({
+                        where: { uuid: row.uuid },
+                        data: {
+                            status: "done",
+                            state: {
+                                ...(row.state as Record<string, unknown>),
+                                phase: "ended",
+                                endedReason: "wo",
+                                pendingAction: null,
+                                pendingControllerId: null,
+                                pendingSide: null,
+                                pendingSince: null,
+                            } as InputJsonValue,
+                        },
+                    });
+                }
+                await tx.dreemyrp_lives.update({ where: { uuid: id }, data: { state: ended as InputJsonValue } });
+                await tx.dreemyrp_fixtures.update({ where: { uuid: live.fixtureId }, data: { status: "wo" } });
+            });
             await audit(client, { actorId, action: "rp.wo", targetId: id });
             return done("W.O. aplicado.");
         }
@@ -565,6 +583,25 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                             const lives = await tx.dreemyrp_lives.findMany({ where: { clubId: club.uuid } });
                             for (const live of lives) {
                                 const state = live.state as Record<string, unknown>;
+                                if (typeof state.bridgeStreetId === "string") {
+                                    const match = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
+                                    if (match?.status === "live")
+                                        await tx.dreemyrp_street_matches.update({
+                                            where: { uuid: match.uuid },
+                                            data: {
+                                                status: "done",
+                                                state: {
+                                                    ...(match.state as Record<string, unknown>),
+                                                    phase: "ended",
+                                                    endedReason: "cancelled",
+                                                    pendingAction: null,
+                                                    pendingControllerId: null,
+                                                    pendingSide: null,
+                                                    pendingSince: null,
+                                                } as InputJsonValue,
+                                            },
+                                        });
+                                }
                                 await tx.dreemyrp_lives.update({
                                     where: { uuid: live.uuid },
                                     data: { state: { ...state, phase: "ended", endedReason: "cancelled" } as InputJsonValue },

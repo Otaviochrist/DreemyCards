@@ -51,7 +51,8 @@ export function standings(teams: Participant[], games: Fixture[], config: Compet
             } else row.lost++;
         }
     }
-    const sporting = (a: Standing, b: Standing) => b.pts - a.pts || b.won - a.won || b.gd - a.gd || b.gf - a.gf;
+    const sporting = (a: Standing, b: Standing) =>
+        b.pts - a.pts || (config.tieCriteria ?? ["won", "gd", "gf"]).reduce((difference, key) => difference || b[key] - a[key], 0);
     const order = new Map(config.tieBreakOrder.map((id, i) => [id, i]));
     rows.sort((a, b) => sporting(a, b) || (order.get(a.team.uuid) ?? 999) - (order.get(b.team.uuid) ?? 999) || a.team.seed - b.team.seed);
     rows.forEach((row, i) => {

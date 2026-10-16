@@ -1,6 +1,8 @@
+import { controllerFor } from "./narration";
 import { currentActionSample } from "./rollRandom";
-import { MINIMA, type RpAttr, type RpPosition } from "../config/rp";
-import { dieFor, hitsMin, onNaturalPosition, skillBonus, totalRoll } from "./dice";
+import { type RpAttr, type RpPosition } from "../config/rp";
+import { isSentOff } from "./discipline";
+import { activeHumans, activeBots, botDefender, characterSheet } from "./streetRoster";
 import {
     applyHeaderSave,
     applyKeeperAngle,
@@ -18,7 +20,7 @@ import type { MatchState, SheetView, StreetAction, StreetMatchState, StreetSide 
 export const STREET_REACTION_MS = 3 * 60_000;
 export const STREET_AUTO_MS = 2 * 60_000;
 
-export type StreetDefenseKind = "desarme" | "bloqueio" | "carrinho";
+export type StreetDefenseKind = "desarme" | "carrinho";
 export type StreetController = { side: StreetSide; sheet: SheetView };
 export type StreetResult = { ok: true; state: StreetMatchState; text: string } | { ok: false; error: string };
 
@@ -33,7 +35,7 @@ export function sideInPossession(state: MatchState): StreetSide {
 }
 
 export function streetCanRepeatRotation(state: StreetMatchState, side: StreetSide): boolean {
-    const players = side === "home" ? state.homePlayers : state.awayPlayers;
+    const players = [...activeHumans(state, side), ...(state.narration ? activeBots(state, side).map((s) => s.discordId) : [])];
     return sideInPossession(state) === side && players.length <= 1 && state.phase !== "await_dribble";
 }
 
@@ -41,10 +43,11 @@ export function streetCanRepeatRotation(state: StreetMatchState, side: StreetSid
 export function toSideView(state: StreetMatchState, side: StreetSide): StreetMatchState {
     if (side === "home")
         return state.competition
-            ? { ...state, npcConst: state.competition.npcConst.away, gkOut: state.competition.gkOutSide === "away" }
-            : state;
+            ? { ...state, overviewSide: "home", npcConst: state.competition.npcConst.away, gkOut: state.competition.gkOutSide === "away" }
+            : { ...state, overviewSide: "home" };
     return {
         ...state,
+        overviewSide: "away",
         possession: state.possession === "human" ? "npc" : "human",
         keeperAngle: state.keeperAngle ? { ...state.keeperAngle, side: state.keeperAngle.side === "human" ? "npc" : "human" } : undefined,
         humanGoals: state.npcGoals,
@@ -79,7 +82,13 @@ export function fromSideView(view: MatchState, side: StreetSide, base: StreetMat
         });
     const meta = base.competition ? { ...base.competition } : null;
     if (meta && (view.half !== base.half || (meta.gkOutSide === otherSide(side) && !view.gkOut))) delete meta.gkOutSide;
-    return { ...result, npcConst: base.npcConst, ...(meta ? { competition: meta, gkOut: meta.gkOutSide === "away" } : {}) };
+    return {
+        ...result,
+        overviewSide: undefined,
+        ...(base.clubFixture && result.phase === "ended" && result.overview ? { overview: { ...result.overview, ready: false } } : {}),
+        npcConst: base.npcConst,
+        ...(meta ? { competition: meta, gkOut: meta.gkOutSide === "away" } : {}),
+    };
 }
 
 function positionScore(position: RpPosition, sector: number): number {
@@ -100,19 +109,25 @@ export function oppositionAttr(action: StreetAction): RpAttr | null {
 /** Human of the defending side covering the sector (goalkeeper for saves); null means the NPC defends. */
 export function streetDefenderFor(state: StreetMatchState, sheets: SheetView[], attr: RpAttr): StreetController | null {
     const side = otherSide(sideInPossession(state));
-    const ids = side === "home" ? state.homePlayers : state.awayPlayers;
-    const candidates = sheets.filter((sheet) => ids.includes(sheet.discordId));
+    const ids = activeHumans(state, side);
+    const candidates = [
+        ...sheets.filter((sheet) => ids.includes(sheet.discordId)),
+        ...(state.narration?.modes[side] === "manual" ? activeBots(state, side) : []),
+    ];
     if (!state.competition && state.homePlayers.length === 1 && state.awayPlayers.length === 1 && candidates[0])
         return { side, sheet: candidates[0] };
+    const noBots = state.npcRosters
+        ? !state.npcRosters[side].some((s) => !isSentOff(state, s.discordId))
+        : (side === "home" ? state.homePlayers : state.awayPlayers).length === 7;
     if (GK_ATTRS.includes(attr)) {
         const keeper = candidates.find((sheet) => sheet.position === "gk");
-        return keeper ? { side, sheet: keeper } : null;
+        return keeper ? { side, sheet: keeper } : noBots && candidates[0] ? { side, sheet: candidates[0] } : null;
     }
     const ranked = candidates
         .map((sheet) => ({ sheet, score: positionScore(sheet.position, state.sector) }))
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score);
-    return ranked[0] ? { side, sheet: ranked[0].sheet } : null;
+    return ranked[0] ? { side, sheet: ranked[0].sheet } : noBots && candidates[0] ? { side, sheet: candidates[0] } : null;
 }
 
 export function runStreetAction(
@@ -124,7 +139,10 @@ export function runStreetAction(
     blocks = false,
     target: SheetView | null = null,
     deferKeeper = false,
+    defense: StreetDefenseKind = "desarme",
 ): EngineResult {
+    if ([sheet, opponent, target].some((s) => s && isSentOff(view, s.discordId)))
+        return { ok: false, state: view, error: "Jogador expulso não pode participar do lance." };
     const receiver = target ? { kind: "sheet" as const, sheetId: target.id, controllerId: target.discordId } : null;
     switch (action.kind) {
         case "gkOut":
@@ -139,13 +157,14 @@ export function runStreetAction(
                 target ? { kind: "sheet", sheetId: target.id, controllerId: target.discordId } : null,
                 random,
                 opponent,
+                defense,
             );
         case "run":
             return applyRun(view, sheet, random, opponent);
         case "control":
             return applyControl(view, sheet, random);
         case "dribble":
-            return applyDribble(view, sheet, action.dribble, random, opponent);
+            return applyDribble(view, sheet, action.dribble, random, opponent, defense);
         case "shot":
             return applyShot(view, sheet, action.placed, blocks, random, opponent);
         case "header":
@@ -169,19 +188,35 @@ export function withPending(
     actorId: string,
     action: StreetAction,
     now = Date.now(),
+    attacker?: SheetView,
+    target?: SheetView | null,
 ): StreetMatchState {
     return {
         ...state,
-        pendingControllerId: defender.sheet.discordId,
+        pendingControllerId: controllerFor(state, defender.sheet.discordId) ?? defender.sheet.discordId,
+        pendingDefenderId: defender.sheet.discordId,
         pendingSide: defender.side,
         pendingSince: now,
-        pendingAction: { actorId, action },
+        pendingAction: {
+            actorId,
+            action,
+            attacker: structuredClone(attacker ?? characterSheet(state, actorId) ?? undefined),
+            target: structuredClone(target ?? (passingAction(action) && action.targetId ? characterSheet(state, action.targetId) : null)),
+        },
         rolloverOffered: false,
     };
 }
 
 export function clearPending(state: StreetMatchState): StreetMatchState {
-    return { ...state, pendingControllerId: null, pendingSide: null, pendingSince: null, pendingAction: null, rolloverOffered: false };
+    return {
+        ...state,
+        pendingDefenderId: undefined,
+        pendingControllerId: null,
+        pendingSide: null,
+        pendingSince: null,
+        pendingAction: null,
+        rolloverOffered: false,
+    };
 }
 
 export function pendingAge(state: StreetMatchState, now = Date.now()): number {
@@ -203,48 +238,23 @@ export function resolveStreetPending(
     target: SheetView | null = null,
     keeper: StreetController | null = null,
 ): StreetResult {
+    if (isSentOff(state, roller.discordId) || isSentOff(state, attacker.discordId))
+        return { ok: false, error: "Jogador expulso não pode participar do lance." };
     const pending = state.pendingAction;
     if (!pending || state.pendingSide === null) return { ok: false, error: "Não há lance aguardando defesa." };
+    attacker = pending.attacker ?? attacker;
+    target = pending.target === undefined ? target : pending.target;
     const attackingSide = otherSide(state.pendingSide);
     const cleared = clearPending(state);
     const rawView = toSideView(cleared, attackingSide);
     const view =
         streetCanRepeatRotation(cleared, attackingSide) ||
-        attacker.discordId.startsWith("npc:") ||
+        (!state.narration && attacker.discordId.startsWith("npc:")) ||
         (passingAction(pending.action) && target && target.discordId !== attacker.discordId)
             ? { ...rawView, lastActorKey: null }
             : rawView;
     if (kind === "carrinho" && oppositionAttr(pending.action) !== "desarme")
         return { ok: false, error: "Este lance exige a resposta do atributo indicado, sem carrinho." };
-    let tackleSample: number | undefined;
-    if (kind === "carrinho") {
-        tackleSample = random();
-        const tackle = totalRoll(
-            dieFor(roller.dice, "desarme", onNaturalPosition(roller.position, "desarme")),
-            skillBonus(roller.skillId, "desarme", state.sector),
-            () => tackleSample!,
-        );
-        if (!hitsMin(tackle.total, MINIMA.carrinho)) {
-            const penalty = Boolean(state.competition && state.sector >= 6);
-            const foul: MatchState = {
-                ...view,
-                deadBall: penalty ? "pen" : "fk",
-                phase: "dead",
-                possession: "human",
-                ballHolder: null,
-                lastActionAt: now,
-            };
-            const next = fromSideView(foul, attackingSide, cleared);
-            return {
-                ok: true,
-                state: next,
-                text: streetText(
-                    next,
-                    `Carrinho de <@${roller.discordId}> em falta (${tackle.total}). ${penalty ? "Pênalti" : "Falta"} para o ataque.`,
-                ),
-            };
-        }
-    }
     const attackerSample = pending.attackSample ?? (currentActionSample() === undefined ? undefined : Math.random());
     let usedAttack = false;
 
@@ -254,18 +264,9 @@ export function resolveStreetPending(
             usedAttack = true;
             return attackerSample ?? random();
         }
-        return tackleSample ?? random();
+        return random();
     };
-    let result = runStreetAction(
-        view,
-        attacker,
-        pending.action,
-        duelRandom,
-        roller,
-        kind === "bloqueio",
-        target,
-        pending.action.kind === "header",
-    );
+    let result = runStreetAction(view, attacker, pending.action, duelRandom, roller, false, target, pending.action.kind === "header", kind);
     if (result.ok && result.headerShot !== undefined) {
         if (keeper) {
             const next = withPending(
@@ -274,6 +275,7 @@ export function resolveStreetPending(
                 attacker.discordId,
                 { kind: "headerSave", shotTotal: result.headerShot },
                 Math.max(now, (state.pendingSince ?? 0) + 1),
+                attacker,
             );
             next.pendingAction!.messageId = pending.messageId;
             next.pendingAction!.channelId = pending.channelId;
@@ -286,7 +288,7 @@ export function resolveStreetPending(
                 ),
             };
         }
-        result = applyHeaderSave(view, attacker, result.headerShot, random, null);
+        result = applyHeaderSave(view, attacker, result.headerShot, random, botDefender(state, state.pendingSide, "defesaGk"));
     }
     if (!result.ok) return { ok: false, error: result.error };
     const next = fromSideView(result.state, attackingSide, cleared);

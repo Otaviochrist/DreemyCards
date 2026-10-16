@@ -20,10 +20,10 @@ import { actorKey, emptyDice, kickoffState, type ActorRef } from "../src/rp/type
 const player: ActorRef = { kind: "sheet", sheetId: "p1", controllerId: "u1" };
 
 describe("rp dice", () => {
-    it("builds NPC die from attacker die and club constant", () => {
+    it("uses the same constant-based NPC die independently of the human attribute", () => {
         expect(npcDie(12, 0)).toBe(12);
-        expect(npcDie(16, 1)).toBe(12 + 1 + 2);
-        expect(npcDie(17, 0)).toBe(14);
+        expect(npcDie(16, 1)).toBe(13);
+        expect(npcDie(17, 0)).toBe(12);
     });
 
     it("applies off-position penalty with a floor of 11", () => {
