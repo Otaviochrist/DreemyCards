@@ -9,7 +9,7 @@ import { replyError } from "../../ui/theme";
 
 export default class extends Command {
     constructor() {
-        super("defender", "Desarme, bloqueio ou carrinho.");
+        super("defender", "Desarme ou carrinho.");
     }
 
     buildCommand() {
@@ -18,18 +18,14 @@ export default class extends Command {
                 .setName("tipo")
                 .setDescription("Tipo")
                 .setRequired(true)
-                .addChoices(
-                    { name: "Desarme", value: "desarme" },
-                    { name: "Bloqueio", value: "bloqueio" },
-                    { name: "Carrinho", value: "carrinho" },
-                ),
+                .addChoices({ name: "Desarme", value: "desarme" }, { name: "Carrinho", value: "carrinho" }),
         );
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const ctx = await requireLive(client, interaction);
         if ("error" in ctx) return replyError(interaction, ctx.error);
-        const kind = interaction.options.getString("tipo", true) as "desarme" | "bloqueio" | "carrinho";
+        const kind = interaction.options.getString("tipo", true) === "carrinho" ? "carrinho" : "desarme";
         if (isStreetLiveId(ctx.liveId)) return streetDefend(client, interaction, ctx.liveId, kind);
         const result = applyDefend(ctx.state, ctx.sheet, kind);
         if (!result.ok) return replyError(interaction, result.error);

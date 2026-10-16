@@ -4,6 +4,7 @@ export type CompetitionFormat = "league" | "knockout" | "groups";
 export type Destination = { kind: "competition" | "division" | "phase"; name: string; editionId?: string; phase?: string };
 export type Zone = { id: string; name: string; color: string; from: number; to: number; destination?: Destination };
 export type CompetitionConfig = {
+    preset?: "brasileirao";
     turns: 1 | 2;
     legs: 1 | 2;
     extraTime: boolean;
@@ -37,6 +38,7 @@ export function httpsUrl(value: string): string {
     return parsed.toString();
 }
 export function validateConfig(c: CompetitionConfig): void {
+    if (c.preset !== undefined && c.preset !== "brasileirao") throw new Error("Modelo de competição inválido.");
     if (![1, 2].includes(c.turns) || ![1, 2].includes(c.legs) || typeof c.extraTime !== "boolean")
         throw new Error("Turnos/pernas: 1 ou 2; prorrogação: true ou false.");
     if (

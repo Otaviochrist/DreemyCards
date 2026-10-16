@@ -1,3 +1,4 @@
+import { competitionCreateModal, competitionCreateValues } from "./competitionCreateUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -13,7 +14,8 @@ import {
 } from "discord.js";
 import { randomUUID } from "node:crypto";
 import DreemyClient from "../client";
-import CompetitionAdminCommand, {
+import {
+    CompetitionAdminCommand,
     executeCompetitionAdmin,
     type CompetitionAdminInteraction,
 } from "../commands/admin/campeonatoAdminCommand";
@@ -79,6 +81,7 @@ const button = (token: string, operation: string, label: string, style = ButtonS
     new ButtonBuilder().setCustomId(`${COMPETITION_ADMIN_PREFIX}${operation}:${token}`).setLabel(label).setStyle(style);
 const fields = (s: Session) => (s.action?.options ?? []).filter((o) => o.name !== "confirmar");
 function form(token: string, s: Session) {
+    if (s.action?.name === "criar") return competitionCreateModal(`${COMPETITION_ADMIN_PREFIX}form:${token}:${s.page}`);
     const pageFields = fields(s).slice(s.page * 5, s.page * 5 + 5);
     return new ModalBuilder()
         .setCustomId(`${COMPETITION_ADMIN_PREFIX}form:${token}:${s.page}`)
@@ -253,8 +256,8 @@ export async function handleCompetitionAdminPanel(
         if (!s.action) throw new Error("Escolha uma ação primeiro.");
         if (operation === "form" && i.isModalSubmit()) {
             if (Number(page) !== s.page) throw new Error("Etapa antiga. Use o formulário mais recente.");
-            const values = { ...s.values };
-            for (const o of fields(s).slice(s.page * 5, s.page * 5 + 5)) {
+            const values: Session["values"] = s.action.name === "criar" ? competitionCreateValues(i) : { ...s.values };
+            for (const o of s.action.name === "criar" ? [] : fields(s).slice(s.page * 5, s.page * 5 + 5)) {
                 const raw = i.fields.getTextInputValue(o.name).trim();
                 if (!raw) {
                     if (o.required) throw new Error(`Preencha ${o.name}.`);

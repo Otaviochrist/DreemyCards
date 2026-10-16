@@ -38,9 +38,13 @@ export function skillBonus(skillId: RpSkillId | null, attr: RpAttr, sector?: num
     return skill.attrs.includes(attr) ? skill.bonus : 0;
 }
 
+export function effectiveDie(faces: number, bonus = 0): number {
+    return Math.max(1, Math.floor(faces + bonus));
+}
+
 export function totalRoll(faces: number, bonus: number, random: () => number = Math.random): { raw: number; total: number } {
-    const raw = rollDie(faces, random);
-    return { raw, total: raw + bonus };
+    const raw = rollDie(effectiveDie(faces, bonus), random);
+    return { raw, total: raw };
 }
 
 export function hitsMin(total: number, min: number): boolean {

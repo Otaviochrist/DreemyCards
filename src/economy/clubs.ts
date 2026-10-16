@@ -1,3 +1,5 @@
+import { SERIE_A_CLUBS } from "../config/serieA";
+import { SERIE_A_STRENGTH } from "../config/clubStrength";
 import { clubNotice } from "../competitions/communication";
 import type { PrismaClient, dreemyeconomy_seasons } from "@prisma/client";
 import { CLUB_HUMANS_MAX } from "../config/rp";
@@ -377,6 +379,16 @@ export async function grantClub(db: PrismaClient, actorId: string, clubName: str
     });
 }
 
+/** Idempotent: fill missing clubs without replacing owners or edited strengths. */
+export async function ensureSerieAClubs(tx: Tx) {
+    for (const name of SERIE_A_CLUBS)
+        await tx.dreemyrp_clubs.upsert({
+            where: { name },
+            create: { name, ownerId: "", npcConst: SERIE_A_STRENGTH[name] },
+            update: {},
+        });
+}
 export async function initializeClubs(db: PrismaClient) {
+    await financialTransaction(db, (tx) => ensureSerieAClubs(tx));
     for (const club of await db.dreemyrp_clubs.findMany()) await financialTransaction(db, (tx) => ensureClubBudget(tx, club.name));
 }

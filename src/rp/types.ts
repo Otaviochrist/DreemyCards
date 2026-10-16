@@ -59,6 +59,14 @@ export type MatchState = {
     actionsPerHalf?: number;
     competition?: CompetitionMatchMeta;
     offensiveThisHalf: number;
+    discipline?: Record<string, { yellows: number; sentOff: boolean }>;
+    lastFoul?: {
+        offenderId: string;
+        roll: number;
+        kind: "desarme" | "carrinho" | "cabeceio";
+        card: "none" | "yellow" | "red";
+        secondYellow: boolean;
+    };
     ballHolder: ActorRef | null;
     lastActorKey: string | null;
     consecutiveLongPass: boolean;
@@ -80,6 +88,8 @@ export type MatchState = {
 
 export type StreetMatchState = MatchState & {
     matchType: "street";
+    npcRosters?: Record<StreetSide, SheetView[]>;
+    lastBotActionAt?: number;
     homePlayers: string[];
     awayPlayers: string[];
     homeCaptain: string;

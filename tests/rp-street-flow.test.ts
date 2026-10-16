@@ -1,3 +1,4 @@
+import { advanceFriendlyBots } from "../src/rp/streetRuntime";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type DreemyClient from "../src/client";
 import { resolvePending, streetAct } from "../src/rp/streetPlay";
@@ -23,6 +24,7 @@ function harness(extra: Partial<StreetMatchState> = {}) {
         status: "live",
         updatedAt: new Date(),
         competitionFixtureId: null,
+        channelId: "channel",
         state: {
             ...streetKickoffState("m", "a", "b", ["a"], ["b"], 0),
             deadBall: null,
@@ -39,8 +41,11 @@ function harness(extra: Partial<StreetMatchState> = {}) {
         fetchReply: jest.fn().mockResolvedValue(message),
         editReply: jest.fn().mockResolvedValue(undefined),
     };
+    const send = jest.fn().mockResolvedValue(message);
     const client = {
-        channels: { fetch: jest.fn().mockResolvedValue({ messages: { fetch: jest.fn().mockResolvedValue(message) } }) },
+        channels: {
+            fetch: jest.fn().mockResolvedValue({ isSendable: () => true, send, messages: { fetch: jest.fn().mockResolvedValue(message) } }),
+        },
         prisma: {
             dreemyrp_street_matches: {
                 findUnique: jest.fn(async () => row),
@@ -56,6 +61,7 @@ function harness(extra: Partial<StreetMatchState> = {}) {
         client: client as unknown as DreemyClient,
         interaction: interaction as unknown as ChatInputCommandInteraction,
         reply: interaction.editReply,
+        send,
         message,
         state: () => row.state as StreetMatchState,
     };
@@ -76,7 +82,7 @@ it("keeps the header message waiting through two human responses, then scores an
     expect(h.state()).toMatchObject({ pendingControllerId: "b", humanGoals: 0, offensiveThisHalf: 20 });
     expect(h.reply.mock.calls.at(-1)?.[0].components[0].toJSON().components[0].label).toContain("cabeceio");
     expect((await resolvePending(h.client, "m", "a", "desarme")).ok).toBe(false);
-    const first = await withActionRoll(0, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
+    const first = await withActionRoll(0.3, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
     expect(first.ok).toBe(true);
     expect(h.state()).toMatchObject({ pendingAction: { action: { kind: "headerSave" } }, humanGoals: 0, offensiveThisHalf: 20 });
     expect(h.message.edit.mock.calls.at(-1)?.[0].components[0].toJSON().components[0].label).toContain("goleiro");
@@ -98,4 +104,57 @@ it("leaves a pending lateral untouched when the attacker tries a long pass", asy
     const h = harness({ sector: 6, deadBall: "throwin", phase: "dead" });
     await streetAct(h.client, h.interaction, "street:m", { kind: "pass", pass: "long" });
     expect(h.state()).toMatchObject({ deadBall: "throwin", offensiveThisHalf: 0, pendingAction: null });
+});
+
+it("persists the expelled player's bot attack, sends its defense prompt, and resumes the saved duel", async () => {
+    const h = harness({ possession: "npc", ballHolder: null, discipline: { b: { yellows: 0, sentOff: true } } });
+    const random = jest.spyOn(Math, "random").mockReturnValue(0.9);
+    try {
+        await advanceFriendlyBots(h.client, "m");
+        expect(h.state()).toMatchObject({
+            pendingControllerId: "a",
+            pendingSide: "home",
+            pendingAction: { messageId: "attack", channelId: "channel", attackSample: 0.9 },
+        });
+        expect(h.send).toHaveBeenCalledTimes(1);
+        expect(h.send.mock.calls[0][0].components[0].toJSON().components.map((c: { label: string }) => c.label)).toEqual([
+            "Preparar desarme",
+            "Preparar carrinho",
+        ]);
+        await advanceFriendlyBots(h.client, "m");
+        expect(h.send).toHaveBeenCalledTimes(1);
+        const resolved = await withActionRoll(0.4, 0, () => resolvePending(h.client, "m", "a", "desarme"));
+        expect(resolved.ok).toBe(true);
+        expect(h.state()).toMatchObject({ pendingAction: null, needsControl: true, possession: "npc", offensiveThisHalf: 1 });
+        jest.advanceTimersByTime(15_000);
+        await advanceFriendlyBots(h.client, "m");
+        expect(h.state()).toMatchObject({ needsControl: false, offensiveThisHalf: 1 });
+        expect(h.state().discipline?.b.sentOff).toBe(true);
+        expect(h.state().npcRosters?.away).toHaveLength(6);
+    } finally {
+        random.mockRestore();
+    }
+});
+it("persists a straight red after the real defense click and rejects further participation", async () => {
+    const h = harness({ sector: 4 });
+    await withActionRoll(0.9, 0, () => streetAct(h.client, h.interaction, "street:m", { kind: "pass", pass: "short" }));
+    const lottery = jest.spyOn(Math, "random").mockReturnValue(0);
+    try {
+        const response = await withActionRoll(0, 0, () => resolvePending(h.client, "m", "b", "desarme"));
+        expect(response.ok).toBe(true);
+        expect(h.state()).toMatchObject({
+            deadBall: "fk",
+            possession: "human",
+            pendingAction: null,
+            discipline: { b: { yellows: 0, sentOff: true } },
+        });
+        expect(h.message.edit.mock.calls.at(-1)?.[0].components).toEqual([]);
+        expect((await resolvePending(h.client, "m", "b", "desarme")).ok).toBe(false);
+        const expelled = { ...h.interaction, user: { id: "b" } } as unknown as ChatInputCommandInteraction;
+        await streetAct(h.client, expelled, "street:m", { kind: "pass", pass: "short" });
+        expect(h.state().deadBall).toBe("fk");
+        expect(h.state().offensiveThisHalf).toBe(1);
+    } finally {
+        lottery.mockRestore();
+    }
 });

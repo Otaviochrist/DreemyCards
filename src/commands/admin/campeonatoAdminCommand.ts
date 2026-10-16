@@ -1,3 +1,4 @@
+import { COMPETITION_TEMPLATES, competitionSeasons, competitionTemplateData } from "../../config/competitionTemplates";
 import { competitionAutocomplete } from "../../competitions/autocomplete";
 import { validateCompetitionChannel } from "../../competitions/channels";
 import {
@@ -11,15 +12,7 @@ import {
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { isAdminInteraction } from "../../security/authorization";
-import {
-    DEFAULT_CONFIG,
-    competitionError,
-    formatLabel,
-    type CompetitionFormat,
-    type Destination,
-    type StaffActor,
-    type Zone,
-} from "../../competitions/config";
+import { DEFAULT_CONFIG, competitionError, formatLabel, type Destination, type StaffActor, type Zone } from "../../competitions/config";
 import {
     addParticipant,
     bindEntitlement,
@@ -69,7 +62,8 @@ async function details(i: CompetitionAdminInteraction, text: string, followUp = 
         else await i.followUp({ content: chunks[n], flags: MessageFlags.Ephemeral });
     }
 }
-export default class extends Command {
+// Metadados internos do painel /admin. Sem export default: os loaders não registram um slash separado.
+export class CompetitionAdminCommand extends Command {
     constructor() {
         super("campeonato-admin", "Configurar e administrar competições.", [PermissionFlagsBits.Administrator]);
     }
@@ -79,30 +73,25 @@ export default class extends Command {
                 s
                     .setName("criar")
                     .setDescription("Criar rascunho de competição")
-                    .addStringOption((o) => o.setName("nome").setDescription("Título da competição").setRequired(true))
-                    .addStringOption((o) => o.setName("temporada").setDescription("Edição/temporada").setRequired(true))
                     .addStringOption((o) =>
                         o
-                            .setName("formato")
-                            .setDescription("Formato")
+                            .setName("modelo")
+                            .setDescription("Competição predefinida")
                             .setRequired(true)
-                            .addChoices(
-                                { name: "Liga", value: "league" },
-                                { name: "Mata-mata", value: "knockout" },
-                                { name: "Grupos e mata-mata", value: "groups" },
-                            ),
+                            .addChoices(...COMPETITION_TEMPLATES.map((t) => ({ name: t.name, value: t.id }))),
+                    )
+                    .addStringOption((o) =>
+                        o
+                            .setName("temporada")
+                            .setDescription("Edição/temporada")
+                            .setRequired(true)
+                            .addChoices(...competitionSeasons().map((year) => ({ name: year, value: year }))),
                     )
                     .addChannelOption((o) =>
                         o
                             .setName("canal")
                             .setDescription("Calendário, resultados e tabela")
                             .setRequired(true)
-                            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
-                    )
-                    .addChannelOption((o) =>
-                        o
-                            .setName("negociacoes")
-                            .setDescription("Canal para avisos de negociação sem valores privados")
                             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
                     ),
             )
@@ -362,19 +351,13 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
         };
         if (sub === "criar") {
             await validateCompetitionChannel(client, i.options.getChannel("canal", true).id, actor.guildId);
-            const negotiations = i.options.getChannel("negociacoes");
-            if (negotiations) await validateCompetitionChannel(client, negotiations.id, actor.guildId);
-            const e = await createEdition(client.prisma, actor, {
-                name: str("nome"),
-                season: str("temporada"),
-                format: str("formato") as CompetitionFormat,
-                channelId: i.options.getChannel("canal", true).id,
-                negotiationChannelId: i.options.getChannel("negociacoes")?.id,
-            });
+            const data = competitionTemplateData(str("modelo"), str("temporada"), i.options.getChannel("canal", true).id);
+            const e = await createEdition(client.prisma, actor, data);
             return i.editReply(
-                `Rascunho criado: \`${e.uuid}\`. Adicione participantes, regras, faixas e prêmios; abra a prévia antes de publicar.`,
+                `**${data.name} ${data.season}** criado em rascunho: \`${e.uuid}\`. Os participantes e o formato do modelo já estão preenchidos. Confira a prévia, faixas e prêmios em /admin → Gerenciar competições antes de publicar.`,
             );
         }
+
         if (sub === "npc-cadastrar") {
             const npc = await registerNpc(client.prisma, actor, str("nome"), str("escudo"));
             return i.editReply(`NPC cadastrado, sem orçamento: **${npc.name}** · \`npc:${npc.uuid}\`.`);
@@ -417,7 +400,7 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
             const extra = i.options.getBoolean("prorrogacao");
             if (extra !== null) patch.extraTime = extra;
             await configure(client.prisma, actor, idValue, patch);
-            return i.editReply("Regras atualizadas no rascunho. Confira /campeonato-admin previa.");
+            return i.editReply("Regras atualizadas no rascunho. Confira a prévia em /admin → Gerenciar competições.");
         }
         if (sub === "faixa" || sub === "faixa-remover") {
             const data = await snapshot(client.prisma, idValue, actor.guildId),
@@ -494,7 +477,7 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
                     "**Prêmios:**",
                     ...data.config.prizes.map((p) => `${p.position}º: R$ ${p.amount}`),
                     `Total de prêmios previstos: R$ ${data.config.prizes.reduce((sum, p) => sum + BigInt(p.amount), 0n)}.`,
-                    `Confrontos: /campeonato jogos id:${idValue}. Publicar exige confirmar:true.`,
+                    `Confrontos disponíveis em /competicao → Calendário. Publicar exige confirmar:true.`,
                 ].join("\n"),
                 true,
             );

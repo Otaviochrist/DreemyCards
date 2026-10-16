@@ -1,31 +1,30 @@
+import { activeHumans, activeBots, withStreetBots, botById } from "../rp/streetRoster";
+import { isSentOff } from "../rp/discipline";
 import { rpActionEmbed } from "../rp/actionUi";
 import { actionRandom } from "../rp/rollRandom";
 import type { PrismaClient } from "@prisma/client";
 import { MINIMA } from "../config/rp";
 import { financialTransaction } from "../economy/wallet";
 import { dieFor, onNaturalPosition, skillBonus, totalRoll } from "../rp/dice";
-import { emptyDice, type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
+import { type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
 import { json } from "./config";
 import { edition, queue } from "./service";
 
 const other = (side: StreetSide): StreetSide => (side === "home" ? "away" : "home");
 function sheetFor(state: StreetMatchState, id: string): SheetView {
-    if (state.competition!.sheets[id]) return state.competition!.sheets[id];
-    const parts = id.split(":"),
-        side = parts[1] as StreetSide;
-    return {
-        id,
-        discordId: id,
-        position: Number(parts[2]) === 0 ? "gk" : "ca",
-        dice: emptyDice(12 + state.competition!.npcConst[side]),
-        fintas: 3,
-        skillId: null,
-        trained: [],
-    };
+    if (isSentOff(state, id)) throw new Error("Jogador expulso não participa dos pênaltis.");
+    const sheet = state.competition!.sheets[id] ?? botById(withStreetBots(state, Object.values(state.competition!.sheets)), id);
+    if (!sheet) throw new Error("Jogador não escalado para esta partida.");
+    return sheet;
 }
 export function keeper(state: StreetMatchState, side: StreetSide): SheetView {
-    const ids = side === "home" ? state.homePlayers : state.awayPlayers;
-    return ids.map((id) => state.competition!.sheets[id]).find((s) => s.position === "gk") ?? sheetFor(state, `npc:${side}:0`);
+    const humans = activeHumans(state, side)
+        .map((id) => state.competition!.sheets[id])
+        .filter(Boolean);
+    const bots = activeBots(withStreetBots(state, Object.values(state.competition!.sheets)), side);
+    const selected = humans.find((s) => s.position === "gk") ?? bots.find((s) => s.position === "gk") ?? humans[0] ?? bots[0];
+    if (!selected) throw new Error("Não há jogador apto para defender os pênaltis.");
+    return selected;
 }
 function finishKick(state: StreetMatchState, random = actionRandom): void {
     const shootout = state.competition!.shootout!,
@@ -99,15 +98,16 @@ export async function penaltyOrder(db: PrismaClient, guildId: string, actorId: s
             throw new Error("Ordem só pode mudar antes da primeira cobrança.");
         const side: StreetSide | null = state.homeCaptain === actorId ? "home" : state.awayCaptain === actorId ? "away" : null;
         if (!side) throw new Error("Só o capitão congelado na escalação confirma a ordem.");
-        const players = side === "home" ? state.homePlayers : state.awayPlayers;
+        const players = activeHumans(state, side);
         if (order.length !== players.length || new Set(order).size !== order.length || order.some((id) => !players.includes(id)))
-            throw new Error("Liste todos os humanos escalados exatamente uma vez; NPC completam a ordem.");
-        shootout.orders[side] = [...order, ...Array.from({ length: 7 - order.length }, (_, i) => `npc:${side}:${i}`)];
+            throw new Error("Liste todos os humanos não expulsos exatamente uma vez; NPC completam a ordem.");
+        Object.assign(state, withStreetBots(state, Object.values(state.competition!.sheets)));
+        shootout.orders[side] = [...order, ...activeBots(state, side).map((s) => s.discordId)];
         shootout.ready[side] = true;
         shootout.since = Date.now();
         await tx.dreemyrp_street_matches.update({ where: { uuid: row.uuid }, data: { state: json(state) } });
         await queue(tx, `penalty.order:${fixtureId}:${side}`, row.channelId!, {
-            content: `Ordem de pênaltis de ${side === "home" ? state.competition!.homeName : state.competition!.awayName} confirmada. /campeonato penalti para cobrar/defender; cobradores e goleiros humanos devem clicar em Rolar; NPC respondem automaticamente.`,
+            content: `Ordem de pênaltis de ${side === "home" ? state.competition!.homeName : state.competition!.awayName} confirmada. Use os botões Cobrar pênalti e Defender pênalti no painel; cobradores e goleiros humanos devem clicar em Rolar; NPC respondem automaticamente.`,
         });
         return "Ordem confirmada.";
     });
@@ -121,6 +121,7 @@ export async function takePenalty(db: PrismaClient, guildId: string, actorId: st
             shootout = state.competition?.shootout;
         if (state.phase !== "penalties" || !shootout || !shootout.ready.home || !shootout.ready.away)
             throw new Error("Aguarde ambos os capitães confirmarem a ordem.");
+        if (isSentOff(state, actorId)) throw new Error("Você foi expulso e não pode atuar nesta partida.");
         if (defend) {
             if (!shootout.pending) throw new Error("Não há cobrança aguardando goleiro.");
             const gk = keeper(state, other(shootout.pending.side));

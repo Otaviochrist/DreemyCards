@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient, dreemycompetitions_editions as Edition, dreemycompetitions_participants as Participant } from "@prisma/client";
-import { canonSerieAClub } from "../config/serieA";
-import { ensureClubBudget } from "../economy/clubs";
+import { SERIE_A_STRENGTH } from "../config/clubStrength";
+import { SERIE_A_CLUBS, canonSerieAClub } from "../config/serieA";
+import { ensureClubBudget, ensureSerieAClubs } from "../economy/clubs";
 import { financialTransaction, ledger, type Tx } from "../economy/wallet";
 import {
     configOf,
@@ -49,7 +50,14 @@ async function invalidateDraft(tx: Tx, e: Edition) {
 export async function createEdition(
     db: PrismaClient,
     actor: StaffActor,
-    data: { name: string; season: string; format: CompetitionFormat; channelId: string; negotiationChannelId?: string },
+    data: {
+        name: string;
+        season: string;
+        format: CompetitionFormat;
+        channelId: string;
+        negotiationChannelId?: string;
+        preset?: "brasileirao";
+    },
 ) {
     requireStaff(actor);
     if (
@@ -60,11 +68,32 @@ export async function createEdition(
         !["league", "knockout", "groups"].includes(data.format)
     )
         throw new Error("Nome/temporada/formato inválidos.");
+    if (data.preset !== undefined && (data.preset !== "brasileirao" || data.format !== "league"))
+        throw new Error("O modelo Brasileirão exige formato de liga.");
     return financialTransaction(db, async (tx) => {
+        const { preset, ...fields } = data;
+        const config: CompetitionConfig = preset === "brasileirao" ? { ...DEFAULT_CONFIG, preset, turns: 2 } : DEFAULT_CONFIG;
         const e = await tx.dreemycompetitions_editions.create({
-            data: { ...data, guildId: actor.guildId, createdBy: actor.id, config: json(DEFAULT_CONFIG) },
+            data: { ...fields, guildId: actor.guildId, createdBy: actor.id, config: json(config) },
         });
-        await log(tx, actor, e, "create");
+        if (preset === "brasileirao") {
+            await ensureSerieAClubs(tx);
+            for (let seed = 0; seed < SERIE_A_CLUBS.length; seed++) {
+                const name = SERIE_A_CLUBS[seed];
+                const club = await tx.dreemyrp_clubs.findUniqueOrThrow({ where: { name } });
+                await tx.dreemycompetitions_participants.create({
+                    data: {
+                        editionId: e.uuid,
+                        teamKey: `club:${name}`,
+                        name,
+                        clubId: club.uuid,
+                        npcConst: SERIE_A_STRENGTH[name],
+                        seed,
+                    },
+                });
+            }
+        }
+        await log(tx, actor, e, "create", { preset: preset ?? "custom" });
         return e;
     });
 }
@@ -134,11 +163,16 @@ export async function addParticipant(db: PrismaClient, actor: StaffActor, id: st
         if (team.startsWith("npc:")) {
             const npc = await tx.dreemycompetitions_npcs.findUnique({ where: { uuid: team.slice(4) } });
             if (!npc) throw new Error("NPC não encontrado.");
+            if (configOf(e.config).preset === "brasileirao") throw new Error("O Brasileirão usa somente os 20 clubes da Série A.");
             data = { teamKey: team, name: npc.name, npcId: npc.uuid, crestUrl: npc.crestUrl };
         } else {
             const name = canonSerieAClub(team);
             if (!name) throw new Error("Escolha um clube brasileiro atual ou npc:<ID>.");
-            const club = await tx.dreemyrp_clubs.upsert({ where: { name }, create: { name, ownerId: "" }, update: {} });
+            const club = await tx.dreemyrp_clubs.upsert({
+                where: { name },
+                create: { name, ownerId: "", npcConst: SERIE_A_STRENGTH[name as keyof typeof SERIE_A_STRENGTH] },
+                update: {},
+            });
             data = { teamKey: `club:${name}`, name, clubId: club.uuid, crestUrl: crestUrl ? httpsUrl(crestUrl) : undefined };
         }
         const existing = await tx.dreemycompetitions_participants.findUnique({
@@ -160,6 +194,8 @@ export async function removeParticipant(db: PrismaClient, actor: StaffActor, id:
     return financialTransaction(db, async (tx) => {
         const e = await edition(tx, id, actor.guildId);
         draft(e);
+        if (configOf(e.config).preset === "brasileirao")
+            throw new Error("Os 20 participantes do Brasileirão são fixos. Use participante para ajustar a força ou o escudo.");
         await tx.dreemycompetitions_participants.deleteMany({ where: { uuid: participantId, editionId: id } });
         await invalidateDraft(tx, e);
         await log(tx, actor, e, "participant.remove", { participantId });
@@ -238,7 +274,7 @@ export async function publish(db: PrismaClient, actor: StaffActor, id: string) {
         await tx.dreemycompetitions_editions.update({ where: { uuid: id }, data: { status: "open", publishedAt: new Date() } });
         await log(tx, actor, e, "publish");
         await queue(tx, `competition:publish:${id}`, e.channelId, {
-            content: `**${e.name} · ${e.season}** publicada. Consulte /campeonato ver e /campeonato jogos. Capitães confirmam a escalação em /campeonato escalar.`,
+            content: `**${e.name} · ${e.season}** publicada. Abra /competicao para acompanhar a classificação e o calendário. Capitães confirmam a prontidão na opção Escalação.`,
         });
         await queue(tx, `table:publish:${id}`, e.channelId, { type: "table", editionId: id });
     });
@@ -324,7 +360,7 @@ export async function nextPhase(db: PrismaClient, actor: StaffActor, id: string,
             await tx.dreemycompetitions_editions.update({ where: { uuid: id }, data: { stage: nextStage } });
             await log(tx, actor, e, "phase.open", { stage: nextStage, allowRematch });
             await queue(tx, `phase:${id}:${nextStage}`, e.channelId, {
-                content: `Nova fase de **${e.name}** confirmada pela staff. Consulte /campeonato jogos.`,
+                content: `Nova fase de **${e.name}** confirmada pela staff. Abra /competicao → Calendário.`,
             });
         }
         return schedule.map((f) => ({
@@ -509,7 +545,7 @@ export async function closeEdition(db: PrismaClient, actor: StaffActor, id: stri
             });
             await log(tx, actor, e, "close", { payments, destinations });
             await queue(tx, `close:${id}`, e.channelId, {
-                content: `**${e.name}** encerrada. Campeão: **${ordered[0].name}**. Premiação e destinos registrados. Vagas futuras podem ser consultadas em /campeonato vagas.`,
+                content: `**${e.name}** encerrada. Campeão: **${ordered[0].name}**. Premiação e destinos registrados. Vagas futuras podem ser consultadas em /competicao → Vagas.`,
             });
             await queue(tx, `table:close:${id}`, e.channelId, { type: "table", editionId: id });
         }

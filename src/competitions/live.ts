@@ -1,22 +1,15 @@
-import { formatRpAction, sampledActionTotal, rpActionEmbed } from "../rp/actionUi";
+import { advanceBotAction } from "../rp/streetBots";
+import { activeHumans, activeBots, withStreetBots, botById } from "../rp/streetRoster";
+import { isSentOff } from "../rp/discipline";
+import { rpActionEmbed } from "../rp/actionUi";
 import type DreemyClient from "../client";
 import type { PrismaClient } from "@prisma/client";
 import { WO_MS, type RpSkillId } from "../config/rp";
 import { financialTransaction, type Tx } from "../economy/wallet";
 import { applyFitness } from "../rp/engine";
 import { parseDice, parseTrained } from "../rp/store";
-import {
-    fromSideView,
-    oppositionAttr,
-    runStreetAction,
-    sideInPossession,
-    streetDefenderFor,
-    toSideView,
-    withPending,
-    streetText,
-    engineLine,
-} from "../rp/streetEngine";
-import { emptyDice, streetKickoffState, type SheetView, type StreetAction, type StreetMatchState, type StreetSide } from "../rp/types";
+import { streetText } from "../rp/streetEngine";
+import { emptyDice, streetKickoffState, type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
 import { configOf, json } from "./config";
 import { edition, queue } from "./service";
 import { settleFixture, type FixtureLineup, type LineupSide } from "./settlement";
@@ -34,12 +27,9 @@ export function npcSheet(side: StreetSide, index: number, strength: number): She
     };
 }
 export function matchSheet(state: StreetMatchState, id: string): SheetView | null {
-    const frozen = state.competition?.sheets[id];
-    if (frozen) return frozen;
-    const match = /^npc:(home|away):(\d+)$/.exec(id);
-    return match && state.competition
-        ? npcSheet(match[1] as StreetSide, Number(match[2]), state.competition.npcConst[match[1] as StreetSide])
-        : null;
+    if (isSentOff(state, id)) return null;
+    const roster = withStreetBots(state, Object.values(state.competition?.sheets ?? {}));
+    return state.competition?.sheets[id] ?? botById(roster, id);
 }
 async function buildSide(tx: Tx, participantId: string, players: string[], ready: boolean): Promise<LineupSide> {
     const participant = await tx.dreemycompetitions_participants.findUniqueOrThrow({ where: { uuid: participantId } });
@@ -131,7 +121,7 @@ export async function setLineup(
                             f.readyDeadline && f.readyDeadline > new Date() ? f.readyDeadline : new Date(Date.now() + 10 * 60_000),
                     },
                 });
-                return "Escalação salva. Ambos os capitães devem confirmar em até 10 minutos com /campeonato escalar confirmar:true.";
+                return "Escalação salva. Os dois capitães devem confirmar a prontidão no painel Competição em até 10 minutos.";
             }
             for (const name of ["home", "away"] as const) {
                 const original = lineup[name]!;
@@ -219,15 +209,6 @@ export async function setLineup(
         120_000,
     );
 }
-function npcAction(state: StreetMatchState): StreetAction {
-    if (state.phase === "await_dribble") return { kind: "dribble", dribble: "avancar" };
-    if (state.needsControl) return state.aerial ? { kind: "header", header: "dominio" } : { kind: "control" };
-    if (state.deadBall === "pen" || state.deadBall === "fk") return { kind: "setPiece", piece: state.deadBall };
-    if (state.deadBall === "corner") return { kind: "setPiece", piece: "corner" };
-    if (state.deadBall === "throwin") return { kind: "setPiece", piece: "throwin" };
-    if (state.deadBall === "goalkick") return { kind: "setPiece", piece: "gkLaunch" };
-    return state.sector >= 6 ? { kind: "shot", placed: false } : { kind: "pass", pass: "short" };
-}
 export async function advanceCompetition(client: DreemyClient, streetId: string): Promise<void> {
     await financialTransaction(
         client.prisma,
@@ -237,6 +218,7 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
             const f = await tx.dreemycompetitions_fixtures.findUnique({ where: { uuid: row.competitionFixtureId } }),
                 state = row.state as StreetMatchState;
             if (!f || ["done", "wo", "cancelled"].includes(f.status) || !state.competition) return;
+            Object.assign(state, withStreetBots(state, Object.values(state.competition.sheets)));
             let changed = false;
             const messages: string[] = [];
             const meta = state.competition;
@@ -269,18 +251,19 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
                         state.phase = "penalties";
                         state.endedReason = null;
                         const makeOrder = (side: StreetSide) => {
-                            const humans = side === "home" ? state.homePlayers : state.awayPlayers;
-                            return [...humans, ...Array.from({ length: 7 - humans.length }, (_, i) => `npc:${side}:${i}`)];
+                            return [...activeHumans(state, side), ...activeBots(state, side).map((s) => s.discordId)];
                         };
                         meta.shootout = {
                             orders: { home: makeOrder("home"), away: makeOrder("away") },
-                            ready: { home: state.homePlayers.length === 0, away: state.awayPlayers.length === 0 },
+                            ready: { home: activeHumans(state, "home").length === 0, away: activeHumans(state, "away").length === 0 },
                             kicks: [],
                             since: Date.now(),
                             pending: null,
                             winner: null,
                         };
-                        messages.push("Empate decisivo: pênaltis. Capitães confirmam ordem em /campeonato ordem-penaltis.");
+                        messages.push(
+                            "Empate decisivo: pênaltis. Capitães confirmam ordem em a ordem dos cobradores no painel Competição.",
+                        );
                     }
                     changed = true;
                 }
@@ -288,47 +271,14 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
             if (state.phase === "penalties" && meta.shootout) {
                 if (progressShootout(state)) {
                     changed = true;
-                    messages.push("Disputa de pênaltis atualizada. Consulte /campeonato jogo.");
+                    messages.push("Disputa de pênaltis atualizada. Consulte /competicao → Detalhes da partida.");
                 }
             }
-            for (let steps = 0; steps < 1 && state.phase !== "ended" && state.phase !== "penalties" && !state.pendingAction; steps++) {
-                const side = sideInPossession(state),
-                    humans = side === "home" ? state.homePlayers : state.awayPlayers;
-                if (humans.length) break;
-                const sheet = npcSheet(side, 1, meta.npcConst[side]),
-                    action = npcAction(state),
-                    view = {
-                        ...toSideView(state, side),
-                        lastActorKey: null,
-                        ballHolder: state.ballHolder ? { kind: "sheet" as const, sheetId: sheet.id, controllerId: sheet.discordId } : null,
-                    };
-                const defenderAttr = oppositionAttr(action),
-                    defender = defenderAttr ? streetDefenderFor(state, Object.values(meta.sheets), defenderAttr) : null;
-                const check = runStreetAction(view, sheet, action, () => 0.5);
-                if (!check.ok) break;
-                if (defender) {
-                    const pending = withPending(state, defender, sheet.discordId, action);
-                    pending.pendingAction!.attackSample = Math.random();
-                    Object.assign(state, pending);
-                    messages.push(
-                        formatRpAction(action, sheet, view, view, "", {
-                            pendingId: defender.sheet.discordId,
-                            rolled: sampledActionTotal(action, sheet, view, pending.pendingAction!.attackSample) ?? undefined,
-                            scoreboard: streetText(state, "").trim(),
-                        }),
-                    );
-                    changed = true;
-                    break;
-                }
-                const result = runStreetAction(view, sheet, action);
-                if (!result.ok) break;
-                Object.assign(state, fromSideView(result.state, side, state));
+            const botStep = advanceBotAction(state, Object.values(meta.sheets));
+            if (botStep) {
+                Object.assign(state, botStep.state);
                 changed = true;
-                messages.push(
-                    formatRpAction(action, sheet, view, result.state, engineLine(result.text), {
-                        scoreboard: streetText(state, "").trim(),
-                    }),
-                );
+                messages.push(botStep.text);
             }
             if (state.phase === "ended" && state.endedReason === "fulltime") {
                 const tied = state.humanGoals + meta.baseline.home === state.npcGoals + meta.baseline.away;

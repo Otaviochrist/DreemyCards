@@ -1,3 +1,4 @@
+import { handlePlayerCompetitionPanel, PLAYER_PANEL_PREFIX } from "../competitions/playerPanel";
 import { announceRpRoll, handleRpRoll, RP_ROLL_PREFIX } from "../rp/rollFlow";
 import { COMPETITION_ADMIN_PREFIX, handleCompetitionAdminPanel } from "../controllers/competitionAdminPanel";
 import { Interaction } from "discord.js";
@@ -85,6 +86,13 @@ export default class InteractionCreateEvent {
             return;
         }
 
+        if (
+            (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) &&
+            (interaction.customId.startsWith(PLAYER_PANEL_PREFIX) || interaction.customId.startsWith("competicao:help:"))
+        ) {
+            await handlePlayerCompetitionPanel(this.client, interaction);
+            return;
+        }
         if (interaction.isButton() && interaction.customId.startsWith(RP_ROLL_PREFIX)) {
             await handleRpRoll(this.client, interaction);
             return;

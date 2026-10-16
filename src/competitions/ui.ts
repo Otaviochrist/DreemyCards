@@ -125,10 +125,12 @@ export async function handleCompetitionButton(client: DreemyClient, interaction:
     }
     const [, action, id, pageRaw] = interaction.customId.split(":"),
         page = Number(pageRaw) || 0;
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const privateAdminView = isAdminInteraction(interaction) && interaction.message.flags.has(MessageFlags.Ephemeral);
+    if (privateAdminView) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    else await interaction.deferReply();
     try {
         const data = await snapshot(client.prisma, id, interaction.guildId);
-        if (data.edition.status === "draft" && !isAdminInteraction(interaction)) throw new Error("Rascunho exclusivo da staff.");
+        if (data.edition.status === "draft" && !privateAdminView) throw new Error("Rascunho exclusivo da staff.");
         await interaction.editReply(
             action === "games"
                 ? await gamesPayload(client, id, interaction.guildId, page)

@@ -1,3 +1,4 @@
+import { isSentOff } from "./discipline";
 import { currentActionSample } from "./rollRandom";
 import { actionFromInteraction, formatRpAction, rpActionMessage, sampledActionTotal } from "./actionUi";
 import { getRpTest, isRpTestId, saveRpTest, stopRpTest } from "./testSession";
@@ -128,6 +129,7 @@ export async function requireLive(
     if (!live) return { error: "Seu clube não tem partida ao vivo. Use `/partida iniciar`." };
     if (live.state.competition && live.state.competition.guildId !== _interaction.guildId)
         return { error: "Esta partida pertence a outro servidor." };
+    if (isSentOff(live.state, _interaction.user.id)) return { error: "Você foi expulso e não pode atuar nesta partida." };
     const row = await getSheet(client, _interaction.user.id);
     if (!live.street && row && row.injuryGames > 0) return { error: `Você está lesionado por mais ${row.injuryGames} jogo(s).` };
     return { sheet, ...live };

@@ -1,3 +1,4 @@
+import { isSentOff } from "./discipline";
 import { competitionError } from "../competitions/config";
 import {
     ActionRowBuilder,
@@ -150,6 +151,7 @@ export async function announceStreetDefenseRoll(
         state = match ? streetStateOf(match) : null;
     if (!state?.pendingAction || !state.pendingSide || !state.pendingControllerId)
         throw new Error("Este lance não está mais aguardando defesa.");
+    if (isSentOff(state, i.user.id)) throw new Error("Você foi expulso e não pode atuar nesta partida.");
     if (state.competition && state.competition.guildId !== i.guildId) throw new Error("Partida de outro servidor.");
     const side = sideOf(state, i.user.id);
     if (side !== state.pendingSide || (i.user.id !== state.pendingControllerId && pendingAge(state) < STREET_REACTION_MS))
@@ -246,4 +248,47 @@ export async function announceRpRoll(client: DreemyClient, i: ChatInputCommandIn
         });
         return true;
     }
+}
+
+/** Public, personal roll button for shootout actions launched from the competition panel. */
+export async function announceCompetitionPenaltyRoll(
+    client: DreemyClient,
+    interaction: ButtonInteraction,
+    fixtureId: string,
+    defend: boolean,
+    run: () => Promise<unknown>,
+): Promise<void> {
+    await interaction.deferReply();
+    const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { competitionFixtureId: fixtureId } });
+    const state = row?.state as StreetMatchState | null;
+    if (!row || !state || state.competition?.guildId !== interaction.guildId || state.phase !== "penalties")
+        throw new Error("Esta partida não está em disputa de pênaltis neste servidor.");
+    if (isSentOff(state, interaction.user.id)) throw new Error("Você foi expulso e não pode participar da disputa.");
+    const shootout = state.competition.shootout;
+    if (!shootout?.ready.home || !shootout.ready.away) throw new Error("Os dois capitães precisam confirmar a ordem dos cobradores.");
+    const { keeper } = await import("../competitions/penalties");
+    if (defend) {
+        if (!shootout.pending) throw new Error("Nenhuma cobrança aguarda defesa.");
+        if (keeper(state, shootout.pending.side === "home" ? "away" : "home").discordId !== interaction.user.id)
+            throw new Error("Esta defesa pertence ao goleiro designado.");
+    } else {
+        if (shootout.pending) throw new Error("Aguarde a defesa da cobrança anterior.");
+        const side = shootout.kicks.length % 2 === 0 ? "home" : "away";
+        const order = shootout.orders[side];
+        const index = shootout.kicks.filter((k) => k.side === side).length % order.length;
+        if (order[index] !== interaction.user.id) throw new Error("Aguarde sua vez na ordem de cobradores.");
+    }
+    const sheet = matchSheet(state, interaction.user.id);
+    if (!sheet) throw new Error("Ficha não encontrada na escalação.");
+    await enqueue(
+        {
+            actorId: interaction.user.id,
+            guildId: interaction.guildId!,
+            liveId: `street:${row.uuid}`,
+            source: interaction,
+            before: fingerprint(state),
+            run: (sample) => withActionRoll(sample, 0, run),
+        },
+        formatRpAction({ kind: "shootout", defend }, sheet, state, state, "", { awaitingRoll: true }),
+    );
 }

@@ -1,3 +1,4 @@
+import { cardForRoll, foulRestart, foulText, isSentOff, type ContactKind } from "./discipline";
 import { actionRandom } from "./rollRandom";
 import {
     DRIBBLE_STARS,
@@ -56,11 +57,22 @@ function oppose(sheet: SheetView, attr: RpAttr, state: MatchState, opponent: She
     return { faces: npcFaces(sheet, attr, state.npcConst), bonus: 0 };
 }
 
+function contact(state: MatchState, id: string, kind: ContactKind, roll: number, tick: boolean, random: () => number): EngineResult | null {
+    const card = cardForRoll(kind, roll, random);
+    if (card === null) return null;
+    const next = foulRestart(state, id, kind, roll, card, tick);
+    return { ok: true, state: next, text: narrate(next, foulText(next)) };
+}
+function tackleClock(state: MatchState, kind: ContactKind): MatchState {
+    return kind === "carrinho" ? tickOffensive(state) : state;
+}
+
 function actorOf(sheet: SheetView): ActorRef {
     return { kind: "sheet", sheetId: sheet.id, controllerId: sheet.discordId };
 }
 
 function assertHumanOnBall(state: MatchState, sheet: SheetView): string | null {
+    if (isSentOff(state, sheet.discordId)) return "Você foi expulso e não pode atuar nesta partida.";
     const stale = woIfStale(state, Date.now(), WO_MS);
     if (stale.phase === "ended" && stale.endedReason === "wo") return "wo";
     if (state.phase === "ended") return "A partida já acabou.";
@@ -80,6 +92,7 @@ function performPass(
     target: ActorRef | null,
     random: () => number = actionRandom,
     opponent: SheetView | null = null,
+    defense: "desarme" | "carrinho" = "desarme",
 ): EngineResult {
     if (kind === "long" && state.consecutiveLongPass)
         return { ok: false, error: "Passe longo não pode ser usado duas vezes seguidas.", state };
@@ -91,7 +104,9 @@ function performPass(
     const pass = totalRoll(faces(sheet, "passe"), bonus(sheet, "passe", state.sector), random);
     const block = oppose(sheet, "desarme", state, opponent);
     const npcBlock = totalRoll(block.faces, block.bonus, random);
-    const { state: next, outcome } = completePass(state, actorOf(sheet), kind, pass.total, npcBlock.total, target);
+    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", defense, npcBlock.total, true, random);
+    if (foul) return foul;
+    const { state: next, outcome } = completePass(tackleClock(state, defense), actorOf(sheet), kind, pass.total, npcBlock.total, target);
     if (outcome === "complete")
         return { ok: true, state: next, text: narrate(next, LINES.passOk(kind === "short" ? "curto" : "longo", pass.total)) };
     if (outcome === "intercept") return { ok: true, state: next, text: narrate(next, LINES.intercept(pass.total, npcBlock.total)) };
@@ -134,6 +149,7 @@ function performDribble(
     kind: keyof typeof DRIBBLE_STARS,
     random: () => number = actionRandom,
     opponent: SheetView | null = null,
+    defense: "desarme" | "carrinho" = "desarme",
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -155,12 +171,16 @@ function performDribble(
                       : "caneta"
         ];
     const roll = totalRoll(faces(sheet, "drible"), bonus(sheet, "drible"), random);
+    const defender = oppose(sheet, "desarme", state, opponent);
+    const block = totalRoll(defender.faces, defender.bonus, random);
+    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", defense, block.total, false, random);
+    if (foul) return foul;
+    state = tackleClock(state, defense);
     if (!hitsMin(roll.total, min)) {
         const next = turnover(state);
         return { ok: true, state: next, text: narrate(next, `Drible falhou (${roll.total}).`) };
     }
-    const defender = oppose(sheet, "desarme", state, opponent);
-    const block = totalRoll(defender.faces, defender.bonus, random);
+
     if (block.total >= roll.total) {
         const next = loseDribbleAfterRun(state);
         return { ok: true, state: next, text: narrate(next, LINES.dribbleLose(roll.total, block.total)) };
@@ -220,6 +240,8 @@ function performHeader(
     const minimum = kind === "dominio" ? MINIMA.cabeceioDominio : kind === "passe" ? MINIMA.cabeceioPasse : MINIMA.cabeceioChute;
     const marker = oppose(sheet, "cabeceio", state, opponent);
     const response = totalRoll(marker.faces, marker.bonus, random);
+    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", "cabeceio", response.total, kind !== "dominio", random);
+    if (foul) return foul;
     if (roll.total >= minimum && response.total >= roll.total) {
         const next = turnover(kind === "dominio" ? state : tickOffensive(state));
         return { ok: true, state: next, text: narrate(next, `Cabeceio perdido (${roll.total} vs cabeceio ${response.total}).`) };
@@ -357,21 +379,17 @@ function performSetPiece(
 function performDefend(
     state: MatchState,
     sheet: SheetView,
-    kind: "desarme" | "bloqueio" | "carrinho",
+    kind: "desarme" | "carrinho",
     random: () => number = actionRandom,
 ): EngineResult {
     if (state.phase === "ended") return { ok: false, error: "A partida já acabou.", state };
+    if (isSentOff(state, sheet.discordId)) return { ok: false, state, error: "Você foi expulso." };
     if (state.possession !== "npc") return { ok: false, error: "O adversário não está com a bola.", state };
     const npcAttack = totalRoll(npcDie(12, state.npcConst), 0, random);
     const def = totalRoll(faces(sheet, "desarme"), bonus(sheet, "desarme"), random);
-    if (kind === "carrinho" && !hitsMin(def.total, MINIMA.carrinho)) {
-        const next = { ...state, deadBall: "fk" as const, phase: "dead" as const, possession: "human" as const, lastActionAt: Date.now() };
-        return { ok: true, state: next, text: narrate(next, `Carrinho em falta (${def.total}).`) };
-    }
-    if (def.total <= 3 && kind === "desarme") {
-        const next = { ...state, deadBall: "fk" as const, phase: "dead" as const, possession: "human" as const, lastActionAt: Date.now() };
-        return { ok: true, state: next, text: narrate(next, `Falta no desarme (${def.total}).`) };
-    }
+    const foul = contact(state, sheet.discordId, kind, def.total, false, random);
+    if (foul) return foul;
+    state = tackleClock(state, kind);
     if (def.total > npcAttack.total) {
         const next = turnover(state);
         return { ok: true, state: next, text: narrate(next, `Bola recuperada (${def.total} vs ${npcAttack.total}).`) };
@@ -381,8 +399,8 @@ function performDefend(
 
 export function rollInjury(random: () => number = Math.random, skillId: RpSkillId | null = null): number {
     if (random() > INJURY_CHANCE) return 0;
-    let d20 = Math.floor(random() * 20) + 1;
-    if (skillId && RP_SKILLS[skillId].attrs === "lesao") d20 = Math.min(20, d20 + RP_SKILLS[skillId].bonus);
+    const injuryBonus = skillId && RP_SKILLS[skillId].attrs === "lesao" ? RP_SKILLS[skillId].bonus : 0;
+    const d20 = Math.min(20, totalRoll(20, injuryBonus, random).total);
     const band = INJURY_TABLE.find((row) => d20 >= row.min && d20 <= row.max);
     if (!band) return 0;
     if (band.games === "roll13") return pickRandom([1, 1, 1, 2, 2, 3], random) ?? 1;
@@ -445,6 +463,7 @@ export const applySetPiece = (...a: Parameters<typeof performSetPiece>): EngineR
 export const applyDefend = (...a: Parameters<typeof performDefend>): EngineResult => settleResult(a[0], performDefend(...a));
 
 export function applyKeeperAngle(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
+    if (isSentOff(state, sheet.discordId)) return { ok: false, state, error: "Você foi expulso." };
     if (sheet.position !== "gk") return { ok: false, state, error: "Apenas o goleiro pode fechar o ângulo." };
     if (state.phase === "ended" || state.phase === "penalties" || state.deadBall || state.possession !== "npc" || state.sector < 6)
         return { ok: false, state, error: "Feche o ângulo apenas contra ataque em 6/7 ou 7/7, com a bola em jogo." };

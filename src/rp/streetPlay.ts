@@ -1,3 +1,5 @@
+import { isSentOff } from "./discipline";
+import { activeHumans, withStreetBots, botById, botDefender } from "./streetRoster";
 import { applyHeaderSave } from "./engine";
 import type { RpAttr } from "../config/rp";
 import { currentActionSample, actionRandom } from "./rollRandom";
@@ -13,6 +15,7 @@ import {
     engineLine,
     fromSideView,
     oppositionAttr,
+    otherSide,
     pendingAge,
     passingAction,
     resolveStreetPending,
@@ -31,7 +34,7 @@ import type { SheetView, StreetAction, StreetMatchState } from "./types";
 const ROLLOVER_PREFIX = "street:rollover:";
 const timers = new Map<string, NodeJS.Timeout[]>();
 
-function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBuilder> {
+export function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBuilder> {
     if (attr === "cabeceio")
         return new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
@@ -48,7 +51,6 @@ function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBui
         );
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Preparar desarme").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`street:defend:${uuid}:bloqueio`).setLabel("Preparar bloqueio").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Preparar carrinho").setStyle(ButtonStyle.Danger),
     );
 }
@@ -111,7 +113,7 @@ async function offerRollover(client: DreemyClient, uuid: string): Promise<void> 
     if (!result.ok) return;
     const state = streetStateOf(result.row);
     if (!state?.pendingControllerId || state.pendingSide === null) return;
-    const team = (state.pendingSide === "home" ? state.homePlayers : state.awayPlayers).filter((id) => id !== state.pendingControllerId);
+    const team = activeHumans(state, state.pendingSide).filter((id) => id !== state.pendingControllerId);
     const mentions = team.map((id) => `<@${id}>`).join(" ");
     await postToMatch(
         client,
@@ -137,18 +139,21 @@ export async function resolvePending(
     if (!state?.pendingAction || !state.pendingControllerId || state.pendingSide === null) {
         return { ok: false, error: "Não há lance aguardando defesa." };
     }
-    const team = state.pendingSide === "home" ? state.homePlayers : state.awayPlayers;
+    const team = activeHumans(state, state.pendingSide);
     if (!team.includes(rollerId)) return { ok: false, error: "Você não está no time que defende este lance." };
     if (!auto && rollerId !== state.pendingControllerId && pendingAge(state) < STREET_REACTION_MS) {
         return { ok: false, error: `Este lance é de <@${state.pendingControllerId}>. Companheiros podem rolar após 3 min.` };
     }
     const { matchSheet } = await import("../competitions/live");
-    const [attacker, roller] = state.competition
-        ? [matchSheet(state, state.pendingAction.actorId), matchSheet(state, rollerId)]
-        : await sheetsOf(client, [state.pendingAction.actorId, rollerId]);
+    const attacker =
+        botById(state, state.pendingAction.actorId) ??
+        (state.competition ? matchSheet(state, state.pendingAction.actorId) : await loadSheetView(client, state.pendingAction.actorId));
+    const roller = state.competition ? matchSheet(state, rollerId) : await loadSheetView(client, rollerId);
     if (!attacker || !roller) return { ok: false, error: "Ficha não encontrada para resolver o lance." };
     const targetId = passingAction(state.pendingAction.action) ? state.pendingAction.action.targetId : undefined;
-    const target = targetId ? (state.competition ? matchSheet(state, targetId) : await loadSheetView(client, targetId)) : null;
+    const target = targetId
+        ? (botById(state, targetId) ?? (state.competition ? matchSheet(state, targetId) : await loadSheetView(client, targetId)))
+        : null;
     const allSheets = state.competition
         ? Object.values(state.competition.sheets)
         : await sheetsOf(client, [...state.homePlayers, ...state.awayPlayers]);
@@ -161,7 +166,16 @@ export async function resolvePending(
         if (!latest?.pendingAction || latest.pendingAction.actorId !== expected.actorId || latest.pendingSince !== expected.since) {
             return "Este lance já foi resolvido.";
         }
-        const result = resolveStreetPending(latest, attacker, roller, kind, actionRandom, Date.now(), target, keeper);
+        const result = resolveStreetPending(
+            withStreetBots(latest, allSheets),
+            attacker,
+            roller,
+            kind,
+            actionRandom,
+            Date.now(),
+            target,
+            keeper,
+        );
         if (!result.ok) return result.error;
         outcome = engineLine(result.text);
         const defendingSide = latest.pendingSide!;
@@ -186,7 +200,8 @@ export async function resolvePending(
                                   currentActionSample()!,
                               ) ?? undefined),
                 },
-            ) + `\n> ㅤ\n> *Lance adversário de <@${attacker.discordId}>. O resultado considera a ação e a defesa.*`;
+            ) +
+            `\n> ㅤ\n> *Lance adversário de ${attacker.discordId.startsWith("npc:") ? "NPC" : `<@${attacker.discordId}>`}. O resultado considera a ação e a defesa.*`;
 
         return statePatch(result.state);
     });
@@ -249,10 +264,11 @@ export async function streetAct(
     const row = await streetMatchById(client, uuid);
     const state = row ? streetStateOf(row) : null;
     if (!row || !state || row.status !== "live") return fail("O amistoso não está ao vivo.");
-    if (state.phase === "penalties") return fail("Disputa de pênaltis: use /campeonato ordem-penaltis e /campeonato penalti.");
+    if (state.phase === "penalties") return fail("Disputa de pênaltis: use /competicao → Pênaltis.");
     if (state.pendingControllerId) return fail(`Aguardando a defesa de <@${state.pendingControllerId}>.`);
     const side = sideOf(state, interaction.user.id);
     if (!side) return fail("Você não está neste amistoso.");
+    if (isSentOff(state, interaction.user.id)) return fail("Você foi expulso e não pode atuar nesta partida.");
     if (side !== sideInPossession(state)) return fail("A bola está com o outro time.");
     const sheets = state.competition
         ? Object.values(state.competition.sheets)
@@ -261,7 +277,7 @@ export async function streetAct(
     if (!sheet) return fail("Crie sua ficha no menu de `/ficha`.");
     if (state.ballHolder?.kind === "sheet" && state.ballHolder.controllerId !== interaction.user.id && !state.deadBall)
         return fail(`A bola está com <@${state.ballHolder.controllerId}>. Aguarde o passe.`);
-    const teammates = side === "home" ? state.homePlayers : state.awayPlayers;
+    const teammates = activeHumans(state, side);
     const targetId = passingAction(action) ? (action.targetId ?? teammates.find((id) => id !== interaction.user.id)) : undefined;
     const target = targetId ? (sheets.find((s) => s.discordId === targetId) ?? null) : null;
     if (
@@ -287,7 +303,7 @@ export async function streetAct(
             if (current.updatedAt.getTime() !== row.updatedAt.getTime()) return "O jogo mudou. Confira o status e tente novamente.";
             const latest = streetStateOf(current);
             if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
-            const pending = withPending(latest, defender, interaction.user.id, action);
+            const pending = withPending(withStreetBots(latest, sheets), defender, interaction.user.id, action);
             pending.pendingAction!.attackSample = attackSample;
             pending.pendingAction!.messageId = actionMessage.id;
             pending.pendingAction!.channelId = interaction.channelId ?? undefined;
@@ -316,23 +332,33 @@ export async function streetAct(
         if (current.updatedAt.getTime() !== row.updatedAt.getTime()) return "O jogo mudou. Confira o status e tente novamente.";
         const latest = streetStateOf(current);
         if (!latest || latest.pendingControllerId) return "Outro lance já está aguardando defesa.";
-        const latestView = toSideView(latest, side);
+        const roster = withStreetBots(latest, sheets);
+        const latestView = toSideView(roster, side);
         const actionState = streetCanRepeatRotation(latest, side) || transfer ? { ...latestView, lastActorKey: null } : latestView;
-        let result = runStreetAction(actionState, sheet, action, actionRandom, null, false, target, action.kind === "header");
+        let result = runStreetAction(
+            actionState,
+            sheet,
+            action,
+            actionRandom,
+            botDefender(roster, otherSide(side), attr),
+            false,
+            target,
+            action.kind === "header",
+        );
         if (result.ok && result.headerShot !== undefined) {
             const keeper = streetDefenderFor(latest, sheets, "defesaGk");
             if (keeper) {
-                const pending = withPending(latest, keeper, sheet.discordId, { kind: "headerSave", shotTotal: result.headerShot });
+                const pending = withPending(roster, keeper, sheet.discordId, { kind: "headerSave", shotTotal: result.headerShot });
                 text = formatRpAction(action, sheet, actionState, actionState, engineLine(result.text), {
                     pendingId: keeper.sheet.discordId,
                     scoreboard: streetText(pending, "").trim(),
                 });
                 return statePatch(pending);
             }
-            result = applyHeaderSave(actionState, sheet, result.headerShot, actionRandom, null);
+            result = applyHeaderSave(actionState, sheet, result.headerShot, actionRandom, botDefender(roster, otherSide(side), "defesaGk"));
         }
         if (!result.ok) return result.error;
-        const next = fromSideView(result.state, side, clearPending(latest));
+        const next = fromSideView(result.state, side, clearPending(roster));
         text = formatRpAction(action, sheet, actionState, toSideView(next, side), engineLine(result.text), {
             scoreboard: streetText(next, "").trim(),
         });

@@ -39,6 +39,7 @@ export function settlePeriod(before: MatchState, after: MatchState, now = Date.n
     if (after.phase === "ended" || after.offensiveThisHalf < (after.actionsPerHalf ?? ACTIONS_PER_HALF)) return after;
     if (after.phase === "await_dribble")
         return { ...after, lastAttack: Boolean(before.lastAttack || (before.runStartSector ?? before.sector) >= 5) };
+    if (after.lastFoul !== before.lastFoul && (after.deadBall === "fk" || after.deadBall === "pen")) return { ...after, lastAttack: true };
     const terminal = after.possession !== before.possession || after.deadBall === "kickoff";
     if (!terminal && (before.lastAttack || (before.runStartSector ?? before.sector) >= 5)) return { ...after, lastAttack: true };
     if (after.half === 2 || after.half === 4)

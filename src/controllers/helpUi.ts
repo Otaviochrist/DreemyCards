@@ -5,7 +5,7 @@ import { BRAND, COLORS } from "../ui/theme";
 export const HELP_PAGES = {
     competicoes: {
         name: "Competições",
-        value: "`/campeonato listar` mostra as edições do servidor.\n`/campeonato ver` abre a tabela; `/campeonato jogos` mostra rodadas e IDs dos jogos.\nO capitão usa `/campeonato escalar` para confirmar os humanos do clube; NPC completam as vagas. Depois, os comandos de bola e `/partida status` funcionam normalmente.\n\nNo empate decisivo, a edição define se haverá prorrogação. Para a disputa: `/campeonato ordem-penaltis` e `/campeonato penalti`.\n\nA staff cria e configura pelo `/admin` → Gerenciar competições (também disponível em `/campeonato-admin`): participantes, regras, faixas, destinos, prêmios, datas, resultados e encerramento. Publicação, próxima fase e premiação exigem prévia e confirmação. `/campeonato vagas` mostra classificações e rebaixamentos conquistados.",
+        value: "`/competicao` abre o painel público e interativo. Escolha Classificação, Calendário, Partida, Escalação, Vagas ou Pênaltis. Selecione a competição e o confronto nos menus, sem copiar IDs ou digitar subcomandos. Capitães escolhem os jogadores e confirmam a escalação pelos botões; a ordem de pênaltis é montada um cobrador por vez. Cobranças e defesas continuam exigindo o botão Rolar.",
     },
     inicio: {
         name: "Início",

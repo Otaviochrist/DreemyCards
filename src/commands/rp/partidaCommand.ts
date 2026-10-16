@@ -1,3 +1,5 @@
+import { disciplineText, isSentOff } from "../../rp/discipline";
+import { activeHumans } from "../../rp/streetRoster";
 import { getRpTest, startRpTest, stopRpTest } from "../../rp/testSession";
 import { loadSheetView } from "../../rp/play";
 import { MessageFlags } from "discord.js";
@@ -29,12 +31,12 @@ function rotationForOfficial(state: MatchState, discordIds: string[], blockedDis
         const actor = state.ballHolder?.kind === "sheet" ? state.ballHolder.controllerId : null;
         return actor ? `Apto para o drible: <@${actor}> · Inaptos: demais jogadores aguardam.` : "Aguardando o jogador da bola.";
     }
-    const apt = discordIds.filter((id) => id !== blockedDiscordId).map((id) => `<@${id}>`);
+    const apt = discordIds.filter((id) => id !== blockedDiscordId && !isSentOff(state, id)).map((id) => `<@${id}>`);
     return `Aptos: ${apt.length ? apt.join(", ") : "ninguém"} · Inaptos pelo rodízio: ${blockedDiscordId ? `<@${blockedDiscordId}>` : "ninguém"}.`;
 }
 
 function rotationForStreet(state: StreetMatchState, side: "home" | "away", blockedDiscordId: string | null): string {
-    const players = side === "home" ? state.homePlayers : state.awayPlayers;
+    const players = activeHumans(state, side);
     const label = side === "home" ? "Casa" : "Fora";
     if (state.phase === "ended") return `${label}: inaptos, partida encerrada.`;
     if (state.pendingControllerId) {
@@ -43,6 +45,7 @@ function rotationForStreet(state: StreetMatchState, side: "home" | "away", block
     if (state.ballHolder?.kind === "sheet" && players.includes(state.ballHolder.controllerId))
         return `${label}: bola com <@${state.ballHolder.controllerId}>; ele pode receber/controlar e passar a um companheiro. Demais aguardam o passe.`;
     if (sideInPossession(state) !== side) return `${label}: inaptos, sem posse.`;
+    if (players.length === 0) return `${label}: sem humanos aptos; os NPCs restantes continuam jogando.`;
     if (streetCanRepeatRotation(state, side)) {
         return `${label}: aptos ${players.map((id) => `<@${id}>`).join(", ")} · NPCs completam o time; o humano pode agir novamente.`;
     }
@@ -132,7 +135,7 @@ export default class extends Command {
         if (!fixture)
             return replyError(
                 interaction,
-                "Não há jogo avulso em aberto. Para jogos de competição, confirme a escalação em /campeonato escalar.",
+                "Não há jogo avulso em aberto. Para jogos de competição, confirme a escalação no painel /competicao → Escalação.",
             );
         const friendly = fixture.competition === "Amistoso";
         if (!friendly && roster.length < CLUB_HUMANS_MIN) {
@@ -204,7 +207,7 @@ export default class extends Command {
                     blockedDiscordId,
                 )}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
-                "Cartões: não há cartões implementados nesta partida.",
+                `Cartões: ${disciplineText(state)}.`,
         );
     }
 
@@ -226,7 +229,7 @@ export default class extends Command {
         const next = state.pendingControllerId
             ? "aguardar defesa"
             : state.phase === "penalties"
-              ? "/campeonato ordem-penaltis e /campeonato penalti"
+              ? "/competicao → Pênaltis"
               : state.phase === "await_dribble"
                 ? "o mesmo jogador deve usar /drible"
                 : state.phase === "await_control"
@@ -247,7 +250,7 @@ export default class extends Command {
                 `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +
                 `${pending}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
-                "Cartões: não há cartões implementados nesta partida.",
+                `Cartões: ${disciplineText(state)}.`,
         );
     }
 }

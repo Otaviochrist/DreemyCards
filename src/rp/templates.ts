@@ -18,7 +18,7 @@ export function narrate(state: MatchState, line: string): string {
 export const LINES = {
     passOk: (kind: string, roll: number) => `Passe ${kind} conecta (${roll}).`,
     passOut: (roll: number) => `O passe escapa (${roll}). Lateral.`,
-    intercept: (roll: number, block: number) => `Interceptação (${roll} vs bloqueio ${block}).`,
+    intercept: (roll: number, block: number) => `Interceptação (${roll} vs desarme ${block}).`,
     runFail: (roll: number) => `Travou na condução (${roll}). Perde a bola.`,
     runOk: (roll: number) => `Conduziu (${roll}) e avança. Vem o drible.`,
     dribbleWin: (roll: number) => `Passou do marcador (${roll}).`,

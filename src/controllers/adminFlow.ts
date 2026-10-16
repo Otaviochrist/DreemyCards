@@ -1,7 +1,8 @@
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
 import { validateCompetitionChannel } from "../competitions/channels";
 import { createEdition, registerNpc } from "../competitions/service";
-import { type CompetitionFormat } from "../competitions/config";
+import { competitionTemplateData } from "../config/competitionTemplates";
+import { competitionCreateValues } from "./competitionCreateUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -160,26 +161,12 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
         };
 
         if (action === "competicao_criar") {
-            const format = ({ liga: "league", copa: "knockout", grupos: "groups" } as Record<string, CompetitionFormat>)[
-                field("formato").toLowerCase()
-            ];
-            if (!format) return fail("Formato: liga, copa ou grupos.");
-            for (const channelId of [field("canal"), field("negociacoes")].filter(Boolean)) {
-                await validateCompetitionChannel(client, channelId, interaction.guildId!);
-            }
-            const e = await createEdition(
-                client.prisma,
-                { id: actorId, guildId: interaction.guildId!, staff: true },
-                {
-                    name: field("nome"),
-                    season: field("temporada"),
-                    format,
-                    channelId: field("canal"),
-                    negotiationChannelId: field("negociacoes") || undefined,
-                },
-            );
+            const values = competitionCreateValues(interaction);
+            const data = competitionTemplateData(values.modelo, values.temporada, values.canal);
+            await validateCompetitionChannel(client, data.channelId, interaction.guildId!);
+            const e = await createEdition(client.prisma, { id: actorId, guildId: interaction.guildId!, staff: true }, data);
             return done(
-                `Rascunho criado: \`${e.uuid}\`. Use /admin → Gerenciar competições para configurar participantes, regras, faixas e prêmios; confira a prévia antes de publicar.`,
+                `**${data.name} ${data.season}** criado em rascunho: \`${e.uuid}\`. Os participantes e o formato do modelo já estão preenchidos. Use /admin → Gerenciar competições para conferir a prévia, ajustar faixas e prêmios e publicar.`,
             );
         }
         if (action === "competicao_npc") {
