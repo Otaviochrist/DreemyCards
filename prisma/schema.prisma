@@ -48,6 +48,22 @@ model dreemyeconomy_seasons {
   windowOpen    Boolean   @default(false)
 }
 
+// Prêmio salarial pendente para a próxima temporada; nunca se mistura ao teto base.
+model dreemyeconomy_salary_awards {
+  uuid String @id @default(cuid())
+  sourceKey String @unique
+  editionId String
+  participantId String
+  clubName String
+  amount BigInt
+  seasonId String?
+  status String @default("pending")
+  createdAt DateTime @default(now())
+
+  @@index([status, seasonId])
+  @@index([editionId])
+}
+
 // Versões temporais permitem recuperar folha atrasada com o contrato da época.
 model dreemyeconomy_contracts {
   uuid         String    @id @default(cuid())
@@ -275,6 +291,7 @@ model dreemycompetitions_editions {
   format String
   status String @default("draft")
   config Json @default("{}")
+  workflow Json @default("{}")
   stage Int @default(0)
   channelId String
   negotiationChannelId String?

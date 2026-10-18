@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 
 export default tseslint.config(
-    { ignores: ["dist/**", "node_modules/**", "scripts/**", "*.config.js"] },
+    { ignores: ["dist/**", "node_modules/**", ".rp-backups/**", "atualizar-dreemy.cjs", "ajustar-leandro.cjs", "scripts/**", "*.config.js"] },
     js.configs.recommended,
     ...tseslint.configs.recommended,
     prettier,

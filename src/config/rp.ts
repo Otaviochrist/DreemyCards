@@ -113,7 +113,7 @@ export const MINIMA = {
     chapeu: 6,
     pedalada: 5,
     confundir: 8,
-    carrinho: 4,
+    carrinho: 7,
     gkLaunch: 5,
     falta67: 7,
     falta57: 11,
@@ -166,10 +166,11 @@ export const RP_SKILLS: Record<RpSkillId, { name: string; bonus: number; attrs: 
 
 export function skillCaption(id: RpSkillId): string {
     const skill = RP_SKILLS[id];
-    if (skill.attrs === "lesao") return `${skill.name} · +${skill.bonus} no roll de lesão`;
-    if (skill.attrs === "chute_preciso") return `${skill.name} · +${skill.bonus} no chute colocado (dado até d${DIE_MAX_PLACED_SHOT})`;
-    if (id === "chute_potente") return `${skill.name} · +${skill.bonus} no chute normal`;
-    return `${skill.name} · +${skill.bonus} em ${skill.attrs.map((attr) => RP_ATTR_LABEL[attr]).join(", ")}`;
+    if (skill.attrs === "lesao") return `${skill.name} · +${skill.bonus} faces no dado de lesão`;
+    if (skill.attrs === "chute_preciso")
+        return `${skill.name} · +${skill.bonus} faces no chute colocado (base até d${DIE_MAX_PLACED_SHOT})`;
+    if (id === "chute_potente") return `${skill.name} · +${skill.bonus} faces no chute normal`;
+    return `${skill.name} · +${skill.bonus} faces em ${skill.attrs.map((attr) => RP_ATTR_LABEL[attr]).join(", ")}`;
 }
 
 export type InjuryBand = { min: number; max: number; games: number | "roll13" };

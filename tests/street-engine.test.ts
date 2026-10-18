@@ -41,7 +41,7 @@ describe("street engine", () => {
     });
 
     it("picks the sector defender of the side without the ball, or the goalkeeper for saves", () => {
-        const state = openPlay({ sector: 4 });
+        const state = openPlay({ sector: 4, homePlayers: ["home", "home-2"], awayPlayers: ["away", "away-2"] });
         const sheets = [sheet("home", "mc"), sheet("away", "mc")];
         expect(streetDefenderFor(state, sheets, "desarme")?.sheet.discordId).toBe("away");
         expect(streetDefenderFor(state, sheets, "defesaGk")).toBeNull();
@@ -66,10 +66,10 @@ describe("street engine", () => {
 
     it("gives the free kick to the attacking side when the tackle is a foul", () => {
         const pending = withPending(
-            openPlay({ possession: "npc" }),
+            openPlay({ possession: "npc", phase: "await_dribble" }),
             { side: "home", sheet: sheet("home", "zag") },
             "away",
-            { kind: "run" },
+            { kind: "dribble", dribble: "avancar" },
             1,
         );
         const result = resolveStreetPending(pending, sheet("away", "mc"), sheet("home", "zag", 4), "carrinho", () => 0);

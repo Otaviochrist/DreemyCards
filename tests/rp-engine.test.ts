@@ -12,6 +12,7 @@ import {
     loseDribbleAfterRun,
     succeedRun,
     tickOffensive,
+    settlePeriod,
     woIfStale,
 } from "../src/rp/matchState";
 import { actorKey, emptyDice, kickoffState, type ActorRef } from "../src/rp/types";
@@ -19,10 +20,10 @@ import { actorKey, emptyDice, kickoffState, type ActorRef } from "../src/rp/type
 const player: ActorRef = { kind: "sheet", sheetId: "p1", controllerId: "u1" };
 
 describe("rp dice", () => {
-    it("builds NPC die from attacker die and club constant", () => {
+    it("uses the same constant-based NPC die independently of the human attribute", () => {
         expect(npcDie(12, 0)).toBe(12);
-        expect(npcDie(16, 1)).toBe(12 + 1 + 2);
-        expect(npcDie(17, 0)).toBe(14);
+        expect(npcDie(16, 1)).toBe(13);
+        expect(npcDie(17, 0)).toBe(12);
     });
 
     it("applies off-position penalty with a floor of 11", () => {
@@ -51,7 +52,7 @@ describe("rp match clock", () => {
         for (let i = 0; i < ACTIONS_PER_HALF - 1; i++) state = tickOffensive(state, 2);
         expect(state.half).toBe(1);
         expect(state.offensiveThisHalf).toBe(ACTIONS_PER_HALF - 1);
-        state = tickOffensive(state, 3);
+        state = settlePeriod(state, tickOffensive(state, 3), 3);
         expect(state.half).toBe(2);
         expect(state.sector).toBe(4);
         expect(state.deadBall).toBe("kickoff");

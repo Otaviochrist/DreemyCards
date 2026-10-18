@@ -1,3 +1,6 @@
+import { activateSalaryAwards, expireSalaryAwards } from "./salaryAwards";
+import { SERIE_A_CLUBS } from "../config/serieA";
+import { SERIE_A_STRENGTH } from "../config/clubStrength";
 import { clubNotice } from "../competitions/communication";
 import type { PrismaClient, dreemyeconomy_seasons } from "@prisma/client";
 import { CLUB_HUMANS_MAX } from "../config/rp";
@@ -263,6 +266,7 @@ export async function openSeason(db: PrismaClient, actorId: string, name: string
         if (await tx.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } })) throw new Error("Já existe temporada aberta.");
         const now = new Date();
         const season = await tx.dreemyeconomy_seasons.create({ data: { name, activeKey: "active", nextPayrollAt: nextPayrollDate(now) } });
+        await activateSalaryAwards(tx, season.uuid, actorId);
         await ledger(tx, "season.open", "system", 0n, actorId, { seasonId: season.uuid, name });
         return season;
     });
@@ -352,6 +356,7 @@ export async function closeSeason(db: PrismaClient, actorId: string, expectedId?
                 });
                 await tx.dreemyeconomy_clubs.update({ where: { clubName: budget.clubName }, data: { expenseReserve: 0n } });
             }
+            await expireSalaryAwards(tx, season.uuid, actorId);
             await ledger(tx, "season.close", "system", 0n, actorId, { seasonId: season.uuid });
             return closed;
         },
@@ -377,6 +382,16 @@ export async function grantClub(db: PrismaClient, actorId: string, clubName: str
     });
 }
 
+/** Idempotent: fill missing clubs without replacing owners or edited strengths. */
+export async function ensureSerieAClubs(tx: Tx) {
+    for (const name of SERIE_A_CLUBS)
+        await tx.dreemyrp_clubs.upsert({
+            where: { name },
+            create: { name, ownerId: "", npcConst: SERIE_A_STRENGTH[name] },
+            update: {},
+        });
+}
 export async function initializeClubs(db: PrismaClient) {
+    await financialTransaction(db, (tx) => ensureSerieAClubs(tx));
     for (const club of await db.dreemyrp_clubs.findMany()) await financialTransaction(db, (tx) => ensureClubBudget(tx, club.name));
 }

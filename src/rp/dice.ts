@@ -18,8 +18,8 @@ export function rollDie(faces: number, random: () => number = Math.random): numb
     return randomInt(1, size, random);
 }
 
-export function npcDie(attackerDie: number, clubConst: number = NPC_DEFAULT_CONST): number {
-    return DIE_MIN + clubConst + Math.floor((Math.max(DIE_MIN, attackerDie) - DIE_MIN) / 2);
+export function npcDie(_attackerDie: number, clubConst: number = NPC_DEFAULT_CONST): number {
+    return DIE_MIN + Math.min(5, Math.max(0, Math.floor(clubConst)));
 }
 
 export function positionDie(die: number, onPosition: boolean): number {
@@ -38,9 +38,13 @@ export function skillBonus(skillId: RpSkillId | null, attr: RpAttr, sector?: num
     return skill.attrs.includes(attr) ? skill.bonus : 0;
 }
 
+export function effectiveDie(faces: number, bonus = 0): number {
+    return Math.max(1, Math.floor(faces + bonus));
+}
+
 export function totalRoll(faces: number, bonus: number, random: () => number = Math.random): { raw: number; total: number } {
-    const raw = rollDie(faces, random);
-    return { raw, total: raw + bonus };
+    const raw = rollDie(effectiveDie(faces, bonus), random);
+    return { raw, total: raw };
 }
 
 export function hitsMin(total: number, min: number): boolean {

@@ -39,6 +39,10 @@ export async function mutateStreetMatch(
             data: patch,
         });
         if (changed.count > 0) {
+            if ((row.state as Partial<StreetMatchState> | null)?.clubFixture && patch.status === "done") {
+                const { settleScheduledStreet } = await import("./settlement");
+                await settleScheduledStreet(client, uuid);
+            }
             if (row.competitionFixtureId) {
                 const { advanceCompetition } = await import("../competitions/live");
                 await advanceCompetition(client, uuid);
@@ -77,7 +81,14 @@ export async function liveStreetMatchFor(client: DreemyClient, discordId: string
     const rows = await client.prisma.dreemyrp_street_matches.findMany({
         where: { status: "live", OR: [{ updatedAt: { gt: new Date(Date.now() - WO_MS) } }, { competitionFixtureId: { not: null } }] },
     });
-    return rows.find((row) => row.homePlayers.includes(discordId) || row.awayPlayers.includes(discordId)) ?? null;
+    return (
+        rows.find(
+            (row) =>
+                row.homePlayers.includes(discordId) ||
+                row.awayPlayers.includes(discordId) ||
+                Object.values(streetStateOf(row)?.narration?.assignments ?? {}).includes(discordId),
+        ) ?? null
+    );
 }
 
 export async function hasOfficialLive(client: DreemyClient, discordId: string): Promise<boolean> {
@@ -98,7 +109,13 @@ export function lobbyExpired(row: StreetMatchRow, now = Date.now()): boolean {
 
 export function lobbyState(row: StreetMatchRow): StreetLobbyState {
     const state = row.state as Partial<StreetLobbyState> | null;
-    return { ready: state?.ready ?? { home: false, away: false }, invited: state?.invited ?? {} };
+    return {
+        ready: state?.ready ?? { home: false, away: false },
+        invited: state?.invited ?? {},
+        narration: state?.narration,
+        guildId: state?.guildId,
+        opponentMode: state?.opponentMode,
+    };
 }
 
 export function streetStateOf(row: StreetMatchRow): StreetMatchState | null {
@@ -111,6 +128,10 @@ export async function saveStreetState(client: DreemyClient, uuid: string, state:
         where: { uuid },
         data: { state: state as unknown as Prisma.InputJsonValue, status: state.phase === "ended" ? "done" : "live" },
     });
+    if (state.clubFixture && state.phase === "ended") {
+        const { settleScheduledStreet } = await import("./settlement");
+        await settleScheduledStreet(client, uuid);
+    }
     if (state.competition) {
         const { advanceCompetition } = await import("../competitions/live");
         await advanceCompetition(client, uuid);
@@ -137,4 +158,15 @@ export function sideOf(row: Pick<StreetMatchRow, "homePlayers" | "awayPlayers">,
     if (row.homePlayers.includes(discordId)) return "home";
     if (row.awayPlayers.includes(discordId)) return "away";
     return null;
+}
+
+/** Older rows derive their guild from the original channel; fail closed if unavailable. */
+export async function streetInGuild(client: DreemyClient, row: StreetMatchRow, guildId: string | null): Promise<boolean> {
+    if (!guildId) return false;
+    const state = row.state as Partial<StreetMatchState> | null;
+    const expected = state?.guildId ?? state?.competition?.guildId ?? state?.overviewContext?.guildId;
+    if (expected) return expected === guildId;
+    if (!row.channelId) return false;
+    const channel = await client.channels.fetch(row.channelId).catch(() => null);
+    return !!channel && "guildId" in channel && channel.guildId === guildId;
 }

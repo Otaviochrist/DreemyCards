@@ -1,3 +1,4 @@
+import { financialTransaction } from "../economy/wallet";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { dreemyrp_sheets } from "@prisma/client";
 import type DreemyClient from "../client";
@@ -143,24 +144,28 @@ export async function applyTrainPoint(
     attr: RpAttr,
     confirmThird: boolean,
 ): Promise<TrainResult> {
-    if (sheet.xp < XP_PER_ROLL_UPGRADE) {
-        return { ok: false, error: `Você tem ${sheet.xp}/${XP_PER_ROLL_UPGRADE} XP. Acumule mais XP para aumentar este atributo.` };
-    }
-    const dice = parseDice(sheet.dice);
-    if (dice[attr] >= DIE_MAX_TRAINED) return { ok: false, error: "Este atributo já está no máximo." };
-    const trained = parseTrained(sheet.trained);
-    const openingSlot = !trained.includes(attr);
-    if (openingSlot && trained.length >= TRAINABLE_SLOTS) {
-        return { ok: false, error: `Só ${TRAINABLE_SLOTS} atributos treináveis. Use redistribuir.` };
-    }
-    if (openingSlot && trained.length === TRAINABLE_SLOTS - 1 && !confirmThird) {
-        return { ok: false, error: "confirm", needsConfirm: attr };
-    }
-    if (openingSlot) trained.push(attr);
-    dice[attr] += 1;
-    const next = await client.prisma.dreemyrp_sheets.update({
-        where: { uuid: sheet.uuid },
-        data: { dice: dice as unknown as InputJsonValue, trained, xp: sheet.xp - XP_PER_ROLL_UPGRADE },
+    return financialTransaction(client.prisma, async (tx): Promise<TrainResult> => {
+        const current = await tx.dreemyrp_sheets.findUnique({ where: { uuid: sheet.uuid } });
+        if (!current) return { ok: false, error: "Ficha não encontrada. Abra /ficha novamente." };
+        if (current.xp < XP_PER_ROLL_UPGRADE) {
+            return { ok: false, error: `Você tem ${current.xp}/${XP_PER_ROLL_UPGRADE} XP. Acumule mais XP para aumentar este atributo.` };
+        }
+        const dice = parseDice(current.dice);
+        if (dice[attr] >= DIE_MAX_TRAINED) return { ok: false, error: "Este atributo já está no máximo." };
+        const trained = parseTrained(current.trained);
+        const openingSlot = !trained.includes(attr);
+        if (openingSlot && trained.length >= TRAINABLE_SLOTS) {
+            return { ok: false, error: `Só ${TRAINABLE_SLOTS} atributos treináveis. Use redistribuir.` };
+        }
+        if (openingSlot && trained.length === TRAINABLE_SLOTS - 1 && !confirmThird) {
+            return { ok: false, error: "confirm", needsConfirm: attr };
+        }
+        if (openingSlot) trained.push(attr);
+        dice[attr] += 1;
+        const next = await tx.dreemyrp_sheets.update({
+            where: { uuid: sheet.uuid },
+            data: { dice: dice as unknown as InputJsonValue, trained, xp: { decrement: XP_PER_ROLL_UPGRADE } },
+        });
+        return { ok: true, sheet: next };
     });
-    return { ok: true, sheet: next };
 }

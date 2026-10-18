@@ -1,3 +1,4 @@
+import { downloadImage, safeRasterDimensions } from "./remoteImage";
 import { GlobalFonts, loadImage, type Image, type SKRSContext2D } from "@napi-rs/canvas";
 import path from "node:path";
 import type { Player } from "../types/player";
@@ -15,7 +16,6 @@ export function ensureFonts(): void {
     fontsReady = true;
 }
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const CACHE_MAX_BYTES = 20 * 1024 * 1024;
 const FAILURE_TTL_MS = 5 * 60_000;
 
@@ -44,18 +44,14 @@ async function fetchImageBuffer(url: string): Promise<Buffer | null> {
     const failedAt = failures.get(url);
     if (failedAt && Date.now() - failedAt < FAILURE_TTL_MS) return null;
     try {
-        const parsed = new URL(url);
-        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-        const response = await fetch(parsed, { signal: AbortSignal.timeout(5000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        if (Number(response.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) throw new Error("imagem grande demais");
-        const buffer = Buffer.from(await response.arrayBuffer());
-        if (buffer.length > MAX_IMAGE_BYTES) throw new Error("imagem grande demais");
+        const buffer = await downloadImage(url);
+        if (!safeRasterDimensions(buffer)) throw new Error("Formato ou dimensões de imagem não permitidos");
         remember(url, buffer);
         return buffer;
     } catch (error) {
         failures.set(url, Date.now());
-        console.warn(`[canvas] não foi possível carregar ${url}:`, error instanceof Error ? error.message : error);
+        for (const [key, at] of failures) if (Date.now() - at >= FAILURE_TTL_MS || failures.size > 1000) failures.delete(key);
+        console.warn("[canvas] não foi possível carregar a imagem:", error instanceof Error ? error.message : error);
         return null;
     }
 }
@@ -67,6 +63,7 @@ export async function loadRemoteImage(url: string | undefined): Promise<Image | 
     try {
         return await loadImage(buffer);
     } catch {
+        if (bufferCache.delete(url)) cachedBytes -= buffer.length;
         failures.set(url, Date.now());
         return null;
     }

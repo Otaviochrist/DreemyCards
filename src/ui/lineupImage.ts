@@ -42,12 +42,13 @@ export async function renderLineup(lineup: Jogadores, title: string, skill: numb
     ctx.translate(0, HEADER);
     drawPitch(ctx, 0, 0, WIDTH, PITCH_H);
     const entries = lineupEntries(lineup);
-    const images = await Promise.all(entries.map(({ slot }) => (isFilled(slot) ? loadRemoteImage(slot.foto_card) : null)));
-    entries.forEach(({ def, slot }, index) => {
+    for (const { def, slot } of entries) {
         const [cx, cy] = LAYOUT[def.choice];
-        if (isFilled(slot)) drawCard(ctx, slot, images[index], cx, cy);
-        else drawEmptySlot(ctx, def.label, cx, cy);
-    });
+        if (isFilled(slot)) {
+            const image = await loadRemoteImage(slot.foto_card);
+            drawCard(ctx, slot, image, cx, cy);
+        } else drawEmptySlot(ctx, def.label, cx, cy);
+    }
     ctx.restore();
 
     return canvas.encode("png");

@@ -1,5 +1,9 @@
+import { loadSheetView } from "../../rp/play";
+import { withStreetBots } from "../../rp/streetRoster";
+import { narrationButtons } from "../../rp/narrationUi";
+import { newNarration, npcSide } from "../../rp/narration";
 import { announceStreetDefenseRoll } from "../../rp/rollFlow";
-import { rpActionEmbed } from "../../rp/actionUi";
+import { rpActionMessage } from "../../rp/actionUi";
 import {
     ActionRowBuilder,
     ButtonBuilder,
@@ -27,6 +31,7 @@ import {
     STREET_LOBBY_MS,
     STREET_SIDE_MAX,
     streetMatchById,
+    streetInGuild,
     type StreetMatchRow,
 } from "../../rp/streetMatch";
 import { isRolloverId, resolvePending, rolloverUuid } from "../../rp/streetPlay";
@@ -117,8 +122,8 @@ async function refreshLobbyMessage(client: DreemyClient, row: StreetMatchRow): P
     if (!message) return;
     const payload =
         row.status === "live"
-            ? { content: "", embeds: [liveEmbed(row)], components: [] }
-            : { content: "", embeds: [lobbyEmbed(row)], components: [lobbyButtons(row.uuid)] };
+            ? { content: "", embeds: [liveEmbed(row)], components: [narrationButtons(row.uuid)] }
+            : { content: "", embeds: [lobbyEmbed(row)], components: [lobbyButtons(row.uuid), narrationButtons(row.uuid)] };
     await message.edit(payload).catch(() => undefined);
 }
 
@@ -133,47 +138,63 @@ async function expireLobby(client: DreemyClient, uuid: string): Promise<void> {
 
 export default class extends Command {
     constructor() {
-        super("amistoso", "Desafie alguém para um amistoso (sem clube).");
+        super("amistoso", "Jogue um amistoso contra uma pessoa ou equipe automática.");
     }
 
     buildCommand() {
         this.guildOnly()
-            .addUserOption((op) => op.setName("desafiado").setDescription("Quem vai ser o capitão de Fora").setRequired(true))
             .addIntegerOption((op) =>
                 op
                     .setName("constante")
-                    .setDescription("Força dos NPCs que completam os dois times")
+                    .setDescription("Força dos NPCs (0 a 5)")
                     .setMinValue(0)
                     .setMaxValue(NPC_CONST_MAX)
                     .setRequired(true),
+            )
+            .addUserOption((op) =>
+                op.setName("desafiado").setDescription("Capitão de Fora; deixe vazio para enfrentar a equipe automática"),
             );
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
-        const opponent = interaction.options.getUser("desafiado", true);
+        const opponent = interaction.options.getUser("desafiado");
         const npcConst = interaction.options.getInteger("constante", true);
-        if (opponent.bot || opponent.id === interaction.user.id)
+        if (opponent && (opponent.bot || opponent.id === interaction.user.id))
             return replyError(interaction, "Desafie outra pessoa (não um bot nem você mesmo).");
         if (!(await getSheet(client, interaction.user.id))) return replyError(interaction, "Crie sua ficha no menu de `/ficha`.");
-        if (!(await getSheet(client, opponent.id))) return replyError(interaction, `<@${opponent.id}> não tem ficha RP.`);
+        if (opponent && !(await getSheet(client, opponent.id))) return replyError(interaction, `<@${opponent.id}> não tem ficha RP.`);
         if (await busyElsewhere(client, interaction.user.id)) return replyError(interaction, "Você já está em outro amistoso ou partida.");
-        if (await busyElsewhere(client, opponent.id))
+        if (opponent && (await busyElsewhere(client, opponent.id)))
             return replyError(interaction, `<@${opponent.id}> já está em outro amistoso ou partida.`);
 
-        const row = await createStreetMatch(client, {
+        let row = await createStreetMatch(client, {
             uuid: randomUUID(),
             challengerId: interaction.user.id,
-            challengedId: opponent.id,
+            challengedId: opponent?.id ?? null,
             homeCaptain: interaction.user.id,
             homePlayers: [interaction.user.id],
             npcConst,
             channelId: interaction.channelId,
         });
+        row = await client.prisma.dreemyrp_street_matches.update({
+            where: { uuid: row.uuid },
+            data: {
+                ...(opponent ? {} : { awayCaptain: "npc:away" }),
+                state: lobbyJson({
+                    guildId: interaction.guildId!,
+                    ready: { home: false, away: !opponent },
+                    invited: {},
+                    ...(opponent ? {} : { opponentMode: "npc" }),
+                }),
+            },
+        });
         const response = await interaction.reply({
-            content: `${opponent}`,
-            embeds: [challengeEmbed(row)],
-            components: [challengeButtons(row.uuid)],
-            allowedMentions: { users: [opponent.id] },
+            content: opponent
+                ? `${opponent}`
+                : "Monte seu time e marque Pronto (Casa). O adversário será controlado automaticamente pelo bot.",
+            embeds: [opponent ? challengeEmbed(row) : lobbyEmbed(row)],
+            components: opponent ? [challengeButtons(row.uuid)] : [lobbyButtons(row.uuid), narrationButtons(row.uuid)],
+            allowedMentions: { users: opponent ? [opponent.id] : [] },
             withResponse: true,
         });
         const messageId = response.resource?.message?.id ?? null;
@@ -196,6 +217,10 @@ async function loadLobby(
     const row = await streetMatchById(client, uuid);
     if (!row || row.status !== "lobby") {
         await ephemeral(interaction, "Este amistoso não está mais aberto.");
+        return null;
+    }
+    if (!(await streetInGuild(client, row, interaction.guildId))) {
+        await ephemeral(interaction, "Este amistoso pertence a outro servidor.");
         return null;
     }
     if (lobbyExpired(row)) {
@@ -226,11 +251,11 @@ async function onChallenge(client: DreemyClient, interaction: ButtonInteraction,
         return {
             awayCaptain: interaction.user.id,
             awayPlayers: [interaction.user.id],
-            state: lobbyJson({ ready: { home: false, away: false }, invited: {} }),
+            state: lobbyJson({ ...lobbyState(current), ready: { home: false, away: false }, invited: {} }),
         };
     });
     if (!result.ok) return ephemeral(interaction, result.error);
-    await interaction.update({ content: "", embeds: [lobbyEmbed(result.row)], components: [lobbyButtons(uuid)] });
+    await interaction.update({ content: "", embeds: [lobbyEmbed(result.row)], components: [lobbyButtons(uuid), narrationButtons(uuid)] });
     return true;
 }
 
@@ -264,7 +289,11 @@ async function onPick(client: DreemyClient, interaction: UserSelectMenuInteracti
         const state = lobbyState(current);
         if (playersForSide(current, side).length + invitedFor(state, side).length >= STREET_SIDE_MAX)
             return `A ${SIDE_LABEL[side]} já tem ${STREET_SIDE_MAX} vagas ocupadas ou convidadas.`;
-        return lobbyJsonPatch({ ready: { home: false, away: false }, invited: { ...state.invited, [user.id]: side } });
+        return lobbyJsonPatch({
+            ...state,
+            ready: { home: false, away: state.opponentMode === "npc" },
+            invited: { ...state.invited, [user.id]: side },
+        });
     });
     if (!result.ok) return ephemeral(interaction, result.error);
     await interaction.update({ content: `Convite enviado para <@${user.id}>.`, components: [] });
@@ -299,9 +328,16 @@ async function onInviteAnswer(client: DreemyClient, interaction: ButtonInteracti
         const state = lobbyState(current);
         const invitedSide = state.invited[interaction.user.id];
         if (!invitedSide) return "Este convite já foi respondido.";
+        if (
+            accept &&
+            Object.entries(state.narration?.assignments ?? {}).some(
+                ([id, owner]) => owner === interaction.user.id && npcSide(id) !== invitedSide,
+            )
+        )
+            return "Você narra o adversário. Peça ao capitão para transferir seus NPCs antes de entrar neste time.";
         const invited = { ...state.invited };
         delete invited[interaction.user.id];
-        const nextState = lobbyJson({ ready: { home: false, away: false }, invited });
+        const nextState = lobbyJson({ ...state, ready: { home: false, away: state.opponentMode === "npc" }, invited });
         if (!accept) return { state: nextState };
         const players = playersForSide(current, invitedSide);
         if (players.length >= STREET_SIDE_MAX) return `A ${SIDE_LABEL[invitedSide]} já está cheia.`;
@@ -322,12 +358,16 @@ async function onReady(client: DreemyClient, interaction: ButtonInteraction, uui
     const row = await loadLobby(client, interaction, uuid);
     if (!row) return true;
     if (captainOf(row, side) !== interaction.user.id) return ephemeral(interaction, `Só o capitão da ${SIDE_LABEL[side]} marca pronto.`);
+    const sheets = (await Promise.all([...row.homePlayers, ...row.awayPlayers].map((id) => loadSheetView(client, id)))).filter(
+        (s) => s !== null,
+    );
     const result = await mutateStreetMatch(client, uuid, "lobby", (current) => {
         if (!current.awayCaptain) return "O desafio ainda não foi aceito.";
         const state = lobbyState(current);
         const ready = { ...state.ready, [side]: true };
         if (!ready.home || !ready.away) return lobbyJsonPatch({ ...state, ready });
-        if (current.homePlayers.length + current.awayPlayers.length < 2) return "São necessários pelo menos 2 jogadores.";
+        if (!state.opponentMode && current.homePlayers.length + current.awayPlayers.length < 2)
+            return "São necessários pelo menos 2 jogadores.";
         const kickoff = streetKickoffState(
             uuid,
             current.homeCaptain,
@@ -336,7 +376,10 @@ async function onReady(client: DreemyClient, interaction: ButtonInteraction, uui
             current.awayPlayers,
             current.npcConst,
         );
-        return { status: "live", state: kickoff as unknown as Prisma.InputJsonValue };
+        kickoff.guildId = interaction.guildId!;
+        kickoff.playerSheets = Object.fromEntries(sheets.map((s) => [s.discordId, s]));
+        kickoff.narration = state.narration ?? newNarration(current.homePlayers, current.awayPlayers);
+        return { status: "live", state: withStreetBots(kickoff, sheets) as unknown as Prisma.InputJsonValue };
     });
     if (!result.ok) return ephemeral(interaction, result.error);
     if (result.row.status === "live") {
@@ -344,12 +387,12 @@ async function onReady(client: DreemyClient, interaction: ButtonInteraction, uui
         await interaction.update({
             content: everyone.map((id) => `<@${id}>`).join(" "),
             embeds: [liveEmbed(result.row)],
-            components: [],
+            components: [narrationButtons(uuid)],
             allowedMentions: { users: everyone },
         });
         return true;
     }
-    await interaction.update({ embeds: [lobbyEmbed(result.row)], components: [lobbyButtons(uuid)] });
+    await interaction.update({ embeds: [lobbyEmbed(result.row)], components: [lobbyButtons(uuid), narrationButtons(uuid)] });
     return true;
 }
 
@@ -359,7 +402,8 @@ async function onRollover(client: DreemyClient, interaction: ButtonInteraction):
     if (!result.ok) return ephemeral(interaction, result.error);
     await interaction.editReply({
         content: "",
-        embeds: [rpActionEmbed(result.text)],
+        attachments: [],
+        ...rpActionMessage(result.text),
         components: [],
         allowedMentions: { parse: [] },
     });
@@ -375,13 +419,17 @@ function parseSide(value: string | undefined): StreetSide | null {
 }
 
 function parseDefenseKind(value: string | undefined): StreetDefenseKind | null {
-    return value === "desarme" || value === "bloqueio" || value === "carrinho" ? value : null;
+    return value === "bloqueio" ? "desarme" : value === "desarme" || value === "carrinho" ? value : null;
 }
 
 /** Routes every `street:*` component; returns false when the interaction is not ours. */
 export async function handleStreetComponent(client: DreemyClient, interaction: Interaction): Promise<boolean> {
     if (!interaction.isButton() && !interaction.isUserSelectMenu()) return false;
     if (!interaction.customId.startsWith("street:")) return false;
+    const matchId = isRolloverId(interaction.customId) ? rolloverUuid(interaction.customId) : interaction.customId.split(":")[2];
+    const match = matchId ? await streetMatchById(client, matchId) : null;
+    if (!match || !(await streetInGuild(client, match, interaction.guildId)))
+        return ephemeral(interaction, "Partida de outro servidor ou indisponível.");
     if (interaction.isButton() && isRolloverId(interaction.customId)) return onRollover(client, interaction);
     const [, kind, uuid, rawSide] = interaction.customId.split(":");
     if (interaction.isButton() && kind === "defend") {

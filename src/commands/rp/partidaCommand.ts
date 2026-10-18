@@ -1,23 +1,27 @@
+import { startScheduledMatch } from "../../rp/scheduledMatch";
+import { streetInGuild } from "../../rp/streetMatch";
+import { narrationButtons } from "../../rp/narrationUi";
+import { disciplineText, isSentOff } from "../../rp/discipline";
+import { activeHumans } from "../../rp/streetRoster";
 import { getRpTest, startRpTest, stopRpTest } from "../../rp/testSession";
 import { loadSheetView } from "../../rp/play";
 import { MessageFlags } from "discord.js";
 import { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
-import type { InputJsonValue } from "@prisma/client/runtime/library";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { CLUB_HUMANS_MIN } from "../../config/rp";
-import { applyFitnessOnJoin } from "../../rp/play";
 import { liveForUser } from "../../rp/live";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
 import { sideInPossession, streetCanRepeatRotation } from "../../rp/streetEngine";
 import { sideOf, streetMatchById } from "../../rp/streetMatch";
-import { kickoffState, type MatchState, type StreetMatchState } from "../../rp/types";
+import { type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
 import { COLORS, replyError } from "../../ui/theme";
 
-function replyPublicStatus(interaction: ChatInputCommandInteraction, message: string): Promise<unknown> {
+function replyPublicStatus(interaction: ChatInputCommandInteraction, message: string, matchId?: string): Promise<unknown> {
     return interaction.reply({
         embeds: [new EmbedBuilder().setTitle("Status da partida").setColor(COLORS.brand).setDescription(message)],
+        components: matchId ? [narrationButtons(matchId)] : [],
         allowedMentions: { parse: [] },
     });
 }
@@ -29,12 +33,12 @@ function rotationForOfficial(state: MatchState, discordIds: string[], blockedDis
         const actor = state.ballHolder?.kind === "sheet" ? state.ballHolder.controllerId : null;
         return actor ? `Apto para o drible: <@${actor}> · Inaptos: demais jogadores aguardam.` : "Aguardando o jogador da bola.";
     }
-    const apt = discordIds.filter((id) => id !== blockedDiscordId).map((id) => `<@${id}>`);
+    const apt = discordIds.filter((id) => id !== blockedDiscordId && !isSentOff(state, id)).map((id) => `<@${id}>`);
     return `Aptos: ${apt.length ? apt.join(", ") : "ninguém"} · Inaptos pelo rodízio: ${blockedDiscordId ? `<@${blockedDiscordId}>` : "ninguém"}.`;
 }
 
 function rotationForStreet(state: StreetMatchState, side: "home" | "away", blockedDiscordId: string | null): string {
-    const players = side === "home" ? state.homePlayers : state.awayPlayers;
+    const players = activeHumans(state, side);
     const label = side === "home" ? "Casa" : "Fora";
     if (state.phase === "ended") return `${label}: inaptos, partida encerrada.`;
     if (state.pendingControllerId) {
@@ -43,6 +47,7 @@ function rotationForStreet(state: StreetMatchState, side: "home" | "away", block
     if (state.ballHolder?.kind === "sheet" && players.includes(state.ballHolder.controllerId))
         return `${label}: bola com <@${state.ballHolder.controllerId}>; ele pode receber/controlar e passar a um companheiro. Demais aguardam o passe.`;
     if (sideInPossession(state) !== side) return `${label}: inaptos, sem posse.`;
+    if (players.length === 0) return `${label}: sem humanos aptos; os NPCs restantes continuam jogando.`;
     if (streetCanRepeatRotation(state, side)) {
         return `${label}: aptos ${players.map((id) => `<@${id}>`).join(", ")} · NPCs completam o time; o humano pode agir novamente.`;
     }
@@ -124,6 +129,7 @@ export default class extends Command {
         if (sheet.injuryGames > 0) return replyError(interaction, `Lesionado por ${sheet.injuryGames} jogo(s).`);
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Entre num clube primeiro.");
+        if (pack.club.ownerId !== interaction.user.id) return replyError(interaction, "Só o capitão do clube inicia a partida agendada.");
         const roster = await clubRoster(client, pack.club.uuid);
         const fixture = await client.prisma.dreemyrp_fixtures.findFirst({
             where: { clubId: pack.club.uuid, status: "open" },
@@ -132,7 +138,7 @@ export default class extends Command {
         if (!fixture)
             return replyError(
                 interaction,
-                "Não há jogo avulso em aberto. Para jogos de competição, confirme a escalação em /campeonato escalar.",
+                "Não há jogo avulso em aberto. Para jogos de competição, confirme a escalação no painel /competicao → Escalação.",
             );
         const friendly = fixture.competition === "Amistoso";
         if (!friendly && roster.length < CLUB_HUMANS_MIN) {
@@ -140,26 +146,23 @@ export default class extends Command {
         }
         const existing = await client.prisma.dreemyrp_lives.findUnique({ where: { fixtureId: fixture.uuid } });
         if (existing) return replyError(interaction, "Este jogo já foi iniciado.");
-        const fitnessIds = friendly
-            ? (fixture.round
-                  .split("|")[0]
-                  ?.replace(/^casa:/, "")
-                  .split(",")
-                  .filter(Boolean) ?? [])
-            : roster.map((row) => row.discordId);
-        for (const discordId of fitnessIds) await applyFitnessOnJoin(client, discordId);
-        const state = kickoffState(fixture.uuid, fixture.npcConst);
-        const live = await client.prisma.dreemyrp_lives.create({
-            data: { fixtureId: fixture.uuid, clubId: pack.club.uuid, state: state as unknown as InputJsonValue },
+        await interaction.deferReply();
+        const live = await startScheduledMatch(client, fixture, interaction.user.id, interaction.guildId!, interaction.channelId);
+        return interaction.editReply({
+            embeds: [
+                new EmbedBuilder()
+                    .setTitle("Partida ao vivo")
+                    .setColor(COLORS.brand)
+                    .setDescription(
+                        narrate(
+                            live.state,
+                            `${LINES.kickoff()} vs **${fixture.npcName}** (${fixture.competition} ${fixture.round}). ID \`${live.legacyId}\`. O adversário joga automaticamente; configure os narradores dos seus NPCs.`,
+                        ),
+                    ),
+            ],
+            components: [narrationButtons(live.uuid)],
+            allowedMentions: { parse: [] },
         });
-        await client.prisma.dreemyrp_fixtures.update({
-            where: { uuid: fixture.uuid },
-            data: { status: "live", liveId: live.uuid },
-        });
-        return replyPublicStatus(
-            interaction,
-            narrate(state, `${LINES.kickoff()} vs **${fixture.npcName}** (${fixture.competition} ${fixture.round}). ID \`${live.uuid}\`.`),
-        );
     }
 
     private async status(client: DreemyClient, interaction: ChatInputCommandInteraction) {
@@ -173,6 +176,11 @@ export default class extends Command {
         const current = await liveForUser(client, interaction.user.id);
         if (current?.state.competition && current.state.competition.guildId !== interaction.guildId)
             return replyError(interaction, "A partida pertence a outro servidor.");
+        if (current?.street) {
+            const row = await streetMatchById(client, current.liveId.slice("street:".length));
+            if (!row || !(await streetInGuild(client, row, interaction.guildId)))
+                return replyError(interaction, "A partida pertence a outro servidor.");
+        }
         if (current?.street) return this.streetStatus(client, interaction, current.liveId, current.state as StreetMatchState);
 
         const pack = await activeClubFor(client, interaction.user.id);
@@ -204,7 +212,7 @@ export default class extends Command {
                     blockedDiscordId,
                 )}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
-                "Cartões: não há cartões implementados nesta partida.",
+                `Cartões: ${disciplineText(state)}.`,
         );
     }
 
@@ -226,7 +234,7 @@ export default class extends Command {
         const next = state.pendingControllerId
             ? "aguardar defesa"
             : state.phase === "penalties"
-              ? "/campeonato ordem-penaltis e /campeonato penalti"
+              ? "/competicao → Pênaltis"
               : state.phase === "await_dribble"
                 ? "o mesmo jogador deve usar /drible"
                 : state.phase === "await_control"
@@ -247,7 +255,8 @@ export default class extends Command {
                 `Rodízio:\n${rotationForStreet(state, "home", blockedDiscordId)}\n${rotationForStreet(state, "away", blockedDiscordId)}\n` +
                 `${pending}\n` +
                 `Lesões: ${injured.length ? injured.join(", ") : "nenhuma"}\n` +
-                "Cartões: não há cartões implementados nesta partida.",
+                `Cartões: ${disciplineText(state)}.`,
+            row.uuid,
         );
     }
 }

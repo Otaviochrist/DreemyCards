@@ -9,7 +9,7 @@ import { replyError } from "../../ui/theme";
 
 export default class extends Command {
     constructor() {
-        super("bola-parada", "Falta, pênalti ou lateral.");
+        super("bola-parada", "Falta, pênalti, lateral ou escanteio.");
     }
 
     buildCommand() {
@@ -18,14 +18,19 @@ export default class extends Command {
                 .setName("tipo")
                 .setDescription("Cobrança")
                 .setRequired(true)
-                .addChoices({ name: "Falta", value: "fk" }, { name: "Pênalti", value: "pen" }, { name: "Lateral", value: "throwin" }),
+                .addChoices(
+                    { name: "Falta", value: "fk" },
+                    { name: "Pênalti", value: "pen" },
+                    { name: "Lateral", value: "throwin" },
+                    { name: "Escanteio", value: "corner" },
+                ),
         );
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const ctx = await requireLive(client, interaction);
         if ("error" in ctx) return replyError(interaction, ctx.error);
-        const kind = interaction.options.getString("tipo", true) as "fk" | "pen" | "throwin";
+        const kind = interaction.options.getString("tipo", true) as "fk" | "pen" | "throwin" | "corner";
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "setPiece", piece: kind });
         const result = applySetPiece(ctx.state, ctx.sheet, kind);
         if (!result.ok) return replyError(interaction, result.error);

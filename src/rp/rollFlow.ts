@@ -1,3 +1,7 @@
+import { actingId, selectedActor, withSelectedActor } from "./actorContext";
+import { canControl, characterSide } from "./narration";
+import { botById, characterSheet } from "./streetRoster";
+import { isSentOff } from "./discipline";
 import { competitionError } from "../competitions/config";
 import {
     ActionRowBuilder,
@@ -11,10 +15,10 @@ import { randomUUID } from "node:crypto";
 import type DreemyClient from "../client";
 import type Command from "../controllers/commandStructure";
 import { isUserBlacklisted } from "../security/authorization";
-import { actionFromInteraction, formatRpAction, rpActionEmbed, type DisplayAction } from "./actionUi";
+import { actionFromInteraction, formatRpAction, rpActionMessage, type DisplayAction } from "./actionUi";
 import { requireLive, loadSheetView } from "./play";
 import { isRpTestId } from "./testSession";
-import { isStreetLiveId, rawStreetId, sideOf, streetMatchById, streetStateOf } from "./streetMatch";
+import { isStreetLiveId, rawStreetId, streetMatchById, streetStateOf, streetInGuild } from "./streetMatch";
 import {
     runStreetAction,
     streetCanRepeatRotation,
@@ -59,11 +63,15 @@ async function enqueue(q: Omit<Queue, "expiresAt" | "busy">, description: string
         throw new Error("Há um lance aguardando o botão Rolar nesta partida.");
     if (queues.size >= 500) throw new Error("Muitos lances aguardando rolagem. Tente novamente em instantes.");
     const token = randomUUID();
+    const actor = selectedActor();
+    const run = q.run;
+    if (actor) q = { ...q, run: (sample) => withSelectedActor(actor, () => run(sample)) };
     queues.set(token, { ...q, expiresAt: Date.now() + 10 * 60_000, busy: false });
     try {
         await q.source.editReply({
             content: "",
-            embeds: [rpActionEmbed(description)],
+            attachments: [],
+            ...rpActionMessage(description),
             components: [row(token)],
             allowedMentions: { parse: [] },
         });
@@ -76,11 +84,11 @@ async function enqueue(q: Omit<Queue, "expiresAt" | "busy">, description: string
 async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommandInteraction, command: Command): Promise<boolean> {
     prune();
     let action = actionFromInteraction(i);
-    if (!action || action.kind === "gkOut" || (action.kind === "setPiece" && action.piece === "throwin")) return false;
+    if (!action || (action.kind === "setPiece" && (action.piece === "throwin" || action.piece === "corner"))) return false;
     await i.deferReply();
     const ctx = await requireLive(client, i);
     if ("error" in ctx) {
-        await i.editReply({ embeds: [rpActionEmbed(`> *${ctx.error}*`)] });
+        await i.editReply({ attachments: [], ...rpActionMessage(`> *${ctx.error}*`) });
         return true;
     }
     let sheet = ctx.sheet,
@@ -89,33 +97,44 @@ async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommand
         const match = await streetMatchById(client, rawStreetId(ctx.liveId));
         const state = match ? streetStateOf(match) : null;
         if (!state) throw new Error("Partida não encontrada.");
-        const side = sideOf(state, i.user.id);
+        const side = characterSide(state, actingId(i.user.id));
         if (!side) throw new Error("Você não está escalado nesta partida.");
         view = toSideView(state, side);
-        if (state.competition) sheet = matchSheet(state, i.user.id) ?? sheet;
+        if (state.competition) sheet = botById(state, actingId(i.user.id)) ?? matchSheet(state, actingId(i.user.id)) ?? sheet;
         if (action.kind === "shootout") {
             if (state.phase !== "penalties" || state.competition?.fixtureId !== i.options.getString("jogo", true))
                 throw new Error("Selecione o jogo da sua disputa de pênaltis.");
         } else if (action.kind === "defense") {
             if (!state.pendingAction || !state.pendingControllerId || !state.pendingSide)
                 throw new Error("Não há oposição aguardando sua defesa.");
-            if (state.pendingSide !== side || (state.pendingControllerId !== i.user.id && pendingAge(state) < STREET_REACTION_MS))
+            if (
+                state.pendingSide !== side ||
+                (state.pendingDefenderId?.startsWith("npc:")
+                    ? !canControl(state, i.user.id, state.pendingDefenderId) || actingId(i.user.id) !== state.pendingDefenderId
+                    : state.pendingControllerId !== i.user.id && pendingAge(state) < STREET_REACTION_MS)
+            )
                 throw new Error(`A defesa pertence a <@${state.pendingControllerId}>. Aguarde sua vez.`);
+            if (!state.pendingDefenderId?.startsWith("npc:") && actingId(i.user.id) !== i.user.id)
+                throw new Error("Este lance aguarda a ficha humana indicada, não outro NPC.");
             action = { ...action, attr: oppositionAttr(state.pendingAction.action) ?? "desarme" };
-        } else if (state.pendingAction)
+        } else if (state.pendingAction && action.kind !== "gkOut")
             throw new Error(`Aguardando a oposição de <@${state.pendingControllerId}>. Resolva esse lance antes do próximo.`);
     }
     const display = action;
     if (display.kind !== "defense" && display.kind !== "shootout") {
         let target = null;
         if (display.kind === "pass") {
-            const targetId = i.options.getUser("destino")?.id;
-            if (targetId) target = await loadSheetView(client, targetId);
+            const targetId = selectedActor()?.targetId ?? i.options.getUser("destino")?.id;
+            if (targetId)
+                target =
+                    ("npcRosters" in ctx.state ? botById(ctx.state as StreetMatchState, targetId) : null) ??
+                    (await loadSheetView(client, targetId));
         }
         const validationView =
             isStreetLiveId(ctx.liveId) &&
             "homePlayers" in ctx.state &&
-            (streetCanRepeatRotation(ctx.state as StreetMatchState, sideOf(ctx.state as StreetMatchState, i.user.id)!) || target)
+            (streetCanRepeatRotation(ctx.state as StreetMatchState, characterSide(ctx.state as StreetMatchState, actingId(i.user.id))!) ||
+                target)
                 ? { ...view, lastActorKey: null }
                 : view;
         const check = runStreetAction(validationView, sheet, display, () => 0.5, null, false, target);
@@ -144,16 +163,26 @@ export async function announceStreetDefenseRoll(
     uuid: string,
     kind: StreetDefenseKind,
 ): Promise<boolean> {
-    await i.deferReply();
+    if (!i.deferred && !i.replied) await i.deferReply();
     const match = await streetMatchById(client, uuid),
         state = match ? streetStateOf(match) : null;
     if (!state?.pendingAction || !state.pendingSide || !state.pendingControllerId)
         throw new Error("Este lance não está mais aguardando defesa.");
-    if (state.competition && state.competition.guildId !== i.guildId) throw new Error("Partida de outro servidor.");
-    const side = sideOf(state, i.user.id);
+    const npcId = state.pendingDefenderId?.startsWith("npc:") ? state.pendingDefenderId : null;
+    if (npcId && !selectedActor()) {
+        if (!canControl(state, i.user.id, npcId)) throw new Error("Este NPC aguarda seu narrador ou substituição pelo capitão.");
+        return withSelectedActor({ matchId: uuid, characterId: npcId, userId: i.user.id, revision: state.narration!.revision }, () =>
+            announceStreetDefenseRoll(client, i, uuid, kind),
+        );
+    }
+    if (isSentOff(state, actingId(i.user.id))) throw new Error("Você foi expulso e não pode atuar nesta partida.");
+    if (!match || !(await streetInGuild(client, match, i.guildId))) throw new Error("Partida de outro servidor.");
+    const side = characterSide(state, actingId(i.user.id));
     if (side !== state.pendingSide || (i.user.id !== state.pendingControllerId && pendingAge(state) < STREET_REACTION_MS))
         throw new Error("Aguarde sua vez de defender.");
-    const sheet = state.competition ? matchSheet(state, i.user.id) : await loadSheetView(client, i.user.id);
+    const sheet =
+        characterSheet(state, actingId(i.user.id)) ??
+        (state.competition ? matchSheet(state, actingId(i.user.id)) : await loadSheetView(client, actingId(i.user.id)));
     if (!sheet) throw new Error("Ficha não encontrada.");
     const action: DisplayAction = { kind: "defense", defense: kind, attr: oppositionAttr(state.pendingAction.action) ?? "desarme" };
     const view = toSideView(state, side!);
@@ -170,7 +199,8 @@ export async function announceStreetDefenseRoll(
                     if (!result.ok) throw new Error(result.error);
                     await i.editReply({
                         content: "",
-                        embeds: [rpActionEmbed(result.text)],
+                        attachments: [],
+                        ...rpActionMessage(result.text),
                         components: [],
                         allowedMentions: { parse: [] },
                     });
@@ -211,7 +241,8 @@ export async function handleRpRoll(client: DreemyClient, i: ButtonInteraction): 
     } catch (error) {
         await q.source.editReply({
             content: "",
-            embeds: [rpActionEmbed(`> *${error instanceof Error ? error.message : "Não foi possível rolar agora."}*`)],
+            attachments: [],
+            ...rpActionMessage(`> *${error instanceof Error ? error.message : "Não foi possível rolar agora."}*`),
             components: [],
         });
     } finally {
@@ -236,10 +267,74 @@ export async function announceRpRoll(client: DreemyClient, i: ChatInputCommandIn
     } catch (error) {
         await i.editReply({
             content: "",
-            embeds: [rpActionEmbed(`> *${competitionError(error)}*`)],
+            attachments: [],
+            ...rpActionMessage(`> *${competitionError(error)}*`),
             components: [],
             allowedMentions: { parse: [] },
         });
         return true;
     }
+}
+
+/** Public, personal roll button for shootout actions launched from the competition panel. */
+export async function announceCompetitionPenaltyRoll(
+    client: DreemyClient,
+    interaction: ButtonInteraction,
+    fixtureId: string,
+    defend: boolean,
+    run: () => Promise<unknown>,
+): Promise<void> {
+    if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
+    const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { competitionFixtureId: fixtureId } });
+    const state = row?.state as StreetMatchState | null;
+    if (!row || !state || state.competition?.guildId !== interaction.guildId || state.phase !== "penalties")
+        throw new Error("Esta partida não está em disputa de pênaltis neste servidor.");
+
+    const shootout = state.competition.shootout;
+    if (!shootout?.ready.home || !shootout.ready.away) throw new Error("Os dois capitães precisam confirmar a ordem dos cobradores.");
+    const { keeper } = await import("../competitions/penalties");
+    const side = shootout.kicks.length % 2 === 0 ? "home" : "away";
+    const order = shootout.orders[side];
+    const character =
+        defend && shootout.pending
+            ? keeper(state, shootout.pending.side === "home" ? "away" : "home").discordId
+            : order[shootout.kicks.filter((k) => k.side === side).length % order.length];
+    if (character?.startsWith("npc:") && !selectedActor()) {
+        if (!canControl(state, interaction.user.id, character)) throw new Error("Este NPC aguarda seu narrador ou substituição.");
+        return withSelectedActor(
+            { matchId: row.uuid, characterId: character, userId: interaction.user.id, revision: state.narration!.revision },
+            () => announceCompetitionPenaltyRoll(client, interaction, fixtureId, defend, run),
+        );
+    }
+    if (isSentOff(state, actingId(interaction.user.id))) throw new Error("Este personagem foi expulso.");
+
+    if (defend) {
+        if (!shootout.pending) throw new Error("Nenhuma cobrança aguarda defesa.");
+        if (keeper(state, shootout.pending.side === "home" ? "away" : "home").discordId !== actingId(interaction.user.id))
+            throw new Error("Esta defesa pertence ao goleiro designado.");
+    } else {
+        if (shootout.pending) throw new Error("Aguarde a defesa da cobrança anterior.");
+        const side = shootout.kicks.length % 2 === 0 ? "home" : "away";
+        const order = shootout.orders[side];
+        const index = shootout.kicks.filter((k) => k.side === side).length % order.length;
+        if (order[index] !== actingId(interaction.user.id)) throw new Error("Aguarde sua vez na ordem de cobradores.");
+    }
+    const sheet = botById(state, actingId(interaction.user.id)) ?? matchSheet(state, actingId(interaction.user.id));
+    if (!sheet) throw new Error("Ficha não encontrada na escalação.");
+    await enqueue(
+        {
+            actorId: interaction.user.id,
+            guildId: interaction.guildId!,
+            liveId: `street:${row.uuid}`,
+            source: interaction,
+            before: fingerprint(state),
+            run: (sample) => withActionRoll(sample, 0, run),
+        },
+        formatRpAction({ kind: "shootout", defend }, sheet, state, state, "", { awaitingRoll: true }),
+    );
+}
+
+/** Unrolled buttons become stale when a captain changes assignments. Persisted duels are untouched. */
+export function discardMatchRolls(matchId: string): void {
+    for (const [token, queue] of queues) if (queue.liveId === `street:${matchId}` && !queue.busy) queues.delete(token);
 }
