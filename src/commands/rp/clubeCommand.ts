@@ -8,6 +8,7 @@ import { financialTransaction } from "../../economy/wallet";
 import { activeClubFor, clubRoster } from "../../rp/store";
 import { isAdminInteraction } from "../../security/authorization";
 import { COLORS, brandFooter, formatMoney, replyError } from "../../ui/theme";
+import { applyClubBanner } from "../../ui/clubBanner";
 
 export default class extends Command {
     constructor() {
@@ -108,9 +109,12 @@ export default class extends Command {
                 const name = canonSerieAClub(interaction.options.getString("nome", true));
                 if (!name) throw new Error("Escolha um clube da Série A no autocomplete.");
                 await claimClub(client.prisma, userId, name);
-                return interaction.editReply(
-                    `Você assumiu **${name}**. Consulte /clube financeiro. O dono precisa propor e aceitar o próprio contrato para receber salário.`,
-                );
+                const claimed = new EmbedBuilder()
+                    .setTitle(`Você assumiu ${name}`)
+                    .setColor(COLORS.brand)
+                    .setDescription("Consulte /clube financeiro. O dono precisa propor e aceitar o próprio contrato para receber salário.")
+                    .setFooter(brandFooter(client, "Clube"));
+                return interaction.editReply({ embeds: [claimed], files: applyClubBanner(claimed, name) });
             }
             if (sub === "convidar" || sub === "propor-transferencia") {
                 const offer = await proposeContract(
@@ -169,6 +173,7 @@ export default class extends Command {
             if (!club) throw new Error("Você não está num clube. Use /clube assumir ou aceite um contrato.");
             const roster = await clubRoster(client, club.uuid);
             const embed = new EmbedBuilder().setTitle(club.name).setColor(COLORS.brand).setFooter(brandFooter(client, "Clube"));
+            const files = applyClubBanner(embed, club.name, sub === "ver");
             if (sub === "ver") {
                 embed.setDescription(
                     `Dono: <@${club.ownerId}>\nElenco (${roster.length}/${CLUB_HUMANS_MAX}):\n${roster.map((r) => `· <@${r.discordId}> (${r.role})`).join("\n")}`,
@@ -201,7 +206,7 @@ export default class extends Command {
                 if (!details && own) description += `\nSeu contrato: **${formatMoney(own.weeklySalary)}/semana**.`;
                 embed.setDescription(description.slice(0, 4096));
             }
-            return interaction.editReply({ embeds: [embed] });
+            return interaction.editReply({ embeds: [embed], files });
         } catch (error) {
             return replyError(interaction, error instanceof Error ? error.message : "Não foi possível concluir a ação.");
         }

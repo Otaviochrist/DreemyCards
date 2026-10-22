@@ -22,6 +22,8 @@ export const SERIE_A_CLUBS = [
     "Remo",
 ] as const;
 
+export type SerieAClub = (typeof SERIE_A_CLUBS)[number];
+
 export function isSerieAClub(name: string): boolean {
     const needle = name.trim().toLowerCase();
     return SERIE_A_CLUBS.some((club) => club.toLowerCase() === needle);

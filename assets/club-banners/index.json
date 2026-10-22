@@ -1,0 +1,222 @@
+[
+    {
+        "club": "Flamengo",
+        "file": "flamengo.jpg",
+        "color": "#d7262b",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Palmeiras",
+        "file": "palmeiras.jpg",
+        "color": "#3e8e5e",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 340
+        }
+    },
+    {
+        "club": "São Paulo",
+        "file": "sao-paulo.jpg",
+        "color": "#c8102e",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Corinthians",
+        "file": "corinthians.jpg",
+        "color": "#c9ced6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Santos",
+        "file": "santos.jpg",
+        "color": "#c9ced6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Vasco",
+        "file": "vasco.jpg",
+        "color": "#c9ced6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Botafogo",
+        "file": "botafogo.jpg",
+        "color": "#c9ced6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Fluminense",
+        "file": "fluminense.jpg",
+        "color": "#9b1b3a",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Grêmio",
+        "file": "gremio.jpg",
+        "color": "#2e9bd6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Internacional",
+        "file": "internacional.jpg",
+        "color": "#d6262e",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 342
+        }
+    },
+    {
+        "club": "Atlético Mineiro",
+        "file": "atletico-mineiro.jpg",
+        "color": "#c9ced6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Cruzeiro",
+        "file": "cruzeiro.jpg",
+        "color": "#2f6fd6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Bahia",
+        "file": "bahia.jpg",
+        "color": "#1e5bc6",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Athletico Paranaense",
+        "file": "athletico-paranaense.jpg",
+        "color": "#d3242c",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Red Bull Bragantino",
+        "file": "red-bull-bragantino.jpg",
+        "color": "#d6263a",
+        "crop": {
+            "sx": 0,
+            "sy": 143,
+            "sw": 860,
+            "sh": 286
+        }
+    },
+    {
+        "club": "Vitória",
+        "file": "vitoria.jpg",
+        "color": "#d0242c",
+        "crop": {
+            "sx": 0,
+            "sy": 172,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Chapecoense",
+        "file": "chapecoense.jpg",
+        "color": "#2fbf5f",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Mirassol",
+        "file": "mirassol.jpg",
+        "color": "#f2c21b",
+        "crop": {
+            "sx": 0,
+            "sy": 100,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Coritiba",
+        "file": "coritiba.jpg",
+        "color": "#1f8a55",
+        "crop": {
+            "sx": 0,
+            "sy": 0,
+            "sw": 1024,
+            "sh": 341
+        }
+    },
+    {
+        "club": "Remo",
+        "file": "remo.jpg",
+        "color": "#2e4a7a",
+        "crop": {
+            "sx": 0,
+            "sy": 113,
+            "sw": 735,
+            "sh": 245
+        }
+    }
+]
