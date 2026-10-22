@@ -15,7 +15,7 @@ import {
     type RpSkillId,
 } from "../config/rp";
 import { pickRandom } from "../functions/random";
-import { canUseDribble, dieFor, hitsMin, npcDie, onNaturalPosition, resolveGk, skillBonus, shotMin, totalRoll } from "./dice";
+import { breakTie, canUseDribble, dieFor, hitsMin, npcDie, onNaturalPosition, resolveGk, skillBonus, shotMin, totalRoll } from "./dice";
 import {
     applyDominar,
     applyHeaderControl,
@@ -38,7 +38,7 @@ import type { ActorRef, MatchState, SheetView } from "./types";
 import { actorKey } from "./types";
 
 export type EngineResult =
-    | { ok: true; state: MatchState; text: string; headerShot?: number; resolution?: Resolution }
+    | { ok: true; state: MatchState; text: string; headerShot?: number; deferredFrom?: "shot"; resolution?: Resolution }
     | { ok: false; error: string; state: MatchState };
 
 function bonus(sheet: SheetView, attr: RpAttr, sector?: number, placedShot = false): number {
@@ -99,10 +99,12 @@ function performPass(
     if (kind === "long" && state.consecutiveLongPass)
         return { ok: false, error: "Passe longo não pode ser usado duas vezes seguidas.", state };
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
-    const blocked = assertHumanOnBall(state, sheet);
+    const freeKick = state.deadBall === "fk";
+    const blocked = assertHumanOnBall(freeKick ? { ...state, lastActorKey: null, ballHolder: null } : state, sheet);
     if (blocked === "wo")
         return { ok: true, state: woIfStale(state, Date.now(), WO_MS), text: narrate(woIfStale(state, Date.now(), WO_MS), LINES.wo()) };
     if (blocked) return { ok: false, error: blocked, state };
+    if (freeKick) state = { ...state, deadBall: null, phase: "open" };
     const pass = totalRoll(faces(sheet, "passe"), bonus(sheet, "passe", state.sector), random);
     const block = oppose(sheet, "desarme", state, opponent);
     const npcBlock = totalRoll(block.faces, block.bonus, random);
@@ -189,21 +191,42 @@ function performDribble(
         return { ok: true, state: next, text: narrate(next, `Drible falhou (${roll.total}).`) };
     }
 
-    if (block.total >= roll.total) {
+    const duel = breakTie(roll.total, block.total, () => ({
+        attack: totalRoll(faces(sheet, "drible"), bonus(sheet, "drible"), random).total,
+        defense: totalRoll(defender.faces, defender.bonus, random).total,
+    }));
+    const tie = tieLine(roll.total, duel);
+    if (!duel.attackerWins) {
         const next = loseDribbleAfterRun(state);
-        return { ok: true, state: next, resolution: { recovered: true }, text: narrate(next, LINES.dribbleLose(roll.total, block.total)) };
+        return {
+            ok: true,
+            state: next,
+            resolution: { recovered: true },
+            text: narrate(next, tie + LINES.dribbleLose(duel.attack, duel.defense)),
+        };
     }
     const next = winDribble(state, actorOf(sheet), kind);
-    return { ok: true, state: next, text: narrate(next, LINES.dribbleWin(roll.total)) };
+    return { ok: true, state: next, text: narrate(next, tie + LINES.dribbleWin(duel.attack)) };
 }
 
+function tieLine(first: number, duel: { attack: number; defense: number; rerolls: number }): string {
+    return duel.rerolls ? `Empate em ${first}; nova rolagem: ${duel.attack} vs ${duel.defense}. ` : "";
+}
+
+/**
+ * A line defender (`tackler`; "npc" rolls the NPC die, null skips) tries to tackle first; only a shot that beats him
+ * reaches the keeper. With `deferKeeper`, the winning total is returned as `headerShot` so the caller queues the save.
+ */
 function performShot(
     state: MatchState,
     sheet: SheetView,
     placed: boolean,
     defenderBlocks: boolean,
     random: () => number = actionRandom,
-    opponent: SheetView | null = null,
+    keeperSheet: SheetView | null = null,
+    tackler: SheetView | "npc" | null = null,
+    deferKeeper = false,
+    defense: "desarme" | "carrinho" = "desarme",
 ): EngineResult {
     if (state.needsControl) return { ok: false, error: "Domine a bola antes.", state };
     const blocked = assertHumanOnBall(state, sheet);
@@ -219,17 +242,51 @@ function performShot(
         const next = isolatedShot(state, defenderBlocks);
         return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
-    const keeper = oppose(sheet, "defesaGk", state, opponent);
+    let shotTotal = shot.total;
+    let passed = "";
+    if (tackler) {
+        const lineDefender = tackler === "npc" ? null : tackler;
+        const marker = oppose(sheet, "desarme", state, lineDefender);
+        const block = totalRoll(marker.faces, marker.bonus, random);
+        const foul = contact(state, lineDefender?.discordId ?? "npc:opponent:0", defense, block.total, true, random);
+        if (foul) return foul;
+        state = tackleClock(state, defense);
+        const duel = breakTie(shot.total, block.total, () => ({
+            attack: totalRoll(effectiveFaces, bonus(sheet, attr, state.sector, placed), random).total,
+            defense: totalRoll(marker.faces, marker.bonus, random).total,
+        }));
+        const tie = tieLine(shot.total, duel);
+        if (!duel.attackerWins) {
+            const next = isolatedShot(state, true);
+            return {
+                ok: true,
+                state: next,
+                resolution: { recovered: true },
+                text: narrate(next, `${tie}Chute travado pela defesa (${duel.attack} vs ${defense} ${duel.defense}).`),
+            };
+        }
+        shotTotal = duel.attack;
+        passed = `${tie}Passou pela marcação (${shotTotal} vs ${defense} ${duel.defense}). `;
+    }
+    if (deferKeeper)
+        return {
+            ok: true,
+            state,
+            headerShot: shotTotal,
+            deferredFrom: "shot",
+            text: narrate(state, `${passed}Aguarda defesa do goleiro.`),
+        };
+    const keeper = oppose(sheet, "defesaGk", state, keeperSheet);
     const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
-    const next = finishShot(state, shot.total, gk.total);
-    const kind = resolveGk(shot.total, gk.total);
+    const next = finishShot(state, shotTotal, gk.total);
+    const kind = resolveGk(shotTotal, gk.total);
     const line =
         kind === "goal"
-            ? LINES.shotGoal(shot.total, gk.total)
+            ? LINES.shotGoal(shotTotal, gk.total)
             : kind === "corner"
-              ? LINES.shotCorner(shot.total, gk.total)
-              : LINES.shotHeld(shot.total, gk.total);
-    return { ok: true, state: next, resolution: { onTarget: true }, text: narrate(next, line) };
+              ? LINES.shotCorner(shotTotal, gk.total)
+              : LINES.shotHeld(shotTotal, gk.total);
+    return { ok: true, state: next, resolution: { onTarget: true }, text: narrate(next, passed + line) };
 }
 
 function performHeader(
@@ -356,6 +413,7 @@ function performSetPiece(
         return { ok: true, state: next, resolution: { onTarget: true }, text: narrate(next, `Pênalti ${roll.total} vs ${gk.total}.`) };
     }
     if (kind === "fk") {
+        if (state.sector < 5) return { ok: false, error: "Falta só pode ser chutada nos setores 5, 6 e 7. Cobre com `/passe`.", state };
         const min = state.sector >= 6 ? MINIMA.falta67 : MINIMA.falta57;
         const roll = totalRoll(faces(sheet, "cobrancaFalta"), bonus(sheet, "cobrancaFalta"), random);
         if (!hitsMin(roll.total, min))
@@ -453,10 +511,13 @@ export function validateAction(state: MatchState, action: import("./types").Stre
         const allowed =
             state.deadBall === "kickoff"
                 ? action.kind === "pass" && action.pass === "short"
-                : action.kind === "setPiece" &&
-                  (action.piece === state.deadBall || (state.deadBall === "goalkick" && action.piece === "gkLaunch"));
+                : (state.deadBall === "fk" && action.kind === "pass") ||
+                  (action.kind === "setPiece" &&
+                      (action.piece === state.deadBall || (state.deadBall === "goalkick" && action.piece === "gkLaunch")));
         if (!allowed)
-            return `Bola parada: ${state.deadBall}. Use a cobrança correspondente${state.deadBall === "kickoff" ? " (passe curto)" : ""}.`;
+            return `Bola parada: ${state.deadBall}. Use a cobrança correspondente${
+                state.deadBall === "kickoff" ? " (passe curto)" : state.deadBall === "fk" ? " (passe ou chute de falta)" : ""
+            }.`;
     } else if (action.kind === "setPiece" && action.piece !== "gkLaunch") return "Não há essa cobrança pendente.";
     if (state.phase === "await_dribble" && action.kind !== "dribble") return "Conclua a corrida com /drible e aguarde a defesa.";
     if (action.kind === "dribble" && state.phase !== "await_dribble") return "Use /correr antes de /drible.";

@@ -27,7 +27,7 @@ export default class extends Command {
         if ("error" in ctx) return replyError(interaction, ctx.error);
         const placed = interaction.options.getString("tipo", true) === "placed";
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "shot", placed });
-        const result = applyShot(ctx.state, ctx.sheet, placed, false);
+        const result = applyShot(ctx.state, ctx.sheet, placed, false, undefined, null, "npc");
         if (!result.ok) return replyError(interaction, result.error);
         return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
     }

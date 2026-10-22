@@ -99,21 +99,26 @@ function positionScore(position: RpPosition, sector: number): number {
 }
 
 export function oppositionAttr(action: StreetAction): RpAttr | null {
-    if (action.kind === "pass" || action.kind === "dribble") return "desarme";
-    if (action.kind === "shot" || action.kind === "headerSave") return "defesaGk";
+    if (action.kind === "pass" || action.kind === "dribble" || action.kind === "shot") return "desarme";
+    if (action.kind === "headerSave") return "defesaGk";
     if (action.kind === "header") return "cabeceio";
     if (action.kind === "setPiece") return action.piece === "pen" ? "defesaPenalti" : action.piece === "fk" ? "defesaFalta" : null;
     return null;
 }
 
 /** Human of the defending side covering the sector (goalkeeper for saves); null means the NPC defends. */
-export function streetDefenderFor(state: StreetMatchState, sheets: SheetView[], attr: RpAttr): StreetController | null {
+export function streetDefenderFor(
+    state: StreetMatchState,
+    sheets: SheetView[],
+    attr: RpAttr,
+    excludeKeeper = false,
+): StreetController | null {
     const side = otherSide(sideInPossession(state));
     const ids = activeHumans(state, side);
     const candidates = [
         ...sheets.filter((sheet) => ids.includes(sheet.discordId)),
         ...(state.narration?.modes[side] === "manual" ? activeBots(state, side) : []),
-    ];
+    ].filter((sheet) => !excludeKeeper || sheet.position !== "gk");
     if (!state.competition && state.homePlayers.length === 1 && state.awayPlayers.length === 1 && candidates[0])
         return { side, sheet: candidates[0] };
     const noBots = state.npcRosters
@@ -128,6 +133,12 @@ export function streetDefenderFor(state: StreetMatchState, sheets: SheetView[], 
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score);
     return ranked[0] ? { side, sheet: ranked[0].sheet } : noBots && candidates[0] ? { side, sheet: candidates[0] } : null;
+}
+
+/** Who answers the attack: shots face a line defender first, never the keeper (he saves afterwards). */
+export function streetDefenderForAction(state: StreetMatchState, sheets: SheetView[], action: StreetAction): StreetController | null {
+    const attr = oppositionAttr(action);
+    return attr ? streetDefenderFor(state, sheets, attr, action.kind === "shot") : null;
 }
 
 export function runStreetAction(
@@ -166,7 +177,7 @@ export function runStreetAction(
         case "dribble":
             return applyDribble(view, sheet, action.dribble, random, opponent, defense);
         case "shot":
-            return applyShot(view, sheet, action.placed, blocks, random, opponent);
+            return applyShot(view, sheet, action.placed, blocks, random, null, opponent, true, defense);
         case "header":
             return applyHeader(view, sheet, action.header, random, opponent, receiver, deferKeeper);
         case "setPiece":
@@ -273,7 +284,7 @@ export function resolveStreetPending(
                 cleared,
                 keeper,
                 attacker.discordId,
-                { kind: "headerSave", shotTotal: result.headerShot },
+                keeperSaveAction(result),
                 Math.max(now, (state.pendingSince ?? 0) + 1),
                 attacker,
             );
@@ -282,10 +293,7 @@ export function resolveStreetPending(
             return {
                 ok: true,
                 state: next,
-                text: streetText(
-                    next,
-                    `Disputa aérea vencida. Cabeceio ${result.headerShot}; aguarda defesa de <@${keeper.sheet.discordId}>.`,
-                ),
+                text: streetText(next, `${deferredShotLine(result)}; aguarda defesa de <@${keeper.sheet.discordId}>.`),
             };
         }
         result = applyHeaderSave(view, attacker, result.headerShot, random, botDefender(state, state.pendingSide, "defesaGk"));
@@ -293,6 +301,21 @@ export function resolveStreetPending(
     if (!result.ok) return { ok: false, error: result.error };
     const next = fromSideView(result.state, attackingSide, cleared);
     return { ok: true, state: next, text: streetText(next, engineLine(result.text)) };
+}
+
+/** Pending keeper save for a finish that already beat its first duel (aerial or tackle). */
+export function keeperSaveAction(result: { headerShot?: number; deferredFrom?: "shot" }): StreetAction {
+    return { kind: "headerSave", shotTotal: result.headerShot!, ...(result.deferredFrom ? { source: result.deferredFrom } : {}) };
+}
+
+export function deferredShotLine(result: { headerShot?: number; deferredFrom?: "shot"; text?: string }): string {
+    if (result.deferredFrom !== "shot") return `Disputa aérea vencida. Cabeceio ${result.headerShot}`;
+    const line = result.text
+        ? engineLine(result.text)
+              .replace(/\s*Aguarda defesa do goleiro\.$/, "")
+              .replace(/\.\s*$/, "")
+        : "";
+    return line || `Chute ${result.headerShot} passou pela marcação`;
 }
 
 export function engineLine(text: string): string {

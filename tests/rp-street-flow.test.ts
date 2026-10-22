@@ -98,13 +98,33 @@ it("keeps the header message waiting through two human responses, then scores an
     expect(h.message.edit.mock.calls.at(-1)?.[0].components).toEqual([]);
     expect((await resolvePending(h.client, "m", "b", "desarme")).ok).toBe(false);
 });
-it("asks the only opposing forward to defend a shot instead of resolving an NPC save", async () => {
+it("asks the only opposing forward to tackle a shot, then to save it, instead of resolving an NPC save", async () => {
     const h = harness({ sector: 7 });
     await withActionRoll(0.9, 0, async () => streetAct(h.client, h.interaction, "street:m", { kind: "shot", placed: false }));
     expect(h.state()).toMatchObject({ pendingControllerId: "b", humanGoals: 0, offensiveThisHalf: 0 });
-    const defense = await withActionRoll(0, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
-    expect(defense.ok).toBe(true);
+    expect(h.reply.mock.calls.at(-1)?.[0].components[0].toJSON().components[0].label).toBe("Preparar desarme");
+    const tackle = await withActionRoll(0.5, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
+    expect(tackle.ok).toBe(true);
+    expect(h.state()).toMatchObject({
+        humanGoals: 0,
+        pendingControllerId: "b",
+        pendingAction: { action: { kind: "headerSave", source: "shot" } },
+    });
+    const save = await withActionRoll(0, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
+    expect(save.ok).toBe(true);
     expect(h.state()).toMatchObject({ humanGoals: 1, pendingControllerId: null });
+});
+it("lets the line defender block a shot before it reaches the keeper", async () => {
+    const h = harness({ sector: 7 });
+    await withActionRoll(0.75, 0, async () => streetAct(h.client, h.interaction, "street:m", { kind: "shot", placed: false }));
+    const random = jest.spyOn(Math, "random").mockReturnValue(0);
+    try {
+        const tackle = await withActionRoll(0.99, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
+        expect(tackle.ok).toBe(true);
+    } finally {
+        random.mockRestore();
+    }
+    expect(h.state()).toMatchObject({ humanGoals: 0, pendingAction: null, possession: "npc", deadBall: null });
 });
 it("leaves a pending lateral untouched when the attacker tries a long pass", async () => {
     const h = harness({ sector: 6, deadBall: "throwin", phase: "dead" });

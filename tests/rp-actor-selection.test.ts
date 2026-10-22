@@ -59,8 +59,9 @@ it("opens a real select modal for an outsider without requiring their own sheet"
     const h = setup();
     expect(await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).toBe(true);
     const json = h.source.showModal.mock.calls[0][0].toJSON();
-    expect(json.components[0].component.options).toEqual([{ label: "Bot 1 (Casa) · GK", value: "npc:home:0" }]);
-    expect(json.components[1].component.options.some((option: { value: string }) => option.value === "captain")).toBe(true);
+    expect(json.components).toHaveLength(1);
+    expect(json.components[0].component.custom_id).toBe("target");
+    expect(json.components[0].component.options.some((option: { value: string }) => option.value === "captain")).toBe(true);
     const context: unknown[] = [];
     jest.mocked(announceRpRoll).mockImplementationOnce(async (_client, resumed) => {
         context.push(selectedActor());
@@ -82,9 +83,8 @@ it("offers own sheet and NPC separately, but excludes the human sheet after expu
     h.source.showModal.mockClear();
     h.state.discipline = { captain: { yellows: 0, sentOff: true } };
     await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command);
-    expect(h.source.showModal.mock.calls[0][0].toJSON().components[0].component.options.map((o: { value: string }) => o.value)).toEqual([
-        "npc:home:0",
-    ]);
+    const components = h.source.showModal.mock.calls[0][0].toJSON().components;
+    expect(components.map((c: { component: { custom_id: string } }) => c.component.custom_id)).toEqual(["target"]);
 });
 it("rejects a stale assignment or selecting an unassigned NPC before any roll", async () => {
     const h = setup();
@@ -95,6 +95,7 @@ it("rejects a stale assignment or selecting an unassigned NPC before any roll", 
     expect(announceRpRoll).not.toHaveBeenCalled();
     expect(modal.reply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("atribuição mudou") }));
     const other = setup();
+    other.state.narration!.assignments["npc:home:2"] = "outside";
     await chooseActor(other.client, other.source as unknown as ChatInputCommandInteraction, other.command);
     await handleActorSelection(other.client, other.modal("npc:home:1"));
     expect(announceRpRoll).not.toHaveBeenCalled();
@@ -120,8 +121,8 @@ it("lets a human without narrated NPCs select any eligible NPC teammate as recip
     h.state.narration!.assignments = {};
     expect(await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).toBe(true);
     const components = h.source.showModal.mock.calls[0][0].toJSON().components;
-    expect(components[0].component.options.map((o: { value: string }) => o.value)).toEqual(["captain"]);
-    expect(components[1].component.options.some((o: { value: string }) => o.value === "npc:home:1")).toBe(true);
+    expect(components).toHaveLength(1);
+    expect(components[0].component.options.some((o: { value: string }) => o.value === "npc:home:1")).toBe(true);
     const contexts: unknown[] = [];
     jest.mocked(announceRpRoll).mockImplementationOnce(async () => {
         contexts.push(selectedActor());

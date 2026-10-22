@@ -10,6 +10,9 @@ import {
     runStreetAction,
     sideInPossession,
     streetDefenderFor,
+    streetDefenderForAction,
+    deferredShotLine,
+    keeperSaveAction,
     streetText,
     toSideView,
     withPending,
@@ -18,7 +21,7 @@ import type { SheetView, StreetAction, StreetMatchState } from "./types";
 
 export const BOT_ACTION_MS = 15_000;
 export function botAction(state: StreetMatchState): StreetAction {
-    if (state.deadBall === "kickoff") return { kind: "pass", pass: "short" };
+    if (state.deadBall === "kickoff" || (state.deadBall === "fk" && state.sector < 5)) return { kind: "pass", pass: "short" };
     if (state.deadBall) return { kind: "setPiece", piece: state.deadBall === "goalkick" ? "gkLaunch" : state.deadBall };
     if (state.phase === "await_dribble") return { kind: "dribble", dribble: state.avancarStreak >= 2 ? "caneta" : "avancar" };
     if (state.needsControl) {
@@ -60,7 +63,7 @@ export function advanceBotAction(
     const rawView = toSideView(state, side);
     const view = passingAction(action) && target && target.id !== sheet.id ? { ...rawView, lastActorKey: null } : rawView;
     const attr = oppositionAttr(action);
-    const defender = attr ? streetDefenderFor(state, sheets, attr) : null;
+    const defender = streetDefenderForAction(state, sheets, action);
     if (defender) {
         const check = runStreetAction(view, sheet, action, () => 0.5, defender.sheet, false, target, true);
         if (!check.ok) return null;
@@ -81,10 +84,10 @@ export function advanceBotAction(
     if (result.ok && result.headerShot !== undefined) {
         const keeper = streetDefenderFor(state, sheets, "defesaGk");
         if (keeper) {
-            const next = withPending(state, keeper, sheet.discordId, { kind: "headerSave", shotTotal: result.headerShot }, now, sheet);
+            const next = withPending(state, keeper, sheet.discordId, keeperSaveAction(result), now, sheet);
             return {
                 state: { ...next, lastBotActionAt: now },
-                text: streetText(next, `Cabeceio ${result.headerShot}; aguarda <@${keeper.sheet.discordId}>.`),
+                text: streetText(next, `${deferredShotLine(result)}; aguarda <@${keeper.sheet.discordId}>.`),
             };
         }
         result = applyHeaderSave(view, sheet, result.headerShot, random, botDefender(state, otherSide(side), "defesaGk"));

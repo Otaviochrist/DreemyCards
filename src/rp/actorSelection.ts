@@ -17,7 +17,7 @@ import { streetStateOf, streetInGuild } from "./streetMatch";
 import { withStreetBots, activeBots, activeHumans, botById } from "./streetRoster";
 import { loadSheetView } from "./play";
 import { withSelectedActor } from "./actorContext";
-import type { StreetMatchState } from "./types";
+import { actorKey, type StreetMatchState } from "./types";
 import { announceRpRoll } from "./rollFlow";
 
 const PREFIX = "rp:actor:";
@@ -89,20 +89,40 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
             ? `${characterLabel(id)} · ${npc.position.toUpperCase()}`
             : (client.users?.cache.get(id)?.displayName ?? `Jogador ${id}`).slice(0, 100);
     };
-    const side = characterSide(state, actors[0]);
+    const sheetFor = (id: string) => botById(state, id) ?? sheets.find((s) => s.discordId === id) ?? null;
+    let candidates = actors;
+    if (action.kind === "setPiece" && action.piece === "gkLaunch") {
+        candidates = actors.filter((id) => sheetFor(id)?.position === "gk");
+        if (!candidates.length) throw new Error("Somente o goleiro do time pode executar o lançamento.");
+    } else {
+        const holderKey = state.ballHolder ? actorKey(state.ballHolder) : state.deadBall ? state.lastActorKey : null;
+        const holder = holderKey ? actors.find((id) => sheetFor(id) && `s:${sheetFor(id)!.id}` === holderKey) : undefined;
+        if (holder) candidates = [holder];
+    }
+    const side = characterSide(state, candidates[0]);
     if (!side) return false;
     const targets = receives ? [...activeHumans(state, side), ...activeBots(state, side).map((s) => s.discordId)] : [];
+    if (candidates.length === 1 && !targets.length) {
+        await withSelectedActor(
+            { matchId: row.uuid, characterId: candidates[0], userId: i.user.id, revision: state.narration?.revision ?? 0 },
+            async () => {
+                if (!(await announceRpRoll(client, i, command))) await command.handleExecution(client, i);
+            },
+        );
+        return true;
+    }
     for (const [key, intent] of intents) if (intent.expiresAt <= Date.now()) intents.delete(key);
     if (intents.size >= 500) throw new Error("Muitas ações aguardam escolha de personagem. Tente novamente.");
     const token = randomUUID();
-    const modal = new ModalBuilder()
-        .setCustomId(`${PREFIX}${token}`)
-        .setTitle("Escolher personagem")
-        .addLabelComponents(
+    const modal = new ModalBuilder().setCustomId(`${PREFIX}${token}`).setTitle("Escolher personagem");
+    if (candidates.length > 1)
+        modal.addLabelComponents(
             new LabelBuilder()
                 .setLabel("Quem executará o lance?")
                 .setStringSelectMenuComponent(
-                    new StringSelectMenuBuilder().setCustomId("actor").addOptions(actors.map((id) => ({ label: labelFor(id), value: id }))),
+                    new StringSelectMenuBuilder()
+                        .setCustomId("actor")
+                        .addOptions(candidates.map((id) => ({ label: labelFor(id), value: id }))),
                 ),
         );
     if (targets.length)
@@ -124,7 +144,7 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
         expiresAt: Date.now() + 10 * 60_000,
         source: i,
         command,
-        actors,
+        actors: candidates,
         targets,
     });
     try {
@@ -151,7 +171,7 @@ export async function handleActorSelection(client: DreemyClient, i: Interaction)
         if (await isUserBlacklisted(client, i.user.id)) throw new Error("Você não pode executar esta ação.");
         const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: intent.matchId } });
         const state: StreetMatchState | null = row ? streetStateOf(row) : null;
-        const characterId = i.fields.getStringSelectValues("actor")[0];
+        const characterId = intent.actors.length === 1 ? intent.actors[0] : i.fields.getStringSelectValues("actor")[0];
         const targetId = intent.targets.length ? i.fields.getStringSelectValues("target")[0] : undefined;
         if (
             !state ||

@@ -45,13 +45,16 @@ export function botDefender(state: StreetMatchState, side: StreetSide, attr: RpA
 }
 export function botActor(state: StreetMatchState, side: StreetSide, goalkeeper = false): SheetView | null {
     const bots = activeBots(state, side);
+    if (goalkeeper) {
+        const keeper = bots.find((s) => s.position === "gk");
+        // Without a goalkeeper left (sent off), a field bot takes the goal kick so the match cannot stall.
+        return keeper ?? (bots[0] ? { ...bots[0], position: "gk" } : null);
+    }
     const holderId = state.ballHolder?.kind === "sheet" ? state.ballHolder.sheetId : null;
     const holder = bots.find((s) => s.id === holderId);
     const available = bots.filter((s) => `s:${s.id}` !== state.lastActorKey);
     const choices = available.length ? available : bots;
-    const selected =
-        holder ?? (goalkeeper ? choices.find((s) => s.position === "gk") : choices.find((s) => s.position !== "gk")) ?? choices[0];
-    return selected ? (goalkeeper ? { ...selected, position: "gk" } : selected) : null;
+    return holder ?? choices.find((s) => s.position !== "gk") ?? choices[0] ?? null;
 }
 
 /** Attributes are fixed when the team enters the match, independently of later training. */

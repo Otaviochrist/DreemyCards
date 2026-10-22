@@ -70,6 +70,23 @@ export function duelHigher(
     return { winner: "a", a, b };
 }
 
+export const TIE_REROLL_CAP = 32;
+
+/** Empate rerola os dois lados; no teto, o atacante vence. */
+export function breakTie(
+    attack: number,
+    defense: number,
+    reroll: () => { attack: number; defense: number },
+    maxRerolls = TIE_REROLL_CAP,
+): { attack: number; defense: number; rerolls: number; attackerWins: boolean } {
+    let rerolls = 0;
+    while (attack === defense && rerolls < maxRerolls) {
+        ({ attack, defense } = reroll());
+        rerolls++;
+    }
+    return { attack, defense, rerolls, attackerWins: attack >= defense };
+}
+
 export type PassOutcome = "complete" | "intercept" | "out";
 
 export function resolvePass(passTotal: number, passMin: number, blockTotal: number | null): PassOutcome {

@@ -29,6 +29,8 @@ import {
     streetCanRepeatRotation,
     STREET_REACTION_MS,
     streetDefenderFor,
+    streetDefenderForAction,
+    keeperSaveAction,
     streetText,
     toSideView,
     withPending,
@@ -329,7 +331,7 @@ export async function streetAct(
     if (!check.ok) return fail(check.error);
 
     const attr = oppositionAttr(action);
-    const defender = attr ? streetDefenderFor(rosterState, sheets, attr) : null;
+    const defender = streetDefenderForAction(rosterState, sheets, action);
     if (defender) {
         const attackSample = actionRandom();
         const actionMessage = await interaction.fetchReply();
@@ -382,14 +384,7 @@ export async function streetAct(
         if (result.ok && result.headerShot !== undefined) {
             const keeper = streetDefenderFor(latest, sheets, "defesaGk");
             if (keeper) {
-                const pending = withPending(
-                    roster,
-                    keeper,
-                    sheet.discordId,
-                    { kind: "headerSave", shotTotal: result.headerShot },
-                    Date.now(),
-                    sheet,
-                );
+                const pending = withPending(roster, keeper, sheet.discordId, keeperSaveAction(result), Date.now(), sheet);
                 text = formatRpAction(action, sheet, actionState, actionState, engineLine(result.text), {
                     pendingId: keeper.sheet.discordId,
                     scoreboard: streetText(pending, "").trim(),

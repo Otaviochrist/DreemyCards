@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isSentOff } from "./discipline";
-import type { NarrationState, StreetMatchState, StreetSide } from "./types";
+import type { NarrationInvitation, NarrationState, StreetMatchState, StreetSide } from "./types";
 
 export function newNarration(homePlayers: string[], awayPlayers: string[]): NarrationState {
     return {
@@ -48,18 +48,25 @@ export function controlledCharacters(state: StreetMatchState, userId: string): s
             .map((s) => s.discordId),
     ].filter((id) => canControl(state, userId, id));
 }
+export function invitationNpcs(invitation: NarrationInvitation): string[] {
+    return invitation.npcIds?.length ? invitation.npcIds : [invitation.npcId];
+}
 export function inviteNarrator(
     n: NarrationState,
-    npcId: string,
+    npcIds: string | string[],
     userId: string,
     invitedBy: string,
     now = Date.now(),
 ): { state: NarrationState; token: string } {
-    const side = npcSide(npcId);
-    if (!side || n.modes[side] !== "manual") throw new Error("Este NPC não pode receber narrador humano.");
+    const ids = [...new Set(Array.isArray(npcIds) ? npcIds : [npcIds])];
+    const side = ids.length ? npcSide(ids[0]) : null;
+    if (!side || n.modes[side] !== "manual" || ids.some((id) => npcSide(id) !== side))
+        throw new Error("Este NPC não pode receber narrador humano.");
     const token = randomUUID();
-    const invitations = Object.fromEntries(Object.entries(n.invitations).filter(([, v]) => v.expiresAt > now && v.npcId !== npcId));
-    invitations[token] = { npcId, userId, invitedBy, expiresAt: now + 10 * 60_000 };
+    const invitations = Object.fromEntries(
+        Object.entries(n.invitations).filter(([, v]) => v.expiresAt > now && !invitationNpcs(v).some((id) => ids.includes(id))),
+    );
+    invitations[token] = { npcId: ids[0], npcIds: ids, userId, invitedBy, expiresAt: now + 10 * 60_000 };
     return { state: { ...n, revision: n.revision + 1, invitations }, token };
 }
 export function acceptNarrator(n: NarrationState, token: string, userId: string, now = Date.now()): NarrationState {
@@ -72,7 +79,9 @@ export function acceptNarrator(n: NarrationState, token: string, userId: string,
     if (opposing) throw new Error("Você já narra o time adversário nesta partida.");
     const invitations = { ...n.invitations };
     delete invitations[token];
-    return { ...n, revision: n.revision + 1, invitations, assignments: { ...n.assignments, [invitation.npcId]: userId } };
+    const assignments = { ...n.assignments };
+    for (const id of invitationNpcs(invitation)) assignments[id] = userId;
+    return { ...n, revision: n.revision + 1, invitations, assignments };
 }
 export function replacePendingController(state: StreetMatchState): StreetMatchState {
     if (!state.pendingDefenderId) return state;

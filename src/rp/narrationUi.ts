@@ -13,7 +13,7 @@ import {
 import type { Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
-import { acceptNarrator, characterLabel, inviteNarrator, newNarration, replacePendingController } from "./narration";
+import { acceptNarrator, characterLabel, invitationNpcs, inviteNarrator, newNarration, replacePendingController } from "./narration";
 import { lobbyExpired, mutateStreetMatch, streetMatchById, type StreetMatchRow } from "./streetMatch";
 import type { NarrationState, StreetLobbyState, StreetMatchState, StreetSide } from "./types";
 
@@ -72,7 +72,8 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
                 const side = invitation.npcId.split(":")[1] as StreetSide;
                 const opponents = side === "home" ? current.awayPlayers : current.homePlayers;
                 if (opponents.includes(i.user.id)) return "Um jogador adversário não pode narrar este time.";
-                if (!npcIds(current, side).includes(invitation.npcId)) return "Este NPC não ocupa mais uma vaga no time.";
+                const roster = npcIds(current, side);
+                if (!invitationNpcs(invitation).every((id) => roster.includes(id))) return "Um dos NPCs não ocupa mais uma vaga no time.";
                 try {
                     return patch(current, acceptNarrator(n, sideValue, i.user.id), sheets);
                 } catch (error) {
@@ -81,7 +82,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
             });
             if (result.ok) (await import("./rollFlow")).discardMatchRolls(uuid);
             await i.editReply({
-                content: result.ok ? "Convite aceito. Você já pode escolher este NPC nos comandos de bola." : result.error,
+                content: result.ok ? "Convite aceito. Você já pode usar estes NPCs nos comandos de bola." : result.error,
             });
             return true;
         }
@@ -98,7 +99,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
             await i.reply({
                 flags: MessageFlags.Ephemeral,
                 content:
-                    "Escolha o NPC. O narrador atual permanece até o novo convidado aceitar.\n" +
+                    "Marque um ou mais NPCs. O narrador atual permanece até o novo convidado aceitar.\n" +
                     ids
                         .map((id) => `${characterLabel(id)}: ${n.assignments[id] ? `<@${n.assignments[id]}>` : "aguarda narrador"}`)
                         .join("\n"),
@@ -106,19 +107,23 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
                     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
                         new StringSelectMenuBuilder()
                             .setCustomId(`${NARRATION_PREFIX}npc:${uuid}:${side}`)
-                            .setPlaceholder("NPC que será narrado")
+                            .setPlaceholder("NPCs que serão narrados")
+                            .setMinValues(1)
+                            .setMaxValues(ids.length)
                             .addOptions(ids.map((id) => ({ label: characterLabel(id), value: id.split(":")[2] }))),
                     ),
                 ],
             });
             return true;
         }
-        const index = i.isStringSelectMenu() ? i.values[0] : indexValue;
-        const npcId = `npc:${side}:${index}`;
-        if (!npcIds(row, side).includes(npcId)) throw new Error("NPC inválido.");
+        const index = i.isStringSelectMenu() ? i.values.join(",") : (indexValue ?? "");
+        const selected = [...new Set(index.split(",").filter(Boolean))].map((value) => `npc:${side}:${value}`);
+        const roster = npcIds(row, side);
+        if (!selected.length || !selected.every((id) => roster.includes(id))) throw new Error("NPC inválido.");
+        const labels = selected.map(characterLabel).join(", ");
         if (op === "npc" && i.isStringSelectMenu()) {
             await i.update({
-                content: `Escolha quem receberá o convite para ${characterLabel(npcId)}. Pode ser um companheiro ou convidado externo.`,
+                content: `Escolha quem receberá o convite para ${labels}. Pode ser um companheiro ou convidado externo.`,
                 components: [
                     new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
                         new UserSelectMenuBuilder()
@@ -145,17 +150,20 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
         const saved = await mutateStreetMatch(client, uuid, row.status as "lobby" | "live", (current) => {
             if (!isAdminInteraction(i) && (side === "home" ? current.homeCaptain : current.awayCaptain) !== i.user.id)
                 return "O capitão mudou. Abra o painel novamente.";
-            if (!npcIds(current, side).includes(npcId)) return "Este NPC não existe mais.";
+            const currentRoster = npcIds(current, side);
+            if (!selected.every((id) => currentRoster.includes(id))) return "Um dos NPCs não existe mais.";
             const previous = getNarration(current);
             if (op === "revoke") {
                 const assignments = { ...previous.assignments };
-                delete assignments[npcId];
-                const invitations = Object.fromEntries(Object.entries(previous.invitations).filter(([, v]) => v.npcId !== npcId));
+                for (const id of selected) delete assignments[id];
+                const invitations = Object.fromEntries(
+                    Object.entries(previous.invitations).filter(([, v]) => !invitationNpcs(v).some((id) => selected.includes(id))),
+                );
                 return patch(current, { ...previous, assignments, invitations, revision: previous.revision + 1 }, sheets);
             }
             const opponents = side === "home" ? current.awayPlayers : current.homePlayers;
             if (opponents.includes(user!.id)) return "Não é possível convidar um jogador adversário.";
-            const invited = inviteNarrator(previous, npcId, user!.id, i.user.id);
+            const invited = inviteNarrator(previous, selected, user!.id, i.user.id);
             token = invited.token;
             return patch(current, invited.state, sheets);
         });
@@ -163,7 +171,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
         (await import("./rollFlow")).discardMatchRolls(uuid);
         if (op === "invite" && channel.isSendable()) {
             await channel.send({
-                content: `<@${user!.id}>, aceite narrar **${characterLabel(npcId)}**. Convite válido por 10 minutos.`,
+                content: `<@${user!.id}>, aceite narrar **${labels}**. Convite válido por 10 minutos.`,
                 components: [
                     new ActionRowBuilder<ButtonBuilder>().addComponents(
                         new ButtonBuilder()

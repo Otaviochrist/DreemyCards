@@ -59,7 +59,7 @@ export function actionInfo(
                 emoji: "💥",
                 attr: "chute",
                 minimum: String(shotMin(state.sector, action.placed) ?? "setor inválido"),
-                description: `estava ${place} e encontrou espaço para preparar a finalização. ${action.placed ? "Ajustou o corpo e buscou colocar a bola longe do alcance do goleiro, priorizando a precisão na direção do gol." : "Firmou o pé de apoio e bateu com força, tentando aproveitar a brecha antes que a marcação fechasse o caminho até o gol."} A defesa precisa acompanhar a trajetória para impedir que a jogada termine em gol.`,
+                description: `estava ${place} e encontrou espaço para preparar a finalização. ${action.placed ? "Ajustou o corpo e buscou colocar a bola longe do alcance do goleiro, priorizando a precisão na direção do gol." : "Firmou o pé de apoio e bateu com força, tentando aproveitar a brecha antes que a marcação fechasse o caminho até o gol."} O marcador pode tentar travar o chute; se passar, o goleiro ainda precisa defender.`,
             };
         case "pass":
             return {
@@ -94,6 +94,14 @@ export function actionInfo(
                 description: `encarou a marcação ${place} e escolheu a finta ${action.dribble} para criar uma passagem. Trabalhou o movimento do corpo e a mudança de direção, tentando induzir o adversário ao lado errado. A execução precisa abrir espaço sem deixar a bola exposta para o desarme.`,
             };
         case "headerSave":
+            if (action.source === "shot")
+                return {
+                    title: "Chute",
+                    emoji: "💥",
+                    attr: "chute",
+                    minimum: "Marcação superada; aguarda defesaGk",
+                    description: `passou pela marcação e finalizou com chute ${action.shotTotal}. O goleiro deve responder para definir o resultado.`,
+                };
             return {
                 title: "Cabeceio",
                 emoji: "🗣️",
@@ -215,7 +223,10 @@ function nextStep(state: MatchState): string {
             throwin: "O time com a posse deve cobrar o lateral com `/bola-parada tipo:Lateral`.",
             goalkick: "O goleiro do time com a posse pode repor com `/goleiro tipo:Lançamento`.",
             corner: "O time com a posse deve cobrar com `/bola-parada tipo:Escanteio`.",
-            fk: "O time com a posse deve cobrar a falta com `/bola-parada tipo:Falta`.",
+            fk:
+                state.sector >= 5
+                    ? "O time com a posse cobra a falta com `/passe` ou chuta com `/bola-parada tipo:Falta` (setores 5-7)."
+                    : "O time com a posse cobra a falta com `/passe`; chute de falta só nos setores 5-7.",
             pen: "O cobrador do time com a posse deve usar `/bola-parada tipo:Pênalti`.",
         }[state.deadBall];
     if (state.possession === "npc")

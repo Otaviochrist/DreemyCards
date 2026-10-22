@@ -17,7 +17,16 @@ export type NarrationState = {
     revision: number;
     modes: Record<StreetSide, "manual" | "automatic">;
     assignments: Record<string, string>;
-    invitations: Record<string, { npcId: string; userId: string; invitedBy: string; expiresAt: number }>;
+    invitations: Record<string, NarrationInvitation>;
+};
+
+export type NarrationInvitation = {
+    /** First invited NPC; kept for invitations persisted before batch invites. */
+    npcId: string;
+    npcIds?: string[];
+    userId: string;
+    invitedBy: string;
+    expiresAt: number;
 };
 
 export type DiceMap = Record<RpAttr, number>;
@@ -167,7 +176,7 @@ export type StreetAction =
     | { kind: "pass"; pass: "short" | "long"; targetId?: string }
     | { kind: "run" }
     | { kind: "gkOut" }
-    | { kind: "headerSave"; shotTotal: number }
+    | { kind: "headerSave"; shotTotal: number; source?: "shot" }
     | { kind: "control" }
     | { kind: "dribble"; dribble: keyof typeof DRIBBLE_STARS }
     | { kind: "shot"; placed: boolean }
