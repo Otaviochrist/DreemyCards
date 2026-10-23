@@ -698,7 +698,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         `> *Clube: ${clubMessage}.*`,
                         ...(reset.successorContractEnded
                             ? [
-                                  `> *O contrato de <@${reset.successorContractEnded}> foi encerrado por ultrapassar o limite salarial do novo dono (40%). Use \`/clube convidar\` para propor um salário dentro do limite.*`,
+                                  `> *O contrato de <@${reset.successorContractEnded}> foi encerrado por ultrapassar o limite salarial do novo dono (40%). Use \`/clube\` → *Contratar ou renovar* para propor um salário dentro do limite.*`,
                               ]
                             : []),
                     ].join("\n\n"),

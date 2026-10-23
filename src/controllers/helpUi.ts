@@ -9,11 +9,11 @@ export const HELP_PAGES = {
     },
     inicio: {
         name: "Início",
-        value: "**Comece pelo RP**\n1. Use `/ficha` e escolha *Criar ficha*.\n2. Escolha sua posição e habilidade.\n3. Use `/clube assumir` para entrar em um clube disponível ou peça um convite.\n4. Quando a staff agendar um jogo para o clube, use `/partida iniciar`.\n\nAs outras páginas explicam o RP e o sistema de cartas.",
+        value: "**Comece pelo RP**\n1. Use `/ficha` e escolha *Criar ficha*.\n2. Escolha sua posição e habilidade.\n3. Use `/clube` → *Assumir clube* para entrar em um clube disponível ou peça um convite.\n4. Quando a staff agendar um jogo para o clube, use `/partida iniciar`.\n\nAs outras páginas explicam o RP e o sistema de cartas.",
     },
     comecar: {
         name: "Ficha",
-        value: "`/ficha` abre o menu da ficha. Escolha *Criar ficha*, depois uma posição e uma habilidade. A vantagem inicial depende da posição: ela aumenta um dado de d12 para d13 e já ocupa 1 dos 3 espaços de treino. A posição fica fixa depois de criar. Treinos elevam dados até d17; no chute colocado, o limite é d16. Habilidades somam +1 no chute normal ou +2 no colocado.\n\nApós criar, entre em um clube com `/clube assumir` ou aceite um convite. Partidas oficiais dependem de agendamento da staff.",
+        value: "`/ficha` abre o menu da ficha. Escolha *Criar ficha*, depois uma posição e uma habilidade. A vantagem inicial depende da posição: ela aumenta um dado de d12 para d13 e já ocupa 1 dos 3 espaços de treino. A posição fica fixa depois de criar. Treinos elevam dados até d17; no chute colocado, o limite é d16. Habilidades somam +1 no chute normal ou +2 no colocado.\n\nApós criar, entre em um clube com `/clube` → *Assumir clube* ou aceite um convite. Partidas oficiais dependem de agendamento da staff.",
     },
     cartas: {
         name: "Cartas",
@@ -29,7 +29,7 @@ export const HELP_PAGES = {
     },
     finanças: {
         name: "Finanças",
-        value: "Cada carteira começa com R$ 10 mil, uma única vez. `/money` mostra o saldo pessoal; packs, cartas e redistribuição usam esse saldo. Revendas devolvem cerca de 1% do preço da loja.\n\n`/clube financeiro` mostra o orçamento. O dono oferece contratos em `/clube convidar`; jogador aceita pelo ID. Transferências exigem comprador, vendedor e jogador, dentro da janela da staff. `/clube propostas` lista negociações. Salários vencem às segundas, durante a temporada. O dono pode receber até 40% do teto. Verba de transferências não pode virar salário.",
+        value: "Cada carteira começa com R$ 10 mil, uma única vez. `/money` mostra o saldo pessoal; packs, cartas e redistribuição usam esse saldo. Revendas devolvem cerca de 1% do preço da loja.\n\n`/clube` abre o painel do clube. *Financeiro* mostra o orçamento. O dono oferece contratos em *Contratar ou renovar*; o jogador aceita em *Propostas*, que também lista e recusa negociações. Transferências exigem comprador, vendedor e jogador, dentro da janela da staff. Salários vencem às segundas, durante a temporada. O dono pode receber até 40% do teto. Verba de transferências não pode virar salário.",
     },
     extra: {
         name: "Extra",
@@ -37,7 +37,7 @@ export const HELP_PAGES = {
     },
     rp: {
         name: "RP",
-        value: "`/clube ver` consulta seu clube. Use `/clube assumir nome:<clube>` para assumir um clube disponível. Donos podem convidar com `/clube convidar usuario:<jogador> salario:<valor>`; compartilhe o ID gerado para a pessoa entrar com `/clube aceitar id:<id>`.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nPara testar sozinho: `/partida testar` escolhe setor e situação contra NPC, sem XP ou lesões; `/partida encerrar-teste` encerra. Precisa apenas de ficha.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
+        value: "`/clube` abre a central do clube: *Clube e elenco* mostra seu clube, *Assumir clube* pega um clube disponível, *Contratar ou renovar* convida com salário e a pessoa entra aceitando em *Propostas*.\n`/partida iniciar` começa o jogo aberto do clube; `/partida status` mostra o andamento. A staff precisa agendar cada jogo.\n\n`/amistoso desafiado:<jogador> constante:<0–5>` inicia um amistoso sem clube. Após aceitar, os capitães podem convidar jogadores e marcar seus times como prontos; vagas restantes são preenchidas por NPCs.\n\nPara testar sozinho: `/partida testar` escolhe setor e situação contra NPC, sem XP ou lesões; `/partida encerrar-teste` encerra. Precisa apenas de ficha.\n\nDurante a partida: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/defender` e `/bola-parada`.",
     },
 } as const;
 

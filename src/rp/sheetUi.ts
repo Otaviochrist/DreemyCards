@@ -175,7 +175,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
     if (showNextStep) {
         embed.addFields({
             name: "Próximo passo",
-            value: "Use `/clube assumir` para entrar em um clube disponível ou peça um convite a um dono. Os jogos oficiais são agendados pela staff; quando houver um jogo aberto, use `/partida iniciar`.",
+            value: "Use `/clube` → *Assumir clube* para entrar em um clube disponível ou peça um convite a um dono. Os jogos oficiais são agendados pela staff; quando houver um jogo aberto, use `/partida iniciar`.",
         });
     }
     return embed;
@@ -379,7 +379,7 @@ export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, _sheet?: dr
         .setColor(onboarding ? FICHA_WELCOME_COLOR : FICHA_HUB_COLOR)
         .setDescription(
             onboarding
-                ? `> _・╰─► ⊹₊ \`⚽\`˚‧ No RP, você cria um jogador de futebol, escolhe posição e habilidade, evolui seus atributos com treinos e participa de partidas narradas com outros membros._\n\n> _・╰─► ⊹₊ \`⚽\`˚‧ ${setupInstruction} Depois, selecione sua posição e habilidade. Com a ficha pronta, use \`/clube assumir\` para entrar em um clube ou peça um convite ao dono. Os jogos oficiais são agendados pela staff; quando houver uma partida aberta, o dono do clube pode iniciar com \`/partida iniciar\`._`
+                ? `> _・╰─► ⊹₊ \`⚽\`˚‧ No RP, você cria um jogador de futebol, escolhe posição e habilidade, evolui seus atributos com treinos e participa de partidas narradas com outros membros._\n\n> _・╰─► ⊹₊ \`⚽\`˚‧ ${setupInstruction} Depois, selecione sua posição e habilidade. Com a ficha pronta, use \`/clube\` → *Assumir clube* para entrar em um clube ou peça um convite ao dono. Os jogos oficiais são agendados pela staff; quando houver uma partida aberta, o dono do clube pode iniciar com \`/partida iniciar\`._`
                 : commandGuide,
         );
     if (onboarding) embed.setImage(`attachment://${FICHA_WELCOME_FILE}`);

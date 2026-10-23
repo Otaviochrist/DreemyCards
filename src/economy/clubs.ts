@@ -113,7 +113,7 @@ export async function proposeContract(db: PrismaClient, actorId: string, playerI
             tx,
             [club.uuid, ...(seller ? [seller.uuid] : [])],
             `offer:${offer.uuid}`,
-            `Proposta de ${isTransfer ? "transferência" : "contrato"} para <@${playerId}> registrada. Jogador e partes envolvidas consultam detalhes em /clube propostas. ID: ${offer.uuid}.`,
+            `Proposta de ${isTransfer ? "transferência" : "contrato"} para <@${playerId}> registrada. Jogador e partes envolvidas consultam detalhes em /clube → Propostas. ID: ${offer.uuid}.`,
         );
         return offer;
     });
