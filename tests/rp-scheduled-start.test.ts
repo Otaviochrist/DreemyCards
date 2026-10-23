@@ -43,7 +43,7 @@ function setup() {
         dreemyrp_members: { findMany: jest.fn(async () => [{ discordId: "a" }, { discordId: "rest" }]) },
         dreemyrp_sheets: { findMany: jest.fn(async () => structuredClone(rows)), update: jest.fn(async () => rows[0]) },
         dreemyrp_street_matches: {
-            findFirst: jest.fn(async () => null),
+            findMany: jest.fn(async () => []),
             create: jest.fn(async ({ data }: { data: { state: StreetMatchState } }) => {
                 persisted = data.state;
                 return data;
@@ -91,8 +91,10 @@ it("rejects an unauthorized captain before starting or applying fitness", async 
 });
 it("rejects busy players before writing fitness or a second match", async () => {
     const h = setup();
-    h.tx.dreemyrp_street_matches.findFirst.mockResolvedValue({ uuid: "busy" } as never);
-    await expect(startScheduledMatch(h.client, h.fixture, "a", "g", "c")).rejects.toThrow("outro amistoso");
+    h.tx.dreemyrp_street_matches.findMany.mockResolvedValue([
+        { uuid: "busy", status: "live", homePlayers: ["a"], awayPlayers: [], state: null },
+    ] as never);
+    await expect(startScheduledMatch(h.client, h.fixture, "a", "g", "c")).rejects.toThrow("já participa");
     expect(h.tx.dreemyrp_sheets.update).not.toHaveBeenCalled();
     expect(h.tx.dreemyrp_street_matches.create).not.toHaveBeenCalled();
 });

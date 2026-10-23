@@ -1,3 +1,4 @@
+import { reservesPlayer } from "./participation";
 import { randomUUID } from "node:crypto";
 import {
     LabelBuilder,
@@ -54,7 +55,7 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
     const matches = [];
     for (const row of rows) {
         const state = streetStateOf(row);
-        if (!state || !(await streetInGuild(client, row, i.guildId))) continue;
+        if (!state || !reservesPlayer(row, i.user.id) || !(await streetInGuild(client, row, i.guildId))) continue;
         const narrates = Object.entries(state.narration?.assignments ?? {}).some(
             ([id, user]) => user === i.user.id && canControl(state, user, id),
         );

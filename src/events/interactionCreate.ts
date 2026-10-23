@@ -1,3 +1,4 @@
+import { MatchParticipationError } from "../rp/participation";
 import { chooseActor, handleActorSelection } from "../rp/actorSelection";
 import { handleOverview, OVERVIEW_PREFIX } from "../rp/overviewUi";
 import { handleNarration } from "../rp/narrationUi";
@@ -86,7 +87,14 @@ export default class InteractionCreateEvent {
                     return;
                 }
                 console.error(`Erro no comando /${interaction.commandName}:`, error);
-                await safeReplyError(interaction, "Ocorreu um erro ao executar este comando.");
+                await safeReplyError(
+                    interaction,
+                    error instanceof MatchParticipationError
+                        ? error.message
+                        : error instanceof Error && error.message.startsWith("Você narra mais de uma partida")
+                          ? "Há mais de uma partida ativa vinculada a você. Peça à staff para encerrar a partida anterior ou remover sua atribuição nela antes de continuar."
+                          : "Ocorreu um erro ao executar este comando.",
+                );
             }
             return;
         }

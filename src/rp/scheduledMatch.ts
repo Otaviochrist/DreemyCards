@@ -1,3 +1,4 @@
+import { assertFreeForMatch } from "./participation";
 import { CLUB_HUMANS_MIN } from "../config/rp";
 import { randomUUID } from "node:crypto";
 import type { Prisma, dreemyrp_fixtures } from "@prisma/client";
@@ -31,10 +32,7 @@ export async function startScheduledMatch(
         const eligible = rows.filter((s) => s.injuryGames === 0);
         const ids = eligible.map((s) => s.discordId);
         if (!ids.includes(captain) || ids.length > 7) throw new Error("Escalação inválida: capitão apto e no máximo 7 humanos.");
-        const active = await tx.dreemyrp_street_matches.findFirst({
-            where: { status: { in: ["lobby", "live"] }, OR: [{ homePlayers: { hasSome: ids } }, { awayPlayers: { hasSome: ids } }] },
-        });
-        if (active) throw new Error("Um jogador escalado já está em outro amistoso.");
+        await assertFreeForMatch(tx, ids);
         const other = await tx.dreemyrp_fixtures.findFirst({ where: { clubId: club.uuid, status: "live" } });
         if (other) throw new Error("Seu clube já está em outra partida.");
         const sheets: SheetView[] = eligible.map((s) => ({

@@ -1,6 +1,7 @@
 import type { dreemyrp_street_matches, Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
-import { WO_MS } from "../config/rp";
+import { financialTransaction } from "../economy/wallet";
+import { assertFreeForMatch, blockingParticipation, reservesPlayer } from "./participation";
 import type { StreetLobbyState, StreetMatchState, StreetSide } from "./types";
 
 export type StreetMatchRow = dreemyrp_street_matches;
@@ -16,7 +17,10 @@ export async function createStreetMatch(
     client: DreemyClient,
     data: Pick<StreetMatchRow, "uuid" | "challengerId" | "challengedId" | "homeCaptain" | "homePlayers" | "npcConst" | "channelId">,
 ): Promise<StreetMatchRow> {
-    return client.prisma.dreemyrp_street_matches.create({ data: { ...data, awayPlayers: [] } });
+    return financialTransaction(client.prisma, async (tx) => {
+        await assertFreeForMatch(tx, [...data.homePlayers, ...(data.challengedId ? [data.challengedId] : [])]);
+        return tx.dreemyrp_street_matches.create({ data: { ...data, awayPlayers: [] } });
+    });
 }
 
 /**
@@ -30,37 +34,48 @@ export async function mutateStreetMatch(
     apply: (row: StreetMatchRow) => Prisma.dreemyrp_street_matchesUpdateManyMutationInput | string,
 ): Promise<{ ok: true; row: StreetMatchRow } | { ok: false; error: string }> {
     for (let attempt = 0; attempt < 3; attempt++) {
-        const row = await streetMatchById(client, uuid);
-        if (!row || row.status !== status) return { ok: false, error: "Este amistoso não está mais disponível." };
-        const patch = apply(row);
-        if (typeof patch === "string") return { ok: false, error: patch };
-        const changed = await client.prisma.dreemyrp_street_matches.updateMany({
-            where: { uuid, status, updatedAt: row.updatedAt },
-            data: patch,
+        const result = await financialTransaction(client.prisma, async (tx) => {
+            const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid } });
+            if (!row || row.status !== status) return { ok: false as const, error: "Este amistoso não está mais disponível." };
+            const patch = apply(row);
+            if (typeof patch === "string") return { ok: false as const, error: patch };
+            const previous = (row.state as Partial<StreetMatchState> | null)?.narration?.assignments ?? {};
+            const next = (patch.state as Partial<StreetMatchState> | undefined)?.narration?.assignments ?? previous;
+            const newNarrators = Object.entries(next)
+                .filter(([npc, controller]) => previous[npc] !== controller)
+                .map(([, controller]) => controller);
+            const players =
+                status === "lobby" && (patch.homePlayers || patch.awayPlayers || patch.status === "live")
+                    ? [
+                          ...(Array.isArray(patch.homePlayers) ? patch.homePlayers : row.homePlayers),
+                          ...(Array.isArray(patch.awayPlayers) ? patch.awayPlayers : row.awayPlayers),
+                      ]
+                    : [];
+            if (players.length || newNarrators.length) await assertFreeForMatch(tx, [...players, ...newNarrators], uuid);
+            const changed = await tx.dreemyrp_street_matches.updateMany({ where: { uuid, status, updatedAt: row.updatedAt }, data: patch });
+            if (!changed.count) return null;
+            return { ok: true as const, previous: row, patch };
         });
-        if (changed.count > 0) {
-            if ((row.state as Partial<StreetMatchState> | null)?.clubFixture && patch.status === "done") {
-                const { settleScheduledStreet } = await import("./settlement");
-                await settleScheduledStreet(client, uuid);
-            }
-            if (row.competitionFixtureId) {
-                const { advanceCompetition } = await import("../competitions/live");
-                await advanceCompetition(client, uuid);
-            }
-            const updated = await streetMatchById(client, uuid);
-            if (updated) return { ok: true, row: updated };
+        if (!result) continue;
+        if (!result.ok) return result;
+        const { previous: row, patch } = result;
+        if ((row.state as Partial<StreetMatchState> | null)?.clubFixture && patch.status === "done") {
+            const { settleScheduledStreet } = await import("./settlement");
+            await settleScheduledStreet(client, uuid);
         }
+        if (row.competitionFixtureId) {
+            const { advanceCompetition } = await import("../competitions/live");
+            await advanceCompetition(client, uuid);
+        }
+        const updated = await streetMatchById(client, uuid);
+        if (updated) return { ok: true, row: updated };
     }
     return { ok: false, error: "Muitas ações ao mesmo tempo. Tente de novo." };
 }
 
 function activeWindow(now = Date.now()): Prisma.dreemyrp_street_matchesWhereInput {
     return {
-        OR: [
-            { status: "lobby", createdAt: { gt: new Date(now - STREET_LOBBY_MS) } },
-            { status: "live", updatedAt: { gt: new Date(now - WO_MS) } },
-            { status: "live", competitionFixtureId: { not: null } },
-        ],
+        OR: [{ status: "lobby", createdAt: { gt: new Date(now - STREET_LOBBY_MS) } }, { status: "live" }],
     };
 }
 
@@ -68,27 +83,14 @@ export async function streetMatchesForUser(client: DreemyClient, discordId: stri
     const rows = await client.prisma.dreemyrp_street_matches.findMany({
         where: { AND: [activeWindow(), excludeUuid ? { uuid: { not: excludeUuid } } : {}] },
     });
-    return rows.filter(
-        (row) =>
-            row.homePlayers.includes(discordId) ||
-            row.awayPlayers.includes(discordId) ||
-            row.challengedId === discordId ||
-            (row.status === "lobby" && discordId in lobbyState(row).invited),
-    );
+    return rows.filter((row) => row.uuid !== excludeUuid && reservesPlayer(row, discordId));
 }
 
 export async function liveStreetMatchFor(client: DreemyClient, discordId: string): Promise<StreetMatchRow | null> {
     const rows = await client.prisma.dreemyrp_street_matches.findMany({
-        where: { status: "live", OR: [{ updatedAt: { gt: new Date(Date.now() - WO_MS) } }, { competitionFixtureId: { not: null } }] },
+        where: { status: "live" },
     });
-    return (
-        rows.find(
-            (row) =>
-                row.homePlayers.includes(discordId) ||
-                row.awayPlayers.includes(discordId) ||
-                Object.values(streetStateOf(row)?.narration?.assignments ?? {}).includes(discordId),
-        ) ?? null
-    );
+    return rows.find((row) => reservesPlayer(row, discordId)) ?? null;
 }
 
 export async function hasOfficialLive(client: DreemyClient, discordId: string): Promise<boolean> {
@@ -99,8 +101,7 @@ export async function hasOfficialLive(client: DreemyClient, discordId: string): 
 }
 
 export async function busyElsewhere(client: DreemyClient, discordId: string, excludeUuid?: string): Promise<boolean> {
-    if ((await streetMatchesForUser(client, discordId, excludeUuid)).length > 0) return true;
-    return hasOfficialLive(client, discordId);
+    return Boolean(await blockingParticipation(client.prisma, [discordId], excludeUuid));
 }
 
 export function lobbyExpired(row: StreetMatchRow, now = Date.now()): boolean {

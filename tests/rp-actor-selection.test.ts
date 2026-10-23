@@ -25,7 +25,7 @@ function setup(userId = "outside") {
     const state = withStreetBots(streetKickoffState("m", "captain", "rival", ["captain"], ["rival"], 3), [human]);
     state.narration = newNarration(state.homePlayers, state.awayPlayers);
     state.narration.assignments["npc:home:0"] = userId;
-    const row = { uuid: "m", state, status: "live", channelId: "channel" };
+    const row = { uuid: "m", state, status: "live", channelId: "channel", homePlayers: state.homePlayers, awayPlayers: state.awayPlayers };
     const client = {
         prisma: { dreemyrp_street_matches: { findMany: jest.fn(async () => [row]), findUnique: jest.fn(async () => row) } },
         channels: { fetch: jest.fn(async () => ({ guildId: "guild" })) },

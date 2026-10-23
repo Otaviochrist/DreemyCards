@@ -1,3 +1,4 @@
+import { assertFreeForMatch } from "../rp/participation";
 import { newNarration } from "../rp/narration";
 import { narrationButtons } from "../rp/narrationUi";
 import { workflowOf } from "./workflowState";
@@ -152,16 +153,7 @@ export async function setLineup(
             }
             const ids = [...lineup.home!.players, ...lineup.away!.players];
             if (new Set(ids).size !== ids.length) throw new Error("Um jogador não pode defender os dois clubes.");
-            if (
-                await tx.dreemyrp_street_matches.count({
-                    where: {
-                        status: { in: ["live", "lobby"] },
-                        OR: [{ homePlayers: { hasSome: ids } }, { awayPlayers: { hasSome: ids } }],
-                        AND: [{ OR: [{ status: "live" }, { createdAt: { gt: new Date(Date.now() - 10 * 60_000) } }] }],
-                    },
-                })
-            )
-                throw new Error("Um dos escalados já está em outra partida/amistoso.");
+            await assertFreeForMatch(tx, ids);
             if (
                 await tx.dreemyrp_fixtures.count({
                     where: {
