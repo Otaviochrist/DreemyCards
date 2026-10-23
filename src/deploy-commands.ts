@@ -31,11 +31,22 @@ async function main(): Promise<void> {
     const { token, clientId, guildId } = requireEnv();
     const commands = await loadCommands(path.resolve("src", "commands"));
     const rest = new REST({ version: "10" }).setToken(token);
-    const route = guildId ? Routes.applicationGuildCommands(clientId, guildId) : Routes.applicationCommands(clientId);
+    const body = commands.map((command) => command.builder.toJSON());
 
-    console.log(`Registrando ${commands.length} comando(s) ${guildId ? "no servidor" : "globalmente"}...`);
-    const registered = await rest.put(route, { body: commands.map((command) => command.builder.toJSON()) });
-    console.log(`${Array.isArray(registered) ? registered.length : commands.length} comando(s) registrado(s).`);
+    if (!guildId) {
+        console.log(`Registrando ${commands.length} comando(s) globalmente...`);
+        const registered = await rest.put(Routes.applicationCommands(clientId), { body });
+        console.log(`${Array.isArray(registered) ? registered.length : commands.length} comando(s) registrado(s).`);
+        return;
+    }
+
+    const guilds = (await rest.get(Routes.userGuilds())) as { id: string; name: string }[];
+    const targets = guilds.some((guild) => guild.id === guildId) ? guilds : [{ id: guildId, name: guildId }, ...guilds];
+    for (const guild of targets) {
+        console.log(`Registrando ${commands.length} comando(s) em ${guild.name}...`);
+        const registered = await rest.put(Routes.applicationGuildCommands(clientId, guild.id), { body });
+        console.log(`${Array.isArray(registered) ? registered.length : commands.length} comando(s) registrado(s).`);
+    }
 }
 
 main().catch((error: unknown) => {

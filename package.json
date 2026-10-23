@@ -6,8 +6,8 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "prisma generate && node scripts/clean-dist.cjs && tsc",
-    "start": "node dist/index.js",
+    "build": "node scripts/require-node24.cjs && prisma generate && node scripts/clean-dist.cjs && tsc",
+    "start": "node scripts/require-node24.cjs && node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "deploy": "tsx src/deploy-commands.ts",
     "seed:test-players": "tsx scripts/seed-test-players.ts",
