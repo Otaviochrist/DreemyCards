@@ -1,9 +1,19 @@
 import { AttachmentBuilder, type EmbedBuilder } from "discord.js";
 import path from "node:path";
+import crests from "../../assets/competition-crests/index.json";
 import { CLUB_BANNERS } from "../config/clubBanners";
 import { canonSerieAClub, type SerieAClub } from "../config/serieA";
 
 export const CLUB_BANNER_DIR = path.join(process.cwd(), "assets", "club-banners");
+const CREST_DIR = path.join(process.cwd(), "assets", "competition-crests");
+
+export function clubCrestFor(name: string): { file: AttachmentBuilder; url: string } | null {
+    const club = canonSerieAClub(name);
+    const file = club ? (crests as Record<string, string>)[club] : undefined;
+    if (!file) return null;
+    const attachment = `crest-${file}`;
+    return { file: new AttachmentBuilder(path.join(CREST_DIR, file), { name: attachment }), url: `attachment://${attachment}` };
+}
 
 export function clubBannerFor(name: string): { file: AttachmentBuilder; url: string; color: number } | null {
     const club = canonSerieAClub(name) as SerieAClub | null;

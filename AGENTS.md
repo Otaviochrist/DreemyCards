@@ -2,7 +2,7 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-10-13 (workspace no commit `9217a0c`; verifique `git status` porque a revisão inclui alterações locais pendentes).
+> Última revisão: 2026-10-23 (`/clube` virou painel sem subcomandos; `npm run deploy` registra em todos os servidores do bot).
 
 ---
 
@@ -29,7 +29,7 @@ Não há monorepo, Docker, Kotlin/etc. Projeto single-package.
 - `DATABASE_DIRECT_URL` — opcional; endpoint direto para operações de schema/verificação, utilizado por `scripts/prisma-push.cjs`
 - `DISCORD_TOKEN` (aceita `MAIN_TOKEN` como fallback) — obrigatório em runtime
 - `DISCORD_CLIENT_ID` — obrigatório para `npm run deploy`
-- `DISCORD_GUILD_ID` — opcional; registra comandos por servidor em `npm run deploy` **e** habilita `/admin`
+- `DISCORD_GUILD_ID` — opcional; habilita `/admin`. `npm run deploy` registra os comandos em **todos** os servidores em que o bot está (com `DISCORD_GUILD_ID`, esse servidor entra mesmo se a lista falhar); sem guild, o registro é global
 - `ADMIN_GUILD_IDS` — opcional; outros servidores de staff (vírgula)
 - `REDIS_URL` — opcional (`redis://` ou `rediss://`); usa Redis para rate limits. Sem Redis, o controle volta para memória local.
 - `EMOJI_DENY` / `EMOJI_OK` / `EMOJI_ARROW` — emojis de aplicação `<:nome:id>`; sem eles usa Unicode
@@ -43,7 +43,7 @@ Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM nem lê
 | Script                                                                     | O que faz                                                                                                                                           |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                              | `tsx watch src/index.ts` (roda `.ts` direto)                                                                                                        |
-| `npm run build`                                                            | Prisma generate + remover JS obsoleto sem fonte + tsc → `dist/`                                                                                     |
+| `npm run build`                                                            | Exige Node ≥ 24 (`scripts/require-node24.cjs`) + Prisma generate + remover JS obsoleto sem fonte + tsc → `dist/`                                    |
 | `npm start`                                                                | `node dist/index.js`                                                                                                                                |
 | `npm run deploy`                                                           | re-registra os slash commands no Discord (rodar após mudar qualquer `buildCommand`)                                                                 |
 | `npm run prisma:push`                                                      | `node scripts/prisma-push.cjs` (usa Prisma db push; endpoint direto no Neon) — **o projeto não usa migrations**; schema novo exige db push no banco |
@@ -143,7 +143,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 **Roleplay (futebol)**
 
 - `/ficha` — painel interativo; menu com **Ver ficha**, **Atribuir treino** (gasta 5 XP para subir +1 em um atributo), **Treinar** (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, lesão de 1 jogo em 1/200) e **Redistribuir**. Cada partida oficial concede 1 XP sem teto diário. Ficha com atributos d12 (padrão 12, máx. 17 treinado), 3 slots treináveis, 1 habilidade e fintas
-- `/clube ver|assumir|financeiro|convidar|propor-transferencia|aceitar|recusar|propostas|liberar|sair|passar-dono` — clubes: só os 20 da Série A brasileira, 1 clube ativo por usuário, até 7 humanos
+- `/clube` — painel único, **sem subcomandos** (registrar de novo com `npm run deploy`): embed "Central de gerenciamento" com banner `assets/club-hub-banner.jpg` e menu. Ações: **Clube e elenco** (público, banner e cor do clube), **Assumir clube** (prévia efêmera com banner, menu para trocar e botão confirmar), **Financeiro** (efêmero; staff escolhe o clube), **Propostas** (lista efêmera com botões aceitar/recusar), **Contratar ou renovar**, **Propor transferência**, **Liberar jogador**, **Sair do clube** (confirmação) e **Transferir gestão**. Formulários via modal (UserSelect e valores em texto). Só os 20 da Série A, 1 clube ativo por usuário, até 7 humanos. Menu vale 10 min e só para quem abriu
 - `/amistoso desafiado constante` — **amistoso de rua (PvP, sem clube)**: desafio por botão → lobby com convites (UserSelectMenu) e "Pronto" dos capitães → live; vagas vazias viram NPC com a `constante` (0–5)
 - `/partida iniciar|status` — inicia a partida agendada do seu clube (PvE vs NPC)
 - Na bola: `/passe`, `/correr`, `/dominar`, `/drible`, `/cabeceio`, `/chute`, `/goleiro`, `/bola-parada`; defesa: `/defender` (desarme/bloqueio/carrinho, 3 min para reagir)
@@ -210,7 +210,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 ## 13. Deploy (produção)
 
 - **SquareCloud** (`squarecloud.app`): build `npm install && npm run build`, start `npm start`, 128 MB.
-- Fluxo após mudanças: `git pull` → (se mudou o schema) `npm run prisma:push` no ambiente com o `DATABASE_URL` correto → `npm run build` → reiniciar → (se mudou slash command/subcommand) `npm run deploy`. O menu interno de `/ficha` não exige novo registro de slash commands.
+- Fluxo após mudanças: `git pull` → (se mudou o schema) `npm run prisma:push` no ambiente com o `DATABASE_URL` correto → `npm run build` → reiniciar → `npm run deploy` quando mudar a definição de um slash command (nome, subcomando ou opção). Menu interno de `/ficha` e de `/clube` não exige novo registro. `build` e `start` recusam Node abaixo de 24.
 
 ## 14. Cuidados antes de mexer
 
@@ -245,7 +245,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - `src/economy/clubs.ts`: ofertas persistidas72h, contrato por temporada; transferência exige três partes, janela da staff e saldo no aceite final. Vendedor recebe80%;20% fica em `expenseReserve`, liquidada ao fechar temporada. Verba inicial/aporte isentos.
 - `dreemyeconomy_clubs` usa nome real como chave: orçamento e saldo sobrevivem a reset/clubes vagos, sem renovar verba. Reset da ficha fecha contratos; sucessor com salário acima40% precisa renegociar.
 - Folha: `src/economy/payroll.ts` no ready e a cada minuto; segunda00h São Paulo (03UTC), `nextPayrollAt` persistido; períodos históricos de contratos/membros determinam pagamentos atrasados; chave única usuário/semana impede duplo pagamento. Transações Serializable com retries.
-- `/clube financeiro`: membros veem resumo, dono/staff veem contratos/lançamentos. Propostas e aceites via comandos por ID; convites antigos `dreemyrp_invites` não contratam nem concedem salário.
+- `/clube` → **Financeiro**: membros veem resumo, dono/staff veem contratos/lançamentos. Propostas, aceites e recusas ficam em **Propostas**, sem digitar ID; convites antigos `dreemyrp_invites` não contratam nem concedem salário.
 - `/admin`: Temporada financeira (abrir/encerrar com confirmação), Janela, Aporte com motivo, Relatório econômico. Ajuste pessoal de dinheiro exige motivo e usa carteira nova.
 - Boot inicializa carteiras/clubes idempotentemente. Operação explícita: `npm run economy:initialize`. Após schema usar Node24, prisma:push, initialize, build, reiniciar, deploy. Wrapper prisma:push usa DATABASE_DIRECT_URL opcional ou remove -pooler em hosts Neon; runtime mantém DATABASE_URL.
 - `npm run verify:economy`: teste em schema aleatório do mesmo Postgres, via endpoint direto; apaga apenas esse schema ao terminar. Não usar esse script para gerar dados no schema ativo.

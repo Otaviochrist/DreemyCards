@@ -18,7 +18,7 @@ O painel e o comando reutilizam `executeCompetitionAdmin`, mantendo validações
 
 ## Criar e publicar
 
-1. `/admin` → Criar competição (Gerenciar competições abre o painel completo), ou `/campeonato-admin criar`. Informe nome, temporada, formato e canal. O canal separado de negociações recebe avisos sem valores financeiros; detalhes continuam privados em `/clube propostas` e `/clube financeiro`.
+1. `/admin` → Criar competição (Gerenciar competições abre o painel completo), ou `/campeonato-admin criar`. Informe nome, temporada, formato e canal. O canal separado de negociações recebe avisos sem valores financeiros; detalhes continuam privados no painel `/clube`, em **Propostas** e **Financeiro**.
 2. Guarde o ID do rascunho. `/campeonato-admin participante` adiciona brasileiro pelo nome do catálogo ou `npc:ID`; informe força 0–5. Mesmo comando atualiza força/escudo no rascunho sem duplicar o participante. Limite total 2–20.
 3. Estrangeiros: `/campeonato-admin npc-cadastrar` com nome/escudo https; `/campeonato-admin npcs` lista IDs. Eles não têm clube RP administrável, carteira, orçamento ou prêmio.
 4. `/campeonato-admin regras`: turnos da liga/grupos, pernas do mata-mata, prorrogação, grupos e vagas por grupo. Grupos têm mesmo tamanho e pelo menos dois clubes; quantidade inicial precisa ser divisível pelo número de grupos.

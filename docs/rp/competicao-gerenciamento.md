@@ -87,7 +87,7 @@ Resultados manuais mostram placar anterior e novo, pedem motivo e confirmação 
 
 Conclua a última rodada com todos os jogos resolvidos. Se houver igualdade nos critérios, use **Resolver igualdade final**; escolhas são salvas. Abra **Conferir encerramento e prêmios**, revise campeão, vagas e valores por posição e confirme.
 
-Os vinte clubes nacionais recebem premiação mesmo sem dono humano. O pagamento de transferências entra uma vez no saldo do clube. O bônus salarial fica pendente até a próxima abertura de temporada financeira, aumenta o teto semanal durante essa temporada e expira no fechamento, preservando o teto base. A regra existente do dono (até 40% do teto) acompanha o teto vigente; nenhum contrato é reajustado automaticamente. `/clube financeiro` informa bônus incluído no teto e bônus reservado para a próxima temporada.
+Os vinte clubes nacionais recebem premiação mesmo sem dono humano. O pagamento de transferências entra uma vez no saldo do clube. O bônus salarial fica pendente até a próxima abertura de temporada financeira, aumenta o teto semanal durante essa temporada e expira no fechamento, preservando o teto base. A regra existente do dono (até 40% do teto) acompanha o teto vigente; nenhum contrato é reajustado automaticamente. `/clube` → **Financeiro** informa bônus incluído no teto e bônus reservado para a próxima temporada.
 
 Depois de encerrar, uma alteração de placar exige **Revisão excepcional**. Ela apresenta a nova classificação e mantém os valores já pagos. Em seguida, **Conferir diferenças de premiação** apresenta os ajustes a confirmar separadamente. Não repete os prêmios inteiros. Retiradas que causariam saldo negativo ou teto incompatível com contratos ativos são bloqueadas.
 

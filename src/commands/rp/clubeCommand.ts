@@ -27,7 +27,7 @@ import { financialTransaction } from "../../economy/wallet";
 import { activeClubFor, clubRoster } from "../../rp/store";
 import { isAdminInteraction, isUserBlacklisted } from "../../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
-import { applyClubBanner } from "../../ui/clubBanner";
+import { applyClubBanner, clubCrestFor } from "../../ui/clubBanner";
 
 const PANEL_MS = 10 * 60_000;
 const MODAL_MS = 5 * 60_000;
@@ -139,9 +139,28 @@ async function clubEmbed(client: DreemyClient, club: Club, title = club.name) {
     return { embeds: [embed], files: applyClubBanner(embed, club.name) };
 }
 
-async function financeEmbed(client: DreemyClient, club: Club, userId: string, details: boolean) {
+const LEDGER_LABELS: Record<string, string> = {
+    "club.initial": "Verba inicial",
+    "club.claim": "Clube assumido",
+    "club.grant": "Aporte da staff",
+    "club.leave": "Saída de jogador",
+    "club.owner": "Troca de gestão",
+    "transfer.buy": "Compra de jogador",
+    "transfer.sell": "Venda de jogador",
+    "contract.accept": "Contrato aceito",
+    "competition.prize.adjust": "Premiação",
+};
+
+const quote = (text: string) => `> *${text}*`;
+
+async function financeEmbed(client: DreemyClient, club: Club, userId: string, details: boolean): Promise<Reply> {
     const embed = new EmbedBuilder().setTitle(`${club.name} · Financeiro`).setColor(COLORS.brand).setFooter(brandFooter(client, "Clube"));
-    applyClubBanner(embed, club.name, false);
+    const files = applyClubBanner(embed, club.name);
+    const crest = clubCrestFor(club.name);
+    if (crest) {
+        embed.setAuthor({ name: club.name, iconURL: crest.url });
+        files.push(crest.file);
+    }
     const budget = await financialTransaction(client.prisma, (tx) => ensureClubBudget(tx, club.name));
     const contracts = await client.prisma.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, endedAt: null } });
     const committed = contracts.reduce((sum, c) => sum + c.weeklySalary, 0n);
@@ -151,22 +170,42 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
     });
     const activeBonus = awards.filter((a) => a.status === "active").reduce((sum, a) => sum + a.amount, 0n);
     const pendingBonus = awards.filter((a) => a.status === "pending").reduce((sum, a) => sum + a.amount, 0n);
-    let description = `Transferências: **${formatMoney(budget.transferBalance)}**\nTeto semanal: **${formatMoney(budget.weeklyWageCap)}**\nFolha contratada: **${formatMoney(committed)}**\nDisponível por semana: **${formatMoney(budget.weeklyWageCap - committed)}**\nDespesa anual reservada: **${formatMoney(budget.expenseReserve)}**\nTemporada: ${season?.name ?? "nenhuma"} · janela ${season?.windowOpen ? "aberta" : "fechada"}`;
+    const lines = [
+        quote(`Transferências: **${formatMoney(budget.transferBalance)}**`),
+        quote(`Teto semanal: **${formatMoney(budget.weeklyWageCap)}**`),
+        quote(`Folha contratada: **${formatMoney(committed)}**`),
+        quote(`Disponível por semana: **${formatMoney(budget.weeklyWageCap - committed)}**`),
+        quote(`Despesa anual reservada: **${formatMoney(budget.expenseReserve)}**`),
+        quote(`Temporada: ${season?.name ?? "nenhuma"} · janela ${season?.windowOpen ? "aberta" : "fechada"}`),
+    ];
     if (activeBonus > 0n)
-        description += `\nBônus incluído no teto: **+${formatMoney(activeBonus)}/semana**, até encerrar a temporada financeira atual.`;
-    if (pendingBonus > 0n) description += `\nReservado para a próxima temporada: **+${formatMoney(pendingBonus)}/semana**.`;
+        lines.push(quote(`Bônus incluído no teto: **+${formatMoney(activeBonus)}/semana**, até encerrar a temporada atual.`));
+    if (pendingBonus > 0n) lines.push(quote(`Reservado para a próxima temporada: **+${formatMoney(pendingBonus)}/semana**.`));
     if (details) {
-        description += `\n\nContratos:\n${contracts.map((c) => `<@${c.discordId}> · ${formatMoney(c.weeklySalary)}/semana`).join("\n") || "Nenhum contrato vigente."}`;
+        lines.push("", quote("Contratos:"));
+        lines.push(
+            ...(contracts.length
+                ? contracts.map((c) => quote(`<@${c.discordId}> · **${formatMoney(c.weeklySalary)}**/semana`))
+                : [quote("Nenhum contrato vigente.")]),
+        );
         const entries = await client.prisma.dreemyeconomy_ledger.findMany({
             where: { account: `club:${club.name}` },
             orderBy: { createdAt: "desc" },
             take: 8,
         });
-        description += `\n\nÚltimos lançamentos:\n${entries.map((e) => `${e.kind} · ${formatMoney(e.amount)} · ${e.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`).join("\n")}`;
+        lines.push("", quote("Últimos lançamentos:"));
+        lines.push(
+            ...entries.map((e) =>
+                quote(
+                    `${LEDGER_LABELS[e.kind] ?? "Lançamento"} · **${formatMoney(e.amount)}** · ${e.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+                ),
+            ),
+        );
     }
     const own = contracts.find((c) => c.discordId === userId);
-    if (!details && own) description += `\nSeu contrato: **${formatMoney(own.weeklySalary)}/semana**.`;
-    return embed.setDescription(description.slice(0, 4096));
+    if (!details && own) lines.push(quote(`Seu contrato: **${formatMoney(own.weeklySalary)}**/semana.`));
+    embed.setDescription(lines.join("\n").slice(0, 4096));
+    return { embeds: [embed], files };
 }
 
 async function pendingOffers(client: DreemyClient, userId: string) {
