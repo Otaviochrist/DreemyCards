@@ -1,4 +1,5 @@
-import type { PrismaClient, Prisma } from "@prisma/client";
+import { financialTransaction } from "../economy/wallet";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { canControl, npcSide } from "./narration";
 import type { StreetLobbyState, StreetMatchState } from "./types";
 import type { StreetMatchRow } from "./streetMatch";
@@ -35,6 +36,7 @@ export async function blockingParticipation(
     db: PrismaClient | Prisma.TransactionClient,
     ids: string[],
     excludeUuid?: string,
+    excludeFixture?: string,
 ): Promise<string | null> {
     const players = [...new Set(ids)].filter((id) => !id.startsWith("npc:"));
     if (!players.length) return null;
@@ -51,10 +53,24 @@ export async function blockingParticipation(
     });
     const clubs = [...new Set(members.map((m) => m.clubId))];
     if (!clubs.length) return null;
-    const fixture = await db.dreemyrp_fixtures.findFirst({ where: { clubId: { in: clubs }, status: "live" } });
+    const ownMatch = excludeUuid ? await db.dreemyrp_street_matches.findUnique({ where: { uuid: excludeUuid } }) : null;
+    const ownFixture = excludeFixture ?? (ownMatch?.state as Partial<StreetMatchState> | null)?.clubFixture?.fixtureId;
+    const fixture = await db.dreemyrp_fixtures.findFirst({
+        where: { clubId: { in: clubs }, status: "live", ...(ownFixture ? { uuid: { not: ownFixture } } : {}) },
+    });
     return fixture ? (members.find((m) => m.clubId === fixture.clubId)?.discordId ?? players[0]) : null;
 }
-export async function assertFreeForMatch(db: PrismaClient | Prisma.TransactionClient, ids: string[], excludeUuid?: string): Promise<void> {
-    const blocked = await blockingParticipation(db, ids, excludeUuid);
+export async function assertFreeForMatch(
+    db: PrismaClient | Prisma.TransactionClient,
+    ids: string[],
+    excludeUuid?: string,
+    excludeFixture?: string,
+): Promise<void> {
+    if ("$transaction" in db) return financialTransaction(db, (tx) => assertFreeForMatch(tx, ids, excludeUuid, excludeFixture));
+    const players = [...new Set(ids)].filter((id) => !id.startsWith("npc:")).sort();
+    if (!players.length) return;
+    for (const id of players)
+        await db.$queryRaw(Prisma.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${`rp-participation:${id}`}, 0))`);
+    const blocked = await blockingParticipation(db, players, excludeUuid, excludeFixture);
     if (blocked) throw new MatchParticipationError(blocked);
 }

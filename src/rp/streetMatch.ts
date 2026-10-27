@@ -51,7 +51,13 @@ export async function mutateStreetMatch(
                           ...(Array.isArray(patch.awayPlayers) ? patch.awayPlayers : row.awayPlayers),
                       ]
                     : [];
-            if (players.length || newNarrators.length) await assertFreeForMatch(tx, [...players, ...newNarrators], uuid);
+            const oldInvited = (row.state as Partial<StreetLobbyState> | null)?.invited ?? {};
+            const newInvited =
+                status === "lobby"
+                    ? Object.keys((patch.state as Partial<StreetLobbyState> | undefined)?.invited ?? {}).filter((id) => !(id in oldInvited))
+                    : [];
+            if (players.length || newNarrators.length || newInvited.length)
+                await assertFreeForMatch(tx, [...players, ...newNarrators, ...newInvited], uuid);
             const changed = await tx.dreemyrp_street_matches.updateMany({ where: { uuid, status, updatedAt: row.updatedAt }, data: patch });
             if (!changed.count) return null;
             return { ok: true as const, previous: row, patch };

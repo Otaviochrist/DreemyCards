@@ -68,8 +68,18 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
         if (narrates || needsTarget) matches.push(row);
     }
     if (!matches.length) return false;
-    if (matches.length > 1)
-        throw new Error("Você narra mais de uma partida. Encerre ou transfira uma atribuição antes de usar os comandos de bola.");
+    if (matches.length > 1) {
+        await i.reply({
+            content:
+                "Você está vinculado a mais de uma partida ativa. Só é permitida uma por vez, como jogador ou narrador. Remova sua narração extra pelo painel de narradores ou peça à staff para encerrar o jogo antigo. Partidas: " +
+                matches
+                    .map((row) => `\`${row.uuid}\``)
+                    .join(", ")
+                    .slice(0, 1300),
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
     const row = matches[0];
     if (row.channelId) {
         const channel = await client.channels.fetch(row.channelId).catch(() => null);

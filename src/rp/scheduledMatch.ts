@@ -32,7 +32,7 @@ export async function startScheduledMatch(
         const eligible = rows.filter((s) => s.injuryGames === 0);
         const ids = eligible.map((s) => s.discordId);
         if (!ids.includes(captain) || ids.length > 7) throw new Error("Escalação inválida: capitão apto e no máximo 7 humanos.");
-        await assertFreeForMatch(tx, ids);
+        await assertFreeForMatch(tx, ids, undefined, current.uuid);
         const other = await tx.dreemyrp_fixtures.findFirst({ where: { clubId: club.uuid, status: "live" } });
         if (other) throw new Error("Seu clube já está em outra partida.");
         const sheets: SheetView[] = eligible.map((s) => ({

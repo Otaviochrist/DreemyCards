@@ -54,6 +54,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
         const row = await streetMatchById(client, uuid);
         if (!row || !["lobby", "live"].includes(row.status) || lobbyExpired(row)) throw new Error("Partida indisponível.");
         const state = row.state as StreetMatchState | null;
+        if (state?.phase === "ended") throw new Error("Esta partida já foi encerrada.");
         const sheets = state?.competition
             ? Object.values(state.competition.sheets)
             : (await Promise.all([...row.homePlayers, ...row.awayPlayers].map((id) => loadSheetView(client, id)))).filter(
