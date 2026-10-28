@@ -31,6 +31,7 @@ function setup() {
         },
     ];
     const tx = {
+        $queryRaw: jest.fn(async () => [{ locked: 1 }]),
         dreemyrp_fixtures: {
             findUnique: jest.fn(async () => fixture),
             findFirst: jest.fn(async () => null),

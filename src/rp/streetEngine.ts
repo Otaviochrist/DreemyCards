@@ -20,7 +20,7 @@ import type { MatchState, SheetView, StreetAction, StreetMatchState, StreetSide 
 export const STREET_REACTION_MS = 3 * 60_000;
 export const STREET_AUTO_MS = 2 * 60_000;
 
-export type StreetDefenseKind = "desarme" | "carrinho";
+export type StreetDefenseKind = "desarme" | "carrinho" | "ignorar";
 export type StreetController = { side: StreetSide; sheet: SheetView };
 export type StreetResult = { ok: true; state: StreetMatchState; text: string } | { ok: false; error: string };
 
@@ -58,7 +58,7 @@ export function toSideView(state: StreetMatchState, side: StreetSide): StreetMat
 }
 
 export function fromSideView(view: MatchState, side: StreetSide, base: StreetMatchState): StreetMatchState {
-    const merged = { ...base, ...view } as StreetMatchState;
+    const merged = { ...base, ...view, advantageFoul: view.advantageFoul } as StreetMatchState;
     const result = side === "home" ? merged : toSideView(merged, "away");
     if (view.half !== base.half)
         Object.assign(result, {
@@ -137,6 +137,7 @@ export function streetDefenderFor(
 
 /** Who answers the attack: shots face a line defender first, never the keeper (he saves afterwards). */
 export function streetDefenderForAction(state: StreetMatchState, sheets: SheetView[], action: StreetAction): StreetController | null {
+    if (state.deadBall === "fk" && action.kind === "pass") return null;
     const attr = oppositionAttr(action);
     return attr ? streetDefenderFor(state, sheets, attr, action.kind === "shot") : null;
 }
@@ -168,16 +169,26 @@ export function runStreetAction(
                 target ? { kind: "sheet", sheetId: target.id, controllerId: target.discordId } : null,
                 random,
                 opponent,
-                defense,
+                defense === "carrinho" ? "carrinho" : "desarme",
             );
         case "run":
             return applyRun(view, sheet, random, opponent);
         case "control":
             return applyControl(view, sheet, random);
         case "dribble":
-            return applyDribble(view, sheet, action.dribble, random, opponent, defense);
+            return applyDribble(view, sheet, action.dribble, random, opponent, defense === "carrinho" ? "carrinho" : "desarme");
         case "shot":
-            return applyShot(view, sheet, action.placed, blocks, random, null, opponent, true, defense);
+            return applyShot(
+                view,
+                sheet,
+                action.placed,
+                blocks,
+                random,
+                null,
+                defense === "ignorar" ? null : opponent,
+                true,
+                defense === "carrinho" ? "carrinho" : "desarme",
+            );
         case "header":
             return applyHeader(view, sheet, action.header, random, opponent, receiver, deferKeeper);
         case "setPiece":
@@ -264,6 +275,8 @@ export function resolveStreetPending(
         (passingAction(pending.action) && target && target.discordId !== attacker.discordId)
             ? { ...rawView, lastActorKey: null }
             : rawView;
+    if (kind === "ignorar" && pending.action.kind !== "shot")
+        return { ok: false, error: "Ignorar está disponível apenas na primeira resposta a um chute." };
     if (kind === "carrinho" && oppositionAttr(pending.action) !== "desarme")
         return { ok: false, error: "Este lance exige a resposta do atributo indicado, sem carrinho." };
     const attackerSample = pending.attackSample ?? (currentActionSample() === undefined ? undefined : Math.random());
@@ -281,7 +294,7 @@ export function resolveStreetPending(
     if (result.ok && result.headerShot !== undefined) {
         if (keeper) {
             const next = withPending(
-                cleared,
+                fromSideView(result.state, attackingSide, cleared),
                 keeper,
                 attacker.discordId,
                 keeperSaveAction(result),
@@ -296,7 +309,7 @@ export function resolveStreetPending(
                 text: streetText(next, `${deferredShotLine(result)}; aguarda defesa de <@${keeper.sheet.discordId}>.`),
             };
         }
-        result = applyHeaderSave(view, attacker, result.headerShot, random, botDefender(state, state.pendingSide, "defesaGk"));
+        result = applyHeaderSave(result.state, attacker, result.headerShot, random, botDefender(state, state.pendingSide, "defesaGk"));
     }
     if (!result.ok) return { ok: false, error: result.error };
     const next = fromSideView(result.state, attackingSide, cleared);

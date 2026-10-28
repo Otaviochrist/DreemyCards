@@ -112,7 +112,7 @@ it("rejects an expelled teammate rolling in place of the selected defender", () 
 });
 it.each(["dominio", "passe", "chute"] as const)("checks defensive heading contact for %s with the heading die", (header) => {
     const sheet = { ...defender, dice: { ...emptyDice(20), cabeceio: 12 } };
-    const result = applyHeader(base({ sector: 6, needsControl: true, aerial: true }), attacker, header, draws(0.9, 0), sheet);
+    const result = applyHeader(base({ sector: 6, needsControl: true, aerial: true }), attacker, header, draws(0.05, 0), sheet);
     expect(result.ok && result.state).toMatchObject({
         deadBall: "pen",
         discipline: { b: { yellows: 1, sentOff: false } },
@@ -126,7 +126,7 @@ it.each(["desarme", "carrinho"] as const)("gives the PvE foul to the NPC attack 
 it.each(["win", "lose", "foul", "failedAttack"] as const)("carrinho burns exactly one extra action: %s", (outcome) => {
     const state = base({ phase: "await_dribble", sector: 5, offensiveThisHalf: 1 });
     const pending = withPending(state, { side: "away", sheet: defender }, "a", { kind: "dribble", dribble: "caneta" });
-    pending.pendingAction!.attackSample = outcome === "failedAttack" ? 0 : outcome === "win" ? 0.8 : 0.99;
+    pending.pendingAction!.attackSample = outcome === "failedAttack" || outcome === "foul" ? 0 : outcome === "win" ? 0.8 : 0.99;
     const random = outcome === "foul" ? draws(sample(2), 0.99) : draws(sample(outcome === "lose" ? 7 : 12));
     const result = resolveStreetPending(pending, attacker, defender, "carrinho", random);
     if (!result.ok) throw new Error(result.error);
@@ -146,7 +146,7 @@ it("retains a foul restart when the carrinho crosses 21, then scores before endi
         attacker,
         "short",
         null,
-        draws(0.9, sample(6)),
+        draws(0, sample(6)),
         defender,
         "carrinho",
     );
@@ -161,7 +161,7 @@ it("also retains a low-sector foul restart when the extra turn crosses the limit
         attacker,
         "short",
         null,
-        draws(0.9, sample(6)),
+        draws(0, sample(6)),
         defender,
         "carrinho",
     );

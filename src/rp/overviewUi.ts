@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
     ActionRowBuilder,
     AttachmentBuilder,
@@ -9,10 +10,14 @@ import {
 } from "discord.js";
 import type DreemyClient from "../client";
 import { isUserBlacklisted } from "../security/authorization";
-import { matchMomentum, overviewNames } from "../ui/matchMomentum";
+import { matchMomentum, matchSummaryPage, overviewNames } from "../ui/matchMomentum";
 import { characterLabel } from "./narration";
 import { possession } from "./matchOverview";
 import type { MatchEvent, MatchState } from "./types";
+
+export function overviewReference(kind: OverviewKind, id: string): string {
+    return `Ref. ${createHash("sha256").update(`resumo:${kind}:${id}:v2`).digest("hex").slice(0, 12).toUpperCase()}`;
+}
 
 export const OVERVIEW_PREFIX = "rp:overview:";
 export type OverviewKind = "street" | "legacy";
@@ -23,7 +28,7 @@ export function overviewEvent(event: MatchEvent): string {
             ? "Pós-jogo"
             : event.kind.startsWith("penalty")
               ? `Disputa de pênaltis · cobrança ${event.turn}`
-              : `${period} · lance ${event.turn}`;
+              : `${period} · turno ${event.turn}`;
     const name = characterLabel(event.actorId);
     const description =
         event.kind === "goal"
@@ -55,27 +60,25 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
         .setTitle(`${names.home} ${state.humanGoals} × ${state.npcGoals} ${names.away}`.slice(0, 256))
         .setColor(0xe8c56c);
     embed.setFooter({
-        text: overview.partial
-            ? "Registro parcial: apenas os lances acompanhados entram nas estatísticas."
-            : "Dreemy Champions · Posse por ações · Pressão estimada por lances",
+        text:
+            (overview.partial
+                ? "Registro parcial: apenas os lances acompanhados entram nas estatísticas."
+                : "Dreemy Champions · Fluxo de Ataque · Pressão ofensiva relativa") + ` · ${overviewReference(kind, id)}`,
     });
     const files: AttachmentBuilder[] = [];
     if (tab === "events") {
         embed.setDescription(
-            `**Eventos em ordem · ${page + 1}/${pages}**${penalties}\n\n${
-                overview.events
-                    .slice(page * eventsPerPage, (page + 1) * eventsPerPage)
-                    .map(overviewEvent)
-                    .join("\n\n") || "Nenhum evento registrado."
-            }`,
+            `**Eventos em ordem · ${page + 1}/${pages}**${penalties}\nGols, assistências, faltas, cartões e lesões registrados. Use os botões para continuar.`,
         );
+        embed.setImage("attachment://eventos-partida.png");
+        files.push(new AttachmentBuilder(await matchSummaryPage(state, page), { name: "eventos-partida.png" }));
     } else if (tab === "stats") {
         const a = overview.teams.home,
             b = overview.teams.away;
         embed.setDescription(
             `**Estatísticas · Casa × Fora**${penalties}\n\n` +
                 [
-                    `Posse por ações: **${pos ? `${pos.home}% × ${pos.away}%` : "—"}**`,
+                    `Distribuição de ações: **${pos ? `${pos.home}% × ${pos.away}%` : "—"}**`,
                     `Ações com a bola: **${a.actions} × ${b.actions}**`,
                     `Finalizações: **${a.shots} × ${b.shots}**`,
                     `No alvo: **${a.onTarget} × ${b.onTarget}**`,
@@ -92,13 +95,11 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
                     .join("\n"),
         );
     } else {
-        const goals = overview.events.filter((e) => e.kind === "goal");
-        const goalsText = goals.slice(-5).map(overviewEvent).join("\n\n") || "> *Nenhum gol registrado.*";
         embed.setDescription(
-            `**Overview final**${penalties}\n\n${goalsText}\n\n> Posse por ações: **${pos ? `${pos.home}% × ${pos.away}%` : "—"}**\n> Eventos completos e números nos botões abaixo.${goals.length > 5 ? "\n> Os demais gols estão na aba Eventos." : ""}`,
+            `**Resumo final**${penalties}\nEstatísticas, eventos e Fluxo de Ataque na imagem.\n${pages > 1 ? `Há ${pages} páginas de eventos; use **Eventos** para ver a continuação.` : "Os eventos aparecem em ordem cronológica."}\nO relógio usa tempos e turnos do RP.`,
         );
-        embed.setImage("attachment://momentum.png");
-        files.push(new AttachmentBuilder(await matchMomentum(state), { name: "momentum.png" }));
+        embed.setImage("attachment://resumo-partida.png");
+        files.push(new AttachmentBuilder(await matchMomentum(state), { name: "resumo-partida.png" }));
     }
     const button = (label: string, nextTab: string, index = 0) =>
         new ButtonBuilder()
@@ -133,10 +134,26 @@ export async function handleOverview(client: DreemyClient, i: ButtonInteraction)
         if (!channel || !("guildId" in channel) || channel.guildId !== i.guildId)
             throw new Error("Esta partida pertence a outro servidor.");
         await i.deferUpdate();
+        await fillOverviewLabels(client, state);
         await i.editReply(await overviewPayload(state, kind, id, tab, Number(page) || 0));
     } catch (error) {
         const content = error instanceof Error ? error.message : "Não foi possível abrir o overview.";
         if (i.deferred || i.replied) await i.followUp({ content, flags: MessageFlags.Ephemeral });
         else await i.reply({ content, flags: MessageFlags.Ephemeral });
     }
+}
+
+/** Snapshot readable human names; never invent player names or jersey numbers. */
+export async function fillOverviewLabels(client: DreemyClient, state: MatchState): Promise<void> {
+    if (!state.overview) return;
+    const labels = { ...state.overview.labels };
+    const ids = [
+        ...new Set(state.overview.events.flatMap((event) => [event.actorId, event.assistId].filter((id): id is string => Boolean(id)))),
+    ];
+    for (const id of ids) {
+        if (labels[id] || !/^\d{10,20}$/.test(id)) continue;
+        const user = client.users?.cache.get(id) ?? (await client.users?.fetch(id).catch(() => null));
+        if (user) labels[id] = user.displayName.replace(/[\r\n]/g, " ").slice(0, 80);
+    }
+    state.overview.labels = labels;
 }

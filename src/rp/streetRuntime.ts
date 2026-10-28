@@ -1,3 +1,4 @@
+import { safeRpMentions } from "../security/rpMentions";
 import { recoverMatchEffects } from "./settlement";
 import { activeHumans } from "./streetRoster";
 import { sideInPossession } from "./streetEngine";
@@ -44,8 +45,16 @@ export async function advanceFriendlyBots(client: DreemyClient, uuid: string): P
     if (channel?.isSendable()) {
         const message = await channel.send({
             ...rpActionMessage(text),
-            components: after.pendingAction ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined)] : [],
-            allowedMentions: { users: after.pendingControllerId ? [after.pendingControllerId] : [] },
+            components: after.pendingAction
+                ? [
+                      defenseButtons(
+                          uuid,
+                          oppositionAttr(after.pendingAction.action) ?? undefined,
+                          after.pendingAction.action.kind === "shot",
+                      ),
+                  ]
+                : [],
+            allowedMentions: safeRpMentions(after.pendingControllerId),
         });
         if (after.pendingAction)
             await mutateStreetMatch(client, uuid, "live", (current) => {

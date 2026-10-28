@@ -13,7 +13,11 @@ export type RpBannerKind =
     | "lateral"
     | "correr"
     | "saidaGoleiro"
-    | "dominio";
+    | "dominio"
+    | "escanteio"
+    | "falta"
+    | "penalti"
+    | "lancamentoGoleiro";
 
 export const RP_ACTION_BANNERS: Record<RpBannerKind, { file: string; color: number }> = {
     carrinho: { file: "carrinho.png", color: 0x842823 },
@@ -28,6 +32,10 @@ export const RP_ACTION_BANNERS: Record<RpBannerKind, { file: string; color: numb
     correr: { file: "correr.png", color: 0x9a9a95 },
     saidaGoleiro: { file: "sair-do-gol.png", color: 0x3a5922 },
     dominio: { file: "dominio.png", color: 0x7b211e },
+    escanteio: { file: "escanteio.png", color: 0xb72f38 },
+    falta: { file: "falta.png", color: 0x9b6559 },
+    penalti: { file: "penalti.png", color: 0x49a5b5 },
+    lancamentoGoleiro: { file: "lancamento-gk.png", color: 0x77ae79 },
 };
 
 /** Lê apenas o título emitido por formatRpAction, nunca a descrição do lance adversário. */
@@ -41,13 +49,17 @@ export function rpBannerForText(text: string): RpBannerKind | undefined {
     if (title === "Cabeceio" || title === "Disputa de cabeceio") return "cabeceio";
     if (title === "Bloqueio") return "bloqueio";
     if (title === "Desarme") return "desarme";
-    if (title === "Lateral" || title === "Escanteio") return "lateral";
+    if (title === "Lateral") return "lateral";
+    if (title === "Escanteio") return "escanteio";
+    if (title === "Cobrança de falta") return "falta";
+    if (title === "Pênalti" || title === "Cobrança de pênalti") return "penalti";
+    if (title === "Lançamento do goleiro") return "lancamentoGoleiro";
     if (title === "Condução") return "correr";
     if (title === "Domínio") return "dominio";
     if (title === "Saída do goleiro") return "saidaGoleiro";
     if (title === "Passe curto" || title === "Passe longo") return "passe";
-    if (title === "Defesa do goleiro" || title === "Defesa de pênalti" || title === "Lançamento do goleiro") return "goleiro";
-    if (["Chute", "Chute colocado", "Cobrança de falta", "Pênalti", "Cobrança de pênalti"].includes(title ?? "")) return "chute";
+    if (title === "Defesa do goleiro" || title === "Defesa de pênalti") return "goleiro";
+    if (title === "Chute" || title === "Chute colocado") return "chute";
     return undefined;
 }
 

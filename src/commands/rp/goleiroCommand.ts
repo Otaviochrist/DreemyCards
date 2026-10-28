@@ -10,7 +10,7 @@ import { isStreetLiveId, mutateStreetMatch, rawStreetId, streetStateOf } from ".
 import { actionRandom } from "../../rp/rollRandom";
 import { toSideView, fromSideView } from "../../rp/streetEngine";
 import { json } from "../../competitions/config";
-import { streetAct } from "../../rp/streetPlay";
+import { streetAct, streetDefend } from "../../rp/streetPlay";
 import { replyError } from "../../ui/theme";
 
 export default class extends Command {
@@ -24,7 +24,11 @@ export default class extends Command {
                 .setName("tipo")
                 .setDescription("Ação")
                 .setRequired(true)
-                .addChoices({ name: "Lançamento (+2, bola alta)", value: "gkLaunch" }, { name: "Sair do gol", value: "sair" }),
+                .addChoices(
+                    { name: "Lançamento (+2, bola alta)", value: "gkLaunch" },
+                    { name: "Sair do gol", value: "sair" },
+                    { name: "Defesa GK", value: "defesa" },
+                ),
         );
     }
 
@@ -32,6 +36,17 @@ export default class extends Command {
         const ctx = await requireLive(client, interaction);
         if ("error" in ctx) return replyError(interaction, ctx.error);
         const tipo = interaction.options.getString("tipo", true);
+        if (tipo === "defesa") {
+            if (!isStreetLiveId(ctx.liveId)) return replyError(interaction, "Não há defesa de goleiro pendente nesta partida.");
+            const { oppositionAttr } = await import("../../rp/streetEngine");
+            const { streetMatchById } = await import("../../rp/streetMatch");
+            const row = await streetMatchById(client, rawStreetId(ctx.liveId));
+            const state = row ? streetStateOf(row) : null;
+            const attr = state?.pendingAction ? oppositionAttr(state.pendingAction.action) : null;
+            if (!attr || !["defesaGk", "defesaFalta", "defesaPenalti"].includes(attr))
+                return replyError(interaction, "Este lance ainda não aguarda defesa do goleiro.");
+            return streetDefend(client, interaction, ctx.liveId, "desarme");
+        }
         if (tipo === "sair") {
             if (isStreetLiveId(ctx.liveId)) {
                 if (!interaction.deferred) await interaction.deferReply();

@@ -131,3 +131,51 @@ it("lets a human without narrated NPCs select any eligible NPC teammate as recip
     await handleActorSelection(h.client, h.modal("captain", "npc:home:1"));
     expect(contexts).toEqual([expect.objectContaining({ characterId: "captain", targetId: "npc:home:1" })]);
 });
+
+it("routes defense to the nominated NPC even if the narrator's human sheet was sent off", async () => {
+    const h = setup("captain");
+    h.state.discipline = { captain: { yellows: 0, sentOff: true } };
+    h.state.narration!.assignments["npc:home:1"] = "captain";
+    h.state.pendingDefenderId = "npc:home:1";
+    h.state.pendingControllerId = "captain";
+    h.state.pendingSide = "home";
+    h.state.pendingAction = { actorId: "rival", action: { kind: "pass", pass: "short" } };
+    h.source.commandName = "defender";
+    h.source.options.getString = () => "desarme";
+    const contexts: unknown[] = [];
+    jest.mocked(announceRpRoll).mockImplementationOnce(async () => {
+        contexts.push(selectedActor());
+        return true;
+    });
+    expect(await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).toBe(true);
+    expect(h.source.showModal).not.toHaveBeenCalled();
+    expect(contexts).toEqual([expect.objectContaining({ characterId: "npc:home:1", userId: "captain" })]);
+});
+it("defense does not follow the ball holder when the narrator controls both teams' characters", async () => {
+    const h = setup("captain");
+    h.state.pendingDefenderId = "npc:home:0";
+    h.state.pendingControllerId = "captain";
+    h.state.pendingSide = "home";
+    h.state.pendingAction = { actorId: "rival", action: { kind: "pass", pass: "short" } };
+    h.state.ballHolder = { kind: "sheet", sheetId: human.id, controllerId: "captain" };
+    h.source.commandName = "defender";
+    const contexts: unknown[] = [];
+    jest.mocked(announceRpRoll).mockImplementationOnce(async () => {
+        contexts.push(selectedActor());
+        return true;
+    });
+    await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command);
+    expect(contexts).toEqual([expect.objectContaining({ characterId: "npc:home:0" })]);
+});
+it("a narrator cannot use a different NPC when the designated defender was sent off", async () => {
+    const h = setup("captain");
+    h.state.pendingDefenderId = "npc:home:0";
+    h.state.pendingControllerId = "captain";
+    h.state.pendingSide = "home";
+    h.state.pendingAction = { actorId: "rival", action: { kind: "pass", pass: "short" } };
+    h.state.discipline = { "npc:home:0": { yellows: 0, sentOff: true } };
+    h.state.narration!.assignments["npc:home:1"] = "captain";
+    h.source.commandName = "defender";
+    await expect(chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).rejects.toThrow("Bot 1");
+    expect(announceRpRoll).not.toHaveBeenCalled();
+});

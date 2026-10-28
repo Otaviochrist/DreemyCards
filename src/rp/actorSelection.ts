@@ -1,3 +1,4 @@
+import { pendingDefenseLabel } from "./defenseUi";
 import { reservesPlayer } from "./participation";
 import { randomUUID } from "node:crypto";
 import {
@@ -102,7 +103,18 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
     };
     const sheetFor = (id: string) => botById(state, id) ?? sheets.find((s) => s.discordId === id) ?? null;
     let candidates = actors;
-    if (action.kind === "setPiece" && action.piece === "gkLaunch") {
+    if (action.kind === "defense" && state.pendingAction) {
+        const required = state.pendingDefenderId ?? state.pendingControllerId;
+        if (required?.startsWith("npc:")) {
+            // A named defender must not be replaced by another NPC of the same narrator.
+            if (!actors.includes(required))
+                throw new Error(`A defesa deste lance é de ${pendingDefenseLabel(state)}. Use o personagem indicado.`);
+            candidates = [required];
+        } else {
+            // Human defenses keep the existing teammate fallback after the reaction deadline.
+            candidates = actors.filter((id) => id === i.user.id);
+        }
+    } else if (action.kind === "setPiece" && action.piece === "gkLaunch") {
         candidates = actors.filter((id) => sheetFor(id)?.position === "gk");
         if (!candidates.length) throw new Error("Somente o goleiro do time pode executar o lançamento.");
     } else {

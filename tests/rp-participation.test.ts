@@ -22,6 +22,7 @@ function game(uuid = "old") {
 }
 function setup(rows: StreetMatchRow[]) {
     const tx = {
+        $queryRaw: jest.fn(async () => [{ locked: 1 }]),
         dreemyrp_street_matches: {
             findMany: jest.fn(async () => rows),
             create: jest.fn(async ({ data }) => data),

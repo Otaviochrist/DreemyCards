@@ -9,7 +9,7 @@ import type { MatchState, SheetView, StreetAction } from "./types";
 
 export type DisplayAction =
     | StreetAction
-    | { kind: "defense"; defense: "desarme" | "carrinho"; attr?: RpAttr }
+    | { kind: "defense"; defense: "desarme" | "carrinho" | "ignorar"; attr?: RpAttr }
     | { kind: "gkOut" }
     | { kind: "shootout"; defend: boolean };
 export function actionFromInteraction(i: ChatInputCommandInteraction): DisplayAction | null {
@@ -32,9 +32,13 @@ export function actionFromInteraction(i: ChatInputCommandInteraction): DisplayAc
         case "bola-parada":
             return { kind: "setPiece", piece: type as "fk" | "pen" | "throwin" | "corner" };
         case "goleiro":
-            return type === "sair" ? { kind: "gkOut" } : { kind: "setPiece", piece: "gkLaunch" };
+            return type === "defesa"
+                ? { kind: "defense", defense: "desarme" }
+                : type === "sair"
+                  ? { kind: "gkOut" }
+                  : { kind: "setPiece", piece: "gkLaunch" };
         case "defender":
-            return { kind: "defense", defense: type === "carrinho" ? "carrinho" : "desarme" };
+            return { kind: "defense", defense: type === "ignorar" ? "ignorar" : type === "carrinho" ? "carrinho" : "desarme" };
         default:
             return null;
     }
@@ -164,6 +168,14 @@ export function actionInfo(
             return { ...details, description: details.text };
         }
         case "defense":
+            if (action.defense === "ignorar")
+                return {
+                    title: "Ignorar o lance",
+                    emoji: "👀",
+                    attr: null,
+                    minimum: "Sem rolagem",
+                    description: "deixou o chute seguir. Se sair, será tiro de meta; se atingir o alvo, o goleiro ainda deve defender.",
+                };
             if (action.attr === "cabeceio")
                 return {
                     title: "Disputa de cabeceio",

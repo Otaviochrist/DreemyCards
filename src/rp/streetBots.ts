@@ -84,13 +84,20 @@ export function advanceBotAction(
     if (result.ok && result.headerShot !== undefined) {
         const keeper = streetDefenderFor(state, sheets, "defesaGk");
         if (keeper) {
-            const next = withPending(state, keeper, sheet.discordId, keeperSaveAction(result), now, sheet);
+            const next = withPending(
+                fromSideView(result.state, side, state),
+                keeper,
+                sheet.discordId,
+                keeperSaveAction(result),
+                now,
+                sheet,
+            );
             return {
                 state: { ...next, lastBotActionAt: now },
                 text: streetText(next, `${deferredShotLine(result)}; aguarda <@${keeper.sheet.discordId}>.`),
             };
         }
-        result = applyHeaderSave(view, sheet, result.headerShot, random, botDefender(state, otherSide(side), "defesaGk"));
+        result = applyHeaderSave(result.state, sheet, result.headerShot, random, botDefender(state, otherSide(side), "defesaGk"));
     }
     if (!result.ok) return null;
     const next = { ...fromSideView(result.state, side, state), lastBotActionAt: now };

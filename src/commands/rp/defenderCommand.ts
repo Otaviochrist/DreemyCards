@@ -9,7 +9,7 @@ import { replyError } from "../../ui/theme";
 
 export default class extends Command {
     constructor() {
-        super("defender", "Desarme ou carrinho.");
+        super("defender", "Desarme, carrinho ou deixar um chute seguir.");
     }
 
     buildCommand() {
@@ -18,15 +18,21 @@ export default class extends Command {
                 .setName("tipo")
                 .setDescription("Tipo")
                 .setRequired(true)
-                .addChoices({ name: "Desarme", value: "desarme" }, { name: "Carrinho", value: "carrinho" }),
+                .addChoices(
+                    { name: "Desarme", value: "desarme" },
+                    { name: "Carrinho", value: "carrinho" },
+                    { name: "Ignorar chute", value: "ignorar" },
+                ),
         );
     }
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const ctx = await requireLive(client, interaction);
         if ("error" in ctx) return replyError(interaction, ctx.error);
-        const kind = interaction.options.getString("tipo", true) === "carrinho" ? "carrinho" : "desarme";
+        const value = interaction.options.getString("tipo", true);
+        const kind = value === "ignorar" ? "ignorar" : value === "carrinho" ? "carrinho" : "desarme";
         if (isStreetLiveId(ctx.liveId)) return streetDefend(client, interaction, ctx.liveId, kind);
+        if (kind === "ignorar") return replyError(interaction, "Não há chute pendente para ignorar.");
         const result = applyDefend(ctx.state, ctx.sheet, kind);
         if (!result.ok) return replyError(interaction, result.error);
         return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);

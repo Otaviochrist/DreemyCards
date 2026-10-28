@@ -18,6 +18,7 @@ it("starts a human versus automatic team without a Discord bot mention, preservi
     const message = { id: "message", edit: jest.fn() };
     const client = {
         prisma: {
+            $queryRaw: jest.fn(async () => [{ locked: 1 }]),
             dreemyrp_members: { findFirst: async () => null, findMany: async () => [] },
             dreemyrp_street_matches: {
                 findMany: async () => [],

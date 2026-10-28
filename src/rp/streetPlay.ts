@@ -1,3 +1,4 @@
+import { safeRpMentions } from "../security/rpMentions";
 import { streetInGuild } from "./streetMatch";
 import { characterSheet } from "./streetRoster";
 import { actingId, selectedActor } from "./actorContext";
@@ -41,7 +42,7 @@ import type { SheetView, StreetAction, StreetMatchState } from "./types";
 const ROLLOVER_PREFIX = "street:rollover:";
 const timers = new Map<string, NodeJS.Timeout[]>();
 
-export function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<ButtonBuilder> {
+export function defenseButtons(uuid: string, attr?: RpAttr, shot = false): ActionRowBuilder<ButtonBuilder> {
     if (attr === "cabeceio")
         return new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
@@ -57,6 +58,9 @@ export function defenseButtons(uuid: string, attr?: RpAttr): ActionRowBuilder<Bu
                 .setStyle(ButtonStyle.Primary),
         );
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        ...(shot
+            ? [new ButtonBuilder().setCustomId(`street:defend:${uuid}:ignorar`).setLabel("Ignorar o lance").setStyle(ButtonStyle.Secondary)]
+            : []),
         new ButtonBuilder().setCustomId(`street:defend:${uuid}:desarme`).setLabel("Preparar desarme").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`street:defend:${uuid}:carrinho`).setLabel("Preparar carrinho").setStyle(ButtonStyle.Danger),
     );
@@ -251,7 +255,13 @@ export async function resolvePending(
                         attachments: [],
                         ...rpActionMessage(content),
                         components: after.pendingAction
-                            ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined)]
+                            ? [
+                                  defenseButtons(
+                                      uuid,
+                                      oppositionAttr(after.pendingAction.action) ?? undefined,
+                                      after.pendingAction.action.kind === "shot",
+                                  ),
+                              ]
                             : [],
                     })
                     .catch(() => undefined);
@@ -358,8 +368,8 @@ export async function streetAct(
                     scoreboard: streetText(pendingState ?? state, "").trim(),
                 }),
             ),
-            components: [defenseButtons(uuid, attr ?? undefined)],
-            allowedMentions: { users: [defender.sheet.discordId] },
+            components: [defenseButtons(uuid, attr ?? undefined, action.kind === "shot")],
+            allowedMentions: safeRpMentions(pendingState?.pendingControllerId ?? defender.sheet.discordId),
         });
     }
 
@@ -384,14 +394,27 @@ export async function streetAct(
         if (result.ok && result.headerShot !== undefined) {
             const keeper = streetDefenderFor(latest, sheets, "defesaGk");
             if (keeper) {
-                const pending = withPending(roster, keeper, sheet.discordId, keeperSaveAction(result), Date.now(), sheet);
+                const pending = withPending(
+                    fromSideView(result.state, side, roster),
+                    keeper,
+                    sheet.discordId,
+                    keeperSaveAction(result),
+                    Date.now(),
+                    sheet,
+                );
                 text = formatRpAction(action, sheet, actionState, actionState, engineLine(result.text), {
                     pendingId: keeper.sheet.discordId,
                     scoreboard: streetText(pending, "").trim(),
                 });
                 return statePatch(pending);
             }
-            result = applyHeaderSave(actionState, sheet, result.headerShot, actionRandom, botDefender(roster, otherSide(side), "defesaGk"));
+            result = applyHeaderSave(
+                result.state,
+                sheet,
+                result.headerShot,
+                actionRandom,
+                botDefender(roster, otherSide(side), "defesaGk"),
+            );
         }
         if (!result.ok) return result.error;
         const next = fromSideView(result.state, side, clearPending(roster));
@@ -418,8 +441,10 @@ export async function streetAct(
         content: "",
         attachments: [],
         ...rpActionMessage(text),
-        components: after?.pendingAction ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined)] : [],
-        allowedMentions: { users: after?.pendingControllerId ? [after.pendingControllerId] : [] },
+        components: after?.pendingAction
+            ? [defenseButtons(uuid, oppositionAttr(after.pendingAction.action) ?? undefined, after.pendingAction.action.kind === "shot")]
+            : [],
+        allowedMentions: safeRpMentions(after?.pendingControllerId),
     });
 }
 

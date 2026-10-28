@@ -102,7 +102,12 @@ it("asks the only opposing forward to tackle a shot, then to save it, instead of
     const h = harness({ sector: 7 });
     await withActionRoll(0.9, 0, async () => streetAct(h.client, h.interaction, "street:m", { kind: "shot", placed: false }));
     expect(h.state()).toMatchObject({ pendingControllerId: "b", humanGoals: 0, offensiveThisHalf: 0 });
-    expect(h.reply.mock.calls.at(-1)?.[0].components[0].toJSON().components[0].label).toBe("Preparar desarme");
+    expect(
+        h.reply.mock.calls
+            .at(-1)?.[0]
+            .components[0].toJSON()
+            .components.map((button: { label: string }) => button.label),
+    ).toEqual(["Ignorar o lance", "Preparar desarme", "Preparar carrinho"]);
     const tackle = await withActionRoll(0.5, 0, async () => resolvePending(h.client, "m", "b", "desarme"));
     expect(tackle.ok).toBe(true);
     expect(h.state()).toMatchObject({
@@ -169,7 +174,7 @@ it("persists a straight red after the real defense click and rejects further par
         const response = await withActionRoll(0, 0, () => resolvePending(h.client, "m", "b", "desarme"));
         expect(response.ok).toBe(true);
         expect(h.state()).toMatchObject({
-            deadBall: "fk",
+            deadBall: null,
             possession: "human",
             pendingAction: null,
             discipline: { b: { yellows: 0, sentOff: true } },
@@ -178,7 +183,7 @@ it("persists a straight red after the real defense click and rejects further par
         expect((await resolvePending(h.client, "m", "b", "desarme")).ok).toBe(false);
         const expelled = { ...h.interaction, user: { id: "b" } } as unknown as ChatInputCommandInteraction;
         await streetAct(h.client, expelled, "street:m", { kind: "pass", pass: "short" });
-        expect(h.state().deadBall).toBe("fk");
+        expect(h.state().deadBall).toBeNull();
         expect(h.state().offensiveThisHalf).toBe(1);
     } finally {
         lottery.mockRestore();

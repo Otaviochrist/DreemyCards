@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ensureFonts, FONT, fitText, loadRemoteImage } from "./canvas";
 import type { MatchState, StreetSide } from "../rp/types";
-import { possession } from "../rp/matchOverview";
+import { createHash } from "node:crypto";
+import { characterLabel } from "../rp/narration";
 
 export function overviewNames(state: MatchState) {
     return {
@@ -57,13 +58,27 @@ export function distinguishColors(home: string, away: string): { home: string; a
             "#" +
             b
                 .map((v) =>
-                    Math.round(brighten ? v + (255 - v) * 0.7 : v * 0.42)
+                    Math.round(brighten ? v + (255 - v) * 0.7 : v * 0.7)
                         .toString(16)
                         .padStart(2, "0"),
                 )
                 .join("");
     }
     return { home, away };
+}
+const localImages = new Map<string, Image>();
+async function cachedLocalImage(file: string): Promise<Image | null> {
+    const cached = localImages.get(file);
+    if (cached) return cached;
+    try {
+        const image = await loadImage(file);
+        if (image.width * image.height > 2_000_000) return null;
+        if (localImages.size >= 24) localImages.delete(localImages.keys().next().value!);
+        localImages.set(file, image);
+        return image;
+    } catch {
+        return null;
+    }
 }
 async function crest(state: MatchState, side: StreetSide): Promise<Image | null> {
     const remote = state.competition?.crestUrls?.[side];
@@ -82,172 +97,321 @@ async function crest(state: MatchState, side: StreetSide): Promise<Image | null>
     try {
         const index: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
         const filename = index[name] ?? index[aliases[name]];
-        return filename ? await loadImage(path.join(dir, filename)) : null;
+        return filename ? await cachedLocalImage(path.join(dir, filename)) : null;
     } catch {
         return null;
     }
 }
-export async function matchMomentum(state: MatchState, preview = false): Promise<Buffer> {
+const TEAM_COLORS: Record<string, string> = {
+    Flamengo: "#ef3340",
+    Palmeiras: "#34c884",
+    Fluminense: "#a95374",
+    Vasco: "#e2e8f0",
+    "Vasco da Gama": "#e2e8f0",
+    Corinthians: "#e2e8f0",
+    Santos: "#e2e8f0",
+    "São Paulo": "#ee4652",
+    Botafogo: "#e2e8f0",
+    Grêmio: "#49b8ed",
+    Internacional: "#f04452",
+    Cruzeiro: "#649bff",
+    Bahia: "#5bafff",
+    Fortaleza: "#e75764",
+    Ceará: "#e2e8f0",
+    "Atlético-MG": "#d7dde5",
+    "Atlético Mineiro": "#d7dde5",
+    "Athletico-PR": "#eb4252",
+    "Athletico Paranaense": "#eb4252",
+    "Red Bull Bragantino": "#f0dddd",
+    "RB Bragantino": "#f0dddd",
+    Sport: "#ec3947",
+    Vitória: "#ee4455",
+    Mirassol: "#e2cc4a",
+    Juventude: "#65bd7e",
+    "Red Bull Bragantino ": "#f0dddd",
+    Remo: "#779bd9",
+    Coritiba: "#53b682",
+    Chapecoense: "#5ac77e",
+};
+export async function overviewTeamAssets(state: MatchState) {
+    const names = overviewNames(state);
+    const images = { home: await crest(state, "home"), away: await crest(state, "away") };
+    const colors = distinguishColors(
+        TEAM_COLORS[names.home] ?? crestColor(images.home, "#38bdf8"),
+        TEAM_COLORS[names.away] ?? crestColor(images.away, "#fb923c"),
+    );
+    return { names, images, colors };
+}
+const EVENTS_PER_IMAGE = 8;
+const renderCache = new Map<string, Buffer>();
+let cacheBytes = 0;
+let renderTail: Promise<unknown> = Promise.resolve();
+/** All entry points share a single render slot, including simultaneous button clicks. */
+export function matchMomentum(state: MatchState, preview = false): Promise<Buffer> {
+    return matchSummaryPage(state, 0, preview);
+}
+export function summaryPages(state: MatchState): number {
+    return Math.max(1, Math.ceil((state.overview?.events.length ?? 0) / EVENTS_PER_IMAGE));
+}
+export function matchSummaryPage(state: MatchState, page = 0, preview = false): Promise<Buffer> {
+    page = Math.max(0, Math.min(Math.trunc(page) || 0, summaryPages(state) - 1));
+    const key = createHash("sha256")
+        .update(
+            JSON.stringify({
+                version: 2,
+                preview,
+                page,
+                score: [state.humanGoals, state.npcGoals],
+                names: overviewNames(state),
+                crests: state.competition?.crestUrls,
+                overview: { ...state.overview, publication: undefined, publicationClaim: undefined, messageId: undefined },
+            }),
+        )
+        .digest("hex");
+    const task = renderTail.then(async () => {
+        const cached = renderCache.get(key);
+        if (cached) return cached;
+        const buffer = await renderSummary(state, page, preview);
+        renderCache.set(key, buffer);
+        cacheBytes += buffer.length;
+        for (const [oldKey, old] of renderCache) {
+            if (cacheBytes <= 16 * 1024 * 1024 && renderCache.size <= 16) break;
+            renderCache.delete(oldKey);
+            cacheBytes -= old.length;
+        }
+        return buffer;
+    });
+    renderTail = task.then(
+        () => undefined,
+        () => undefined,
+    );
+    return task;
+}
+async function renderSummary(state: MatchState, page: number, preview: boolean): Promise<Buffer> {
     ensureFonts();
-    const width = 1200,
-        height = 760,
-        c = createCanvas(width, height),
-        ctx = c.getContext("2d");
-    const names = overviewNames(state),
-        images = { home: await crest(state, "home"), away: await crest(state, "away") };
-    const colors = distinguishColors(crestColor(images.home, "#38bdf8"), crestColor(images.away, "#fb923c"));
-    ctx.fillStyle = "#0a1015";
+    const events = state.overview?.events ?? [];
+    const visible = events.slice(page * EVENTS_PER_IMAGE, (page + 1) * EVENTS_PER_IMAGE);
+    const middleHeight = Math.max(476, visible.length * 66 + 64);
+    const width = 1600,
+        graphTop = 240 + middleHeight + 46,
+        height = graphTop + 400;
+    const canvas = createCanvas(width, height),
+        ctx = canvas.getContext("2d");
+    const names = overviewNames(state);
+    const images = { home: await crest(state, "home"), away: await crest(state, "away") };
+    const colors = distinguishColors(
+        TEAM_COLORS[names.home] ?? crestColor(images.home, "#38bdf8"),
+        TEAM_COLORS[names.away] ?? crestColor(images.away, "#fb923c"),
+    );
+    ctx.fillStyle = "#0b141d";
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = "#151e25";
-    ctx.beginPath();
-    ctx.roundRect(20, 20, 1160, 720, 28);
-    ctx.fill();
-    const text = (value: string, x: number, y: number, size: number, color = "#edf3f7", bold = false) => {
-        ctx.font = `${bold ? "900" : "400"} ${size}px ${FONT}`;
+    const text = (value: string, x: number, y: number, size = 22, color = "#f1f5f9", bold = false, maxWidth?: number) => {
+        ctx.font = `${bold ? 900 : 400} ${size}px ${FONT}`;
         ctx.fillStyle = color;
-        ctx.fillText(value, x, y);
+        ctx.fillText(maxWidth ? fitText(ctx, value, maxWidth) : value, x, y);
     };
-    const logo = path.join(process.cwd(), "assets", "dreemy-logo.png");
-    if (existsSync(logo)) {
-        const img = await loadImage(logo).catch(() => null);
-        if (img) ctx.drawImage(img, 48, 42, 74, 74);
-    }
-    text("DREEMY CHAMPIONS", 140, 69, 23, "#e8c56c", true);
-    text(preview ? "PRÉVIA · DADOS ILUSTRATIVOS" : "OVERVIEW DA PARTIDA", 140, 101, 17, "#a9b9c5");
+    const line = (x: number, y: number, w: number) => {
+        ctx.strokeStyle = "#334553";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + w, y);
+        ctx.stroke();
+    };
+    const box = (x: number, y: number, w: number, h: number) => {
+        ctx.fillStyle = "#111f2a";
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 10);
+        ctx.fill();
+    };
     const badge = (side: StreetSide, x: number, y: number, size: number) => {
-        const image = images[side];
-        if (image) {
-            const scale = Math.min(size / image.width, size / image.height);
+        const img = images[side];
+        if (img) {
+            const scale = Math.min(size / img.width, size / img.height);
             ctx.drawImage(
-                image,
-                x + (size - image.width * scale) / 2,
-                y + (size - image.height * scale) / 2,
-                image.width * scale,
-                image.height * scale,
+                img,
+                x + (size - img.width * scale) / 2,
+                y + (size - img.height * scale) / 2,
+                img.width * scale,
+                img.height * scale,
             );
         } else {
             ctx.fillStyle = colors[side];
             ctx.beginPath();
             ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
             ctx.fill();
-            text(side === "home" ? "C" : "F", x + size * 0.3, y + size * 0.7, size * 0.55, "#09131c", true);
+            text(side === "home" ? "C" : "F", x + size * 0.3, y + size * 0.7, size * 0.55, "#0b141d", true);
         }
     };
-    badge("home", 60, 142, 60);
-    badge("away", 1075, 142, 60);
-    ctx.font = `900 30px ${FONT}`;
-    text(fitText(ctx, names.home, 340), 140, 181, 30, colors.home, true);
-    ctx.textAlign = "right";
-    text(fitText(ctx, names.away, 340), 1055, 181, 30, colors.away, true);
-    ctx.textAlign = "left";
-    ctx.textAlign = "center";
-    text(`${state.humanGoals} × ${state.npcGoals}`, 600, 184, 45, "#ffffff", true);
-    ctx.textAlign = "left";
-    text("MOMENTUM DE ATAQUE", 112, 228, 21, "#d7e1e8", true);
-    const x = 112,
-        y = 285,
-        w = 1010,
-        h = 270,
-        center = y + h / 2;
-    ctx.fillStyle = colors.home + "20";
-    ctx.fillRect(x, y, w, h / 2);
-    ctx.fillStyle = colors.away + "20";
-    ctx.fillRect(x, center, w, h / 2);
-    ctx.strokeStyle = "#53606a";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, center);
-    ctx.lineTo(x + w, center);
-    ctx.stroke();
-    badge("home", 48, 320, 40);
-    badge("away", 48, 477, 40);
-    const points = state.overview?.momentum ?? [],
-        count = Math.max(1, points.length),
-        groups = Math.min(280, count);
-    const px = (index: number) => x + ((index + 0.5) / count) * w;
-    for (let i = 0; i < groups; i++) {
-        const from = Math.floor((i * points.length) / groups),
-            to = Math.max(from + 1, Math.floor(((i + 1) * points.length) / groups));
-        const slice = points.slice(from, to),
-            value = slice.reduce((sum, p) => sum + p.value, 0) / Math.max(1, slice.length);
-        ctx.fillStyle = value >= 0 ? colors.home : colors.away;
-        const barH = (Math.abs(value) / 100) * (h / 2 - 14);
-        ctx.fillRect(x + (i / groups) * w, value >= 0 ? center - barH : center, Math.max(1, w / groups - 2), barH);
+    const logo = path.join(process.cwd(), "assets", "dreemy-logo.png");
+    if (existsSync(logo)) {
+        const img = await cachedLocalImage(logo);
+        if (img) ctx.drawImage(img, 32, 20, 50, 50);
     }
-    for (let i = 0; i < points.length; i++) {
-        if (i === 0 || points[i].half !== points[i - 1].half) {
-            const xx = x + (i / count) * w;
-            ctx.strokeStyle = "#75838e";
-            ctx.setLineDash([4, 5]);
-            ctx.beginPath();
-            ctx.moveTo(xx, y - 8);
-            ctx.lineTo(xx, y + h + 8);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            const period = points[i].half <= 2 ? `${points[i].half}º TEMPO` : `${points[i].half - 2}º PRORR.`;
-            text(period, xx + 8, y - 17, 13, "#b6c4cf", true);
+    text("DREEMY CHAMPIONS", 100, 53, 25, "#f2d36a", true);
+    text("RESUMO DA PARTIDA", 970, 53, 28, "#e2e8f0", true);
+    line(32, 86, 1536);
+    badge("home", 38, 108, 104);
+    badge("away", 1458, 108, 104);
+    text(names.home, 164, 168, 34, colors.home, true, 400);
+    ctx.textAlign = "right";
+    text(names.away, 1432, 168, 34, colors.away, true, 400);
+    ctx.textAlign = "center";
+    text(`${state.humanGoals} × ${state.npcGoals}`, 800, 175, 68, "#fff", true);
+    const shootout = state.competition?.shootout;
+    const sub = shootout
+        ? `PÊNALTIS ${shootout.kicks.filter((k) => k.side === "home" && k.scored).length} × ${shootout.kicks.filter((k) => k.side === "away" && k.scored).length}`
+        : state.competition
+          ? "COMPETIÇÃO · ENCERRADO"
+          : "AMISTOSO · ENCERRADO";
+    text(sub, 800, 213, 18, "#cbd5e1");
+    ctx.textAlign = "left";
+    box(32, 240, 812, middleHeight);
+    box(864, 240, 704, middleHeight);
+    text("ESTATÍSTICAS", 54, 280, 27, "#fff", true);
+    const teams = state.overview?.teams;
+    const accuracy = (good: number, total: number) => `${good}/${total} · ${total ? Math.round((good / total) * 100) : 0}%`;
+    if (teams) {
+        const a = teams.home,
+            b = teams.away;
+        const rows = [
+            ["Finalizações", a.shots, b.shots],
+            ["No alvo", a.onTarget, b.onTarget],
+            ["Defesas GK", a.saves, b.saves],
+            ["Passes certos", accuracy(a.completedPasses, a.passes), accuracy(b.completedPasses, b.passes)],
+            ["Dribles certos", accuracy(a.wonDribbles, a.dribbles), accuracy(b.wonDribbles, b.dribbles)],
+            ["Recuperações", a.recoveries, b.recoveries],
+            ["Faltas", a.fouls, b.fouls],
+            ["Escanteios", a.corners, b.corners],
+            ["Amarelos", a.yellows, b.yellows],
+            ["Vermelhos", a.reds, b.reds],
+        ];
+        rows.forEach(([label, a, b], i) => {
+            const y = 323 + i * 37;
+            line(54, y + 12, 768);
+            text(String(a), 58, y, 23, colors.home, true);
+            ctx.textAlign = "center";
+            text(String(label), 438, y, 21);
+            ctx.textAlign = "right";
+            text(String(b), 818, y, 23, colors.away, true);
+            ctx.textAlign = "left";
+        });
+    }
+    text(`EVENTOS DA PARTIDA · ${page + 1}/${summaryPages(state)}`, 886, 280, 24, "#fff", true);
+    const label = (id: string) => state.overview?.labels?.[id] ?? (/^npc:/.test(id) ? characterLabel(id) : `Jogador ${id.slice(-6)}`);
+    visible.forEach((event, i) => {
+        const y = 300 + i * 66;
+        ctx.fillStyle = colors[event.side];
+        ctx.fillRect(884, y + 6, 5, 53);
+        const when =
+            event.kind === "injury"
+                ? "Pós-jogo"
+                : event.kind.startsWith("penalty")
+                  ? `Disputa · cobrança ${event.turn}`
+                  : `${event.half <= 2 ? `${event.half}º T` : `${event.half - 2}º PR`} · turno ${event.turn}`;
+        text(when, 902, y + 18, 16, "#d5dfe8");
+        const kind = {
+            goal: "GOL",
+            yellow: event.secondYellow ? "2º AMARELO" : "AMARELO",
+            red: "EXPULSÃO",
+            injury: "LESÃO",
+            foul: "FALTA",
+            penaltyGoal: "PÊNALTI CONVERTIDO",
+            penaltyMiss: "PÊNALTI PERDIDO",
+        }[event.kind];
+        text(`${kind} · ${label(event.actorId)}`, 902, y + 41, 20, "#fff", true, 640);
+        if (event.kind === "goal")
+            text(event.assistId ? `Assistência: ${label(event.assistId)}` : "Sem assistência", 902, y + 61, 16, "#d5dfe8", false, 640);
+        if (event.kind === "injury") text(`Afastamento: ${event.injuryGames} jogo(s)`, 902, y + 61, 16, "#d5dfe8");
+    });
+    if (!visible.length) text("Nenhum evento registrado.", 902, 336, 22, "#d5dfe8");
+    line(32, graphTop - 24, 1536);
+    text("FLUXO DE ATAQUE", 40, graphTop + 10, 29, "#fff", true);
+    text("PRESSÃO OFENSIVA RELATIVA", 40, graphTop + 40, 18, "#cbd5e1");
+    text(`CASA · ${names.home}`, 990, graphTop + 10, 19, colors.home, true, 250);
+    text(`FORA · ${names.away}`, 1280, graphTop + 10, 19, colors.away, true, 275);
+    const points = state.overview?.momentum ?? [];
+    const gx = 82,
+        gw = 1450,
+        gy = graphTop + 95,
+        gh = 190,
+        center = gy + gh / 2,
+        count = Math.max(1, points.length);
+    ctx.fillStyle = colors.home + "12";
+    ctx.fillRect(gx, gy, gw, gh / 2);
+    ctx.fillStyle = colors.away + "12";
+    ctx.fillRect(gx, center, gw, gh / 2);
+    line(gx, center, gw);
+    text("0", 48, center + 7, 18);
+    text("+", 48, gy + 20, 18);
+    text("−", 48, gy + gh - 3, 18);
+    const groups = Math.min(280, points.length);
+    for (let i = 0; i < groups; i++) {
+        const start = Math.floor((i * points.length) / groups),
+            end = Math.max(start + 1, Math.floor(((i + 1) * points.length) / groups));
+        const slice = points.slice(start, end);
+        const value = slice.reduce((sum, p) => sum + p.value, 0) / slice.length;
+        const bar = (Math.min(100, Math.abs(value)) / 100) * (gh / 2 - 8);
+        ctx.fillStyle = value >= 0 ? colors.home : colors.away;
+        ctx.fillRect(gx + (i / groups) * gw, value >= 0 ? center - bar : center, Math.max(1, gw / groups - 2), bar);
+        if (value < 0 && bar > 4) {
+            ctx.fillStyle = "#ffffff55";
+            ctx.fillRect(gx + (i / groups) * gw, center + bar - 2, Math.max(1, gw / groups - 2), 2);
         }
     }
-    const occupied = new Map<string, number>();
-    for (const event of state.overview?.events ?? []) {
-        if (!["goal", "yellow", "red", "injury"].includes(event.kind)) continue;
-        const xx = px(Math.min(count - 1, Math.max(0, event.seq - 1))),
-            above = event.side === "home";
-        const bucket = `${above}:${Math.round(xx / 18)}`,
-            lane = occupied.get(bucket) ?? 0;
-        occupied.set(bucket, lane + 1);
-        const yy = above ? y - 43 + Math.min(lane, 1) * 14 : y + h + 22 + Math.min(lane, 1) * 14;
-        ctx.fillStyle =
-            event.kind === "yellow"
-                ? "#fde047"
-                : event.kind === "red"
-                  ? "#f87171"
-                  : event.kind === "injury"
-                    ? "#ffffff"
-                    : colors[event.side];
-        if (event.kind === "goal") {
+    for (let i = 0; i < points.length; i++)
+        if (i === 0 || points[i].half !== points[i - 1].half) {
+            const x = gx + (i / count) * gw;
+            ctx.setLineDash([4, 5]);
+            ctx.strokeStyle = "#718096";
             ctx.beginPath();
-            ctx.arc(xx, yy, 7, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = "#f8fafc";
+            ctx.moveTo(x, gy - 8);
+            ctx.lineTo(x, gy + gh + 8);
             ctx.stroke();
-        } else if (event.kind === "injury") {
-            ctx.fillRect(xx - 5, yy - 2, 10, 4);
-            ctx.fillRect(xx - 2, yy - 5, 4, 10);
-        } else ctx.fillRect(xx - 4, yy - 6, 8, 12);
+            ctx.setLineDash([]);
+            text(points[i].half <= 2 ? `${points[i].half}º TEMPO` : `${points[i].half - 2}º PRORR.`, x + 6, gy - 22, 15, "#d5dfe8");
+        }
+    // Markers follow event chronology, never the pressure peaks. Close events stack into lanes.
+    const lanes = new Map<string, number>();
+    for (const event of events.filter((e) => e.kind === "goal")) {
+        const x = gx + ((Math.max(0, Math.min(count - 1, event.seq - 1)) + 0.5) / count) * gw;
+        const home = event.side === "home",
+            bucket = `${home}:${Math.floor(x / 130)}`,
+            lane = lanes.get(bucket) ?? 0;
+        lanes.set(bucket, lane + 1);
+        const y = home ? gy - 8 - (lane % 2) * 24 : gy + gh + 12 + (lane % 2) * 24;
+        ctx.strokeStyle = colors[event.side];
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x, center);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = colors[event.side];
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        text(
+            `${event.half <= 2 ? event.half : event.half - 2}º ${event.half <= 2 ? "T" : "PR"} · ${event.turn}`,
+            Math.min(x + 12, 1435),
+            y + 5,
+            14,
+            "#fff",
+        );
     }
-    if (points.length) {
-        text("INÍCIO", x, 620, 14, "#9fb0be");
-        ctx.textAlign = "center";
-        text(`SEQUÊNCIA DOS LANCES · ${points.length} AÇÕES`, x + w / 2, 620, 15, "#9fb0be");
-        ctx.textAlign = "right";
-        text("FIM", x + w, 620, 14, "#9fb0be");
-        ctx.textAlign = "left";
-    } else text("Sem ações registradas", x, 620, 16, "#9fb0be");
-    const pos = state.overview ? possession(state.overview) : null;
-    text("POSSE POR AÇÕES", 112, 655, 17, "#b7c5d0", true);
-    if (pos) {
-        ctx.fillStyle = colors.home;
-        ctx.fillRect(340, 637, (560 * pos.home) / 100, 22);
-        ctx.fillStyle = colors.away;
-        ctx.fillRect(340 + (560 * pos.home) / 100, 637, (560 * pos.away) / 100, 22);
-        text(`${pos.home}%`, 280, 655, 18, colors.home, true);
-        text(`${pos.away}%`, 920, 655, 18, colors.away, true);
-    } else text("—", 350, 655, 20);
-    ctx.fillStyle = "#edf3f7";
-    ctx.beginPath();
-    ctx.arc(118, 701, 5, 0, Math.PI * 2);
-    ctx.fill();
-    text("Gol", 130, 706, 14, "#94a6b5");
-    ctx.fillStyle = "#fde047";
-    ctx.fillRect(174, 695, 6, 11);
-    ctx.fillStyle = "#f87171";
-    ctx.fillRect(182, 695, 6, 11);
-    text("Cartão", 196, 706, 14, "#94a6b5");
-    ctx.fillStyle = "#edf3f7";
-    ctx.fillRect(263, 699, 10, 4);
-    ctx.fillRect(266, 696, 4, 10);
-    text("Lesão pós-jogo", 282, 706, 14, "#94a6b5");
-    text("Pressão estimada por ações, setor e avanço; não é posse.", 450, 706, 14, "#94a6b5");
-    return c.toBuffer("image/png");
+    text("INÍCIO", gx, graphTop + 338, 16, "#d5dfe8");
+    ctx.textAlign = "right";
+    text("FIM", gx + gw, graphTop + 338, 16, "#d5dfe8");
+    ctx.textAlign = "left";
+    text("Barras maiores indicam maior pressão; não representam posse de bola.", 40, graphTop + 375, 18, "#cbd5e1");
+    ctx.textAlign = "right";
+    text(
+        preview ? "PRÉVIA · DADOS FICTÍCIOS" : state.overview?.partial ? "REGISTRO PARCIAL" : "DREEMY CHAMPIONS",
+        1555,
+        graphTop + 375,
+        15,
+        "#cbd5e1",
+    );
+    ctx.textAlign = "left";
+    return canvas.toBuffer("image/png");
 }

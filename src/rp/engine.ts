@@ -1,5 +1,5 @@
 import { recordAction, recordLegacyDefense, type Resolution } from "./matchOverview";
-import { cardForRoll, foulRestart, foulText, isSentOff, type ContactKind } from "./discipline";
+import { cardForRoll, foulRestart, foulText, isSentOff, recordFoul, type ContactKind } from "./discipline";
 import { actionRandom } from "./rollRandom";
 import {
     DRIBBLE_STARS,
@@ -59,9 +59,19 @@ function oppose(sheet: SheetView, attr: RpAttr, state: MatchState, opponent: She
     return { faces: npcFaces(sheet, attr, state.npcConst), bonus: 0 };
 }
 
-function contact(state: MatchState, id: string, kind: ContactKind, roll: number, tick: boolean, random: () => number): EngineResult | null {
+function contact(
+    state: MatchState,
+    id: string,
+    kind: ContactKind,
+    roll: number,
+    tick: boolean,
+    random: () => number,
+    advantage = false,
+): EngineResult | null {
     const card = cardForRoll(kind, roll, random);
     if (card === null) return null;
+    if (advantage)
+        return { ok: true, state: { ...state, advantageFoul: { offenderId: id, kind, roll, card } }, text: "Vantagem: segue o lance." };
     const next = foulRestart(state, id, kind, roll, card, tick);
     return { ok: true, state: next, text: narrate(next, foulText(next)) };
 }
@@ -107,10 +117,28 @@ function performPass(
     if (freeKick) state = { ...state, deadBall: null, phase: "open" };
     const pass = totalRoll(faces(sheet, "passe"), bonus(sheet, "passe", state.sector), random);
     const block = oppose(sheet, "desarme", state, opponent);
-    const npcBlock = totalRoll(block.faces, block.bonus, random);
-    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", defense, npcBlock.total, true, random);
-    if (foul) return foul;
-    const { state: next, outcome } = completePass(tackleClock(state, defense), actorOf(sheet), kind, pass.total, npcBlock.total, target);
+    const npcBlock = freeKick ? null : totalRoll(block.faces, block.bonus, random);
+    const foul = npcBlock
+        ? contact(
+              state,
+              opponent?.discordId ?? "npc:opponent:0",
+              defense,
+              npcBlock.total,
+              true,
+              random,
+              pass.total >= (kind === "short" ? MINIMA.passeCurto : MINIMA.passeLongo) && pass.total >= npcBlock.total,
+          )
+        : null;
+    if (foul && !foul.state.advantageFoul) return foul;
+    if (foul) state = foul.state;
+    const { state: next, outcome } = completePass(
+        freeKick ? state : tackleClock(state, defense),
+        actorOf(sheet),
+        kind,
+        pass.total,
+        npcBlock?.total ?? null,
+        target,
+    );
     if (outcome === "complete")
         return {
             ok: true,
@@ -119,7 +147,12 @@ function performPass(
             text: narrate(next, LINES.passOk(kind === "short" ? "curto" : "longo", pass.total)),
         };
     if (outcome === "intercept")
-        return { ok: true, state: next, resolution: { recovered: true }, text: narrate(next, LINES.intercept(pass.total, npcBlock.total)) };
+        return {
+            ok: true,
+            state: next,
+            resolution: { recovered: true },
+            text: narrate(next, LINES.intercept(pass.total, npcBlock!.total)),
+        };
     return { ok: true, state: next, text: narrate(next, LINES.passOut(pass.total)) };
 }
 
@@ -183,8 +216,17 @@ function performDribble(
     const roll = totalRoll(faces(sheet, "drible"), bonus(sheet, "drible"), random);
     const defender = oppose(sheet, "desarme", state, opponent);
     const block = totalRoll(defender.faces, defender.bonus, random);
-    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", defense, block.total, false, random);
-    if (foul) return foul;
+    const foul = contact(
+        state,
+        opponent?.discordId ?? "npc:opponent:0",
+        defense,
+        block.total,
+        false,
+        random,
+        roll.total >= min && roll.total > block.total,
+    );
+    if (foul && !foul.state.advantageFoul) return foul;
+    if (foul) state = foul.state;
     state = tackleClock(state, defense);
     if (!hitsMin(roll.total, min)) {
         const next = turnover(state);
@@ -238,18 +280,23 @@ function performShot(
     const shotFaces = faces(sheet, attr);
     const effectiveFaces = placed ? Math.min(shotFaces, DIE_MAX_PLACED_SHOT) : shotFaces;
     const shot = totalRoll(effectiveFaces, bonus(sheet, attr, state.sector, placed), random);
-    if (!hitsMin(shot.total, min)) {
-        const next = isolatedShot(state, defenderBlocks);
-        return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
-    }
     let shotTotal = shot.total;
     let passed = "";
     if (tackler) {
         const lineDefender = tackler === "npc" ? null : tackler;
         const marker = oppose(sheet, "desarme", state, lineDefender);
         const block = totalRoll(marker.faces, marker.bonus, random);
-        const foul = contact(state, lineDefender?.discordId ?? "npc:opponent:0", defense, block.total, true, random);
-        if (foul) return foul;
+        const foul = contact(
+            state,
+            lineDefender?.discordId ?? "npc:opponent:0",
+            defense,
+            block.total,
+            true,
+            random,
+            shot.total >= min && shot.total > block.total,
+        );
+        if (foul && !foul.state.advantageFoul) return foul;
+        if (foul) state = foul.state;
         state = tackleClock(state, defense);
         const duel = breakTie(shot.total, block.total, () => ({
             attack: totalRoll(effectiveFaces, bonus(sheet, attr, state.sector, placed), random).total,
@@ -267,6 +314,10 @@ function performShot(
         }
         shotTotal = duel.attack;
         passed = `${tie}Passou pela marcação (${shotTotal} vs ${defense} ${duel.defense}). `;
+    }
+    if (!hitsMin(shotTotal, min)) {
+        const next = isolatedShot(state, defenderBlocks);
+        return { ok: true, state: next, text: narrate(next, LINES.isolated()) };
     }
     if (deferKeeper)
         return {
@@ -305,8 +356,17 @@ function performHeader(
     const minimum = kind === "dominio" ? MINIMA.cabeceioDominio : kind === "passe" ? MINIMA.cabeceioPasse : MINIMA.cabeceioChute;
     const marker = oppose(sheet, "cabeceio", state, opponent);
     const response = totalRoll(marker.faces, marker.bonus, random);
-    const foul = contact(state, opponent?.discordId ?? "npc:opponent:0", "cabeceio", response.total, kind !== "dominio", random);
-    if (foul) return foul;
+    const foul = contact(
+        state,
+        opponent?.discordId ?? "npc:opponent:0",
+        "cabeceio",
+        response.total,
+        kind !== "dominio",
+        random,
+        roll.total >= minimum && roll.total > response.total,
+    );
+    if (foul && !foul.state.advantageFoul) return foul;
+    if (foul) state = foul.state;
     if (roll.total >= minimum && response.total >= roll.total) {
         const next = turnover(kind === "dominio" ? state : tickOffensive(state));
         return {
@@ -383,7 +443,7 @@ function performSetPiece(
                 text: narrate(turnover(tickOffensive(state)), LINES.passOut(roll.total)),
             };
         const { state: next } = completePass(
-            { ...state, deadBall: null, phase: "open", ballHolder: actorOf(sheet) },
+            { ...state, deadBall: null, phase: "open", ballHolder: actorOf(sheet), consecutiveLongPass: false },
             actorOf(sheet),
             "long",
             99,
@@ -392,7 +452,7 @@ function performSetPiece(
         );
         return {
             ok: true,
-            state: { ...next, aerial: true, needsControl: true },
+            state: { ...next, aerial: true, needsControl: true, consecutiveLongPass: false },
             resolution: { completedPass: true },
             text: narrate({ ...next, aerial: true }, `Lançamento do goleiro (${roll.total}).`),
         };
@@ -493,6 +553,21 @@ function keeperAngleBonus(state: MatchState): number {
     return state.keeperAngle?.side === "npc" ? state.keeperAngle.modifier : 0;
 }
 
+function finishAdvantage(result: EngineResult): EngineResult {
+    if (result.ok && result.headerShot !== undefined && result.state.advantageFoul)
+        return { ...result, text: result.text + " Vantagem: segue a finalização. A infração será registrada ao concluir o lance." };
+    if (!result.ok || result.headerShot !== undefined || !result.state.advantageFoul) return result;
+    const foul = result.state.advantageFoul;
+    const next = recordFoul(result.state, foul.offenderId, foul.kind, foul.roll, foul.card);
+    delete next.advantageFoul;
+    return {
+        ...result,
+        state: next,
+        resolution: { ...result.resolution, advantage: true },
+        text: result.text + " Vantagem aplicada. " + foulText(next).replace(/ (Pênalti|Falta) para o ataque\.$/, ""),
+    };
+}
+
 function settleResult(before: MatchState, result: EngineResult): EngineResult {
     if (!result.ok || result.headerShot !== undefined) return result;
     const after = settlePeriod(before, result.state);
@@ -533,7 +608,7 @@ function guarded(
 ): EngineResult {
     const error = validateAction(state, action);
     if (error) return { ok: false, state, error };
-    const result = run();
+    const result = finishAdvantage(run());
     if (!result.ok || result.headerShot !== undefined || result.state.endedReason === "wo") return result;
     return settleResult(state, { ...result, state: recordAction(state, result.state, sheet, action, opponent ?? null, result.resolution) });
 }
@@ -546,7 +621,7 @@ export const applyControl = (...a: Parameters<typeof performControl>): EngineRes
 export const applyDribble = (...a: Parameters<typeof performDribble>): EngineResult =>
     guarded(a[0], { kind: "dribble", dribble: a[2] }, a[1], a[4], () => performDribble(...a));
 export const applyShot = (...a: Parameters<typeof performShot>): EngineResult =>
-    guarded(a[0], { kind: "shot", placed: a[2] }, a[1], a[5], () => performShot(...a));
+    guarded(a[0], { kind: "shot", placed: a[2] }, a[1], typeof a[6] === "object" && a[6] ? a[6] : a[5], () => performShot(...a));
 export const applyHeader = (...a: Parameters<typeof performHeader>): EngineResult =>
     guarded(a[0], { kind: "header", header: a[2] }, a[1], a[4], () => performHeader(...a));
 export const applySetPiece = (...a: Parameters<typeof performSetPiece>): EngineResult =>
@@ -581,18 +656,27 @@ export function applyHeaderSave(
 ): EngineResult {
     const keeper = oppose(sheet, "defesaGk", state, opponent);
     const save = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random).total;
-    const next = finishShot({ ...state, needsControl: false, aerial: false, hybridReception: false }, shotTotal, save);
+    const raw = finishAdvantage({
+        ok: true,
+        state: finishShot({ ...state, needsControl: false, aerial: false, hybridReception: false }, shotTotal, save),
+        text: "",
+    });
+    const next = raw.state;
     const outcome = resolveGk(shotTotal, save);
     return settleResult(state, {
         ok: true,
-        state: recordAction(state, next, sheet, { kind: "headerSave", shotTotal }, opponent, { onTarget: true }),
+        state: recordAction(state, next, sheet, { kind: "headerSave", shotTotal }, opponent, {
+            onTarget: true,
+            advantage: raw.ok && raw.resolution?.advantage,
+        }),
         text: narrate(
             next,
-            outcome === "goal"
-                ? LINES.shotGoal(shotTotal, save)
-                : outcome === "corner"
-                  ? LINES.shotCorner(shotTotal, save)
-                  : LINES.shotHeld(shotTotal, save),
+            (raw.ok ? raw.text : "") +
+                (outcome === "goal"
+                    ? LINES.shotGoal(shotTotal, save)
+                    : outcome === "corner"
+                      ? LINES.shotCorner(shotTotal, save)
+                      : LINES.shotHeld(shotTotal, save)),
         ),
     });
 }

@@ -94,6 +94,7 @@ export type MatchState = {
         card: "none" | "yellow" | "red";
         secondYellow: boolean;
     };
+    advantageFoul?: { offenderId: string; kind: "desarme" | "carrinho" | "cabeceio"; roll: number; card: "none" | "yellow" | "red" };
     ballHolder: ActorRef | null;
     lastActorKey: string | null;
     consecutiveLongPass: boolean;
@@ -123,6 +124,16 @@ export type MatchEvent = {
     assistId?: string;
     secondYellow?: boolean;
     injuryGames?: number;
+    goalScore?: { home: number; away: number };
+    goalNotification?: {
+        status: "pending" | "sent" | "failed";
+        createdAt: number;
+        nextAt: number;
+        attempts: number;
+        claim?: { token: string; at: number };
+        messageId?: string;
+        error?: string;
+    };
 };
 export type TeamStatistics = {
     actions: number;
@@ -141,6 +152,8 @@ export type TeamStatistics = {
 };
 export type MatchOverview = {
     version: 1;
+    labels?: Record<string, string>;
+    goalNotificationsPending?: boolean;
     partial: boolean;
     teams: Record<StreetSide, TeamStatistics>;
     events: MatchEvent[];
@@ -151,6 +164,11 @@ export type MatchOverview = {
     publication: "pending" | "sent";
     messageId?: string;
     publicationClaim?: { token: string; at: number };
+    publicationAttempts?: number;
+    publicationNextAt?: number;
+    publicationError?: string;
+    publicationFailed?: boolean;
+    publicationStartedAt?: number;
 };
 
 export type StreetMatchState = MatchState & {

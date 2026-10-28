@@ -78,9 +78,9 @@ it("counts saved shots and corners without inventing saves for off-target shots"
     expect(result.overview!.teams.home).toMatchObject({ shots: 1, onTarget: 1 });
 });
 it("records two yellows and an expulsion in order, without counting defensive actions as possession", () => {
-    const first = stateOf(applyPass(base(), a, "short", actor(b), draws(0.99, 0, 0.99), defender));
+    const first = stateOf(applyPass(base(), a, "short", actor(b), draws(0, 0, 0.99), defender));
     const playable = { ...first, deadBall: null, phase: "open" as const, ballHolder: actor(a) };
-    const second = stateOf(applyPass(playable, a, "short", actor(b), draws(0.99, 0, 0.99), defender));
+    const second = stateOf(applyPass(playable, a, "short", actor(b), draws(0, 0, 0.99), defender));
     expect(second.overview!.events.map((e) => e.kind)).toEqual(["foul", "yellow", "foul", "yellow", "red"]);
     expect(second.overview!.teams.away).toMatchObject({ actions: 0, fouls: 2, yellows: 2, reds: 1 });
     expect(second.overview!.events.at(-1)?.secondYellow).toBe(true);

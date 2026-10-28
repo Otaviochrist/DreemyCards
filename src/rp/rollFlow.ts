@@ -1,3 +1,4 @@
+import { pendingDefenseLabel } from "./defenseUi";
 import { actingId, selectedActor, withSelectedActor } from "./actorContext";
 import { canControl, characterSide } from "./narration";
 import { botById, characterSheet } from "./streetRoster";
@@ -46,8 +47,13 @@ type Queue = {
     busy: boolean;
 };
 const queues = new Map<string, Queue>();
-function fingerprint(state: MatchState): string {
-    return JSON.stringify({ ...state, rolloverOffered: undefined });
+export function rollStateFingerprint(state: MatchState): string {
+    const clean = structuredClone(state);
+    if (clean.overview) {
+        delete clean.overview.goalNotificationsPending;
+        for (const event of clean.overview.events) delete event.goalNotification;
+    }
+    return JSON.stringify({ ...clean, rolloverOffered: undefined });
 }
 function prune() {
     for (const [key, q] of queues) if (q.expiresAt <= Date.now()) queues.delete(key);
@@ -113,13 +119,23 @@ async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommand
                     ? !canControl(state, i.user.id, state.pendingDefenderId) || actingId(i.user.id) !== state.pendingDefenderId
                     : state.pendingControllerId !== i.user.id && pendingAge(state) < STREET_REACTION_MS)
             )
-                throw new Error(`A defesa pertence a <@${state.pendingControllerId}>. Aguarde sua vez.`);
+                throw new Error(`A defesa deste lance é de ${pendingDefenseLabel(state)}. Use o personagem indicado.`);
             if (!state.pendingDefenderId?.startsWith("npc:") && actingId(i.user.id) !== i.user.id)
                 throw new Error("Este lance aguarda a ficha humana indicada, não outro NPC.");
             action = { ...action, attr: oppositionAttr(state.pendingAction.action) ?? "desarme" };
         } else if (state.pendingAction && action.kind !== "gkOut")
             throw new Error(`Aguardando a oposição de <@${state.pendingControllerId}>. Resolva esse lance antes do próximo.`);
     }
+    if (action.kind === "defense" && action.defense === "ignorar") {
+        await command.handleExecution(client, i);
+        return true;
+    }
+    if (
+        i.commandName === "goleiro" &&
+        i.options.getString("tipo") === "defesa" &&
+        (action.kind !== "defense" || !action.attr || !["defesaGk", "defesaFalta", "defesaPenalti"].includes(action.attr))
+    )
+        throw new Error("Este lance ainda não aguarda defesa do goleiro.");
     const display = action;
     if (display.kind !== "defense" && display.kind !== "shootout") {
         let target = null;
@@ -146,7 +162,7 @@ async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommand
             actorId: i.user.id,
             guildId: i.guildId!,
             liveId: ctx.liveId,
-            before: fingerprint(ctx.state),
+            before: rollStateFingerprint(ctx.state),
             source: i,
             run: (sample) =>
                 withActionRoll(sample, display.kind === "defense" && !isStreetLiveId(ctx.liveId) ? 1 : 0, () =>
@@ -184,6 +200,18 @@ export async function announceStreetDefenseRoll(
         characterSheet(state, actingId(i.user.id)) ??
         (state.competition ? matchSheet(state, actingId(i.user.id)) : await loadSheetView(client, actingId(i.user.id)));
     if (!sheet) throw new Error("Ficha não encontrada.");
+    if (kind === "ignorar") {
+        const result = await resolvePending(client, uuid, i.user.id, kind);
+        if (!result.ok) throw new Error(result.error);
+        await i.editReply({
+            content: "",
+            attachments: [],
+            ...rpActionMessage(result.text),
+            components: [],
+            allowedMentions: { parse: [] },
+        });
+        return true;
+    }
     const action: DisplayAction = { kind: "defense", defense: kind, attr: oppositionAttr(state.pendingAction.action) ?? "desarme" };
     const view = toSideView(state, side!);
     await enqueue(
@@ -191,7 +219,7 @@ export async function announceStreetDefenseRoll(
             actorId: i.user.id,
             guildId: i.guildId!,
             liveId: `street:${uuid}`,
-            before: fingerprint(state),
+            before: rollStateFingerprint(state),
             source: i,
             run: (sample) =>
                 withActionRoll(sample, 0, async () => {
@@ -233,7 +261,7 @@ export async function handleRpRoll(client: DreemyClient, i: ButtonInteraction): 
             const current = await requireLive(client, q.source);
             if (!("error" in current) && current.liveId === q.liveId) state = current.state;
         }
-        if (!state || fingerprint(state) !== q.before)
+        if (!state || rollStateFingerprint(state) !== q.before)
             throw new Error("O jogo mudou enquanto você aguardava. Confira /partida status e envie a ação novamente.");
         // Este é o primeiro sorteio real do lance; nunca acontece ao enviar o comando.
         const sample = Math.random();
@@ -327,7 +355,7 @@ export async function announceCompetitionPenaltyRoll(
             guildId: interaction.guildId!,
             liveId: `street:${row.uuid}`,
             source: interaction,
-            before: fingerprint(state),
+            before: rollStateFingerprint(state),
             run: (sample) => withActionRoll(sample, 0, run),
         },
         formatRpAction({ kind: "shootout", defend }, sheet, state, state, "", { awaitingRoll: true }),

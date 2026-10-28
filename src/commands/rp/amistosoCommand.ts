@@ -419,7 +419,7 @@ function parseSide(value: string | undefined): StreetSide | null {
 }
 
 function parseDefenseKind(value: string | undefined): StreetDefenseKind | null {
-    return value === "bloqueio" ? "desarme" : value === "desarme" || value === "carrinho" ? value : null;
+    return value === "bloqueio" ? "desarme" : value === "desarme" || value === "carrinho" || value === "ignorar" ? value : null;
 }
 
 /** Routes every `street:*` component; returns false when the interaction is not ours. */

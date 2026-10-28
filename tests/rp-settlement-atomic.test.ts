@@ -137,12 +137,17 @@ it("does not regrant rewards from historical games completed before the update",
     expect(h.current().legacy.state.legacySettlement?.completed).toBe(true);
 });
 it("settles a pending old engine match only once", async () => {
+    const random = jest.spyOn(Math, "random").mockReturnValue(0.99);
     const h = setup(false);
-    await settleLegacyMatch(h.client, "l");
-    await settleLegacyMatch(h.client, "l");
-    expect(h.current().sheets.map((s) => [s.xp, s.injuryGames])).toEqual([
-        [7, 0],
-        [3, 1],
-    ]);
-    expect(h.current().receipts).toHaveLength(2);
+    try {
+        await settleLegacyMatch(h.client, "l");
+        await settleLegacyMatch(h.client, "l");
+        expect(h.current().sheets.map((s) => [s.xp, s.injuryGames])).toEqual([
+            [7, 0],
+            [3, 1],
+        ]);
+        expect(h.current().receipts).toHaveLength(2);
+    } finally {
+        random.mockRestore();
+    }
 });

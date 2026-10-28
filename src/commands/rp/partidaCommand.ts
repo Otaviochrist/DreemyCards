@@ -1,3 +1,4 @@
+import { pendingDefenseLabel } from "../../rp/defenseUi";
 import { startScheduledMatch } from "../../rp/scheduledMatch";
 import { streetInGuild } from "../../rp/streetMatch";
 import { narrationButtons } from "../../rp/narrationUi";
@@ -229,7 +230,7 @@ export default class extends Command {
         const blockedSheetId = state.lastActorKey?.startsWith("s:") ? state.lastActorKey.slice(2) : null;
         const blockedDiscordId = sheets.find((sheet) => sheet?.uuid === blockedSheetId)?.discordId ?? null;
         const pending = state.pendingControllerId
-            ? `Defesa de <@${state.pendingControllerId}>: /defender ou botões; após 3 min, um companheiro pode rolar.`
+            ? `Defesa: ${pendingDefenseLabel(state)}. Use /defender ou os botões${state.pendingDefenderId?.startsWith("npc:") ? "; somente o narrador desse NPC pode rolar" : "; após 3 min, um companheiro pode rolar"}.`
             : "Nenhuma defesa pendente.";
         const next = state.pendingControllerId
             ? "aguardar defesa"

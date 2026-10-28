@@ -27,7 +27,7 @@ export function newOverview(partial = false): MatchOverview {
         publication: "pending",
     };
 }
-export type Resolution = { completedPass?: boolean; onTarget?: boolean; recovered?: boolean };
+export type Resolution = { completedPass?: boolean; onTarget?: boolean; recovered?: boolean; advantage?: boolean };
 /** Pure: callers only persist this state after the action/duel has actually resolved. */
 export function recordAction(
     before: MatchState,
@@ -59,7 +59,7 @@ export function recordAction(
         action.kind === "headerSave" ||
         (action.kind === "header" && action.header === "chute" && !resolution.recovered) ||
         (action.kind === "setPiece" && ["fk", "pen"].includes(action.piece));
-    if (!changedFoul && pass) {
+    if ((!changedFoul || resolution.advantage) && pass) {
         stats.passes++;
         if (resolution.completedPass) {
             stats.completedPasses++;
@@ -67,14 +67,14 @@ export function recordAction(
             o.assist = receiver && receiver !== actor.discordId ? { side, fromId: actor.discordId, toId: receiver } : undefined;
         }
     }
-    if (!changedFoul && shot) {
+    if ((!changedFoul || resolution.advantage) && shot) {
         stats.shots++;
         if (resolution.onTarget) {
             stats.onTarget++;
             if (!goal) o.teams[other].saves++;
         }
     }
-    if (!changedFoul && action.kind === "dribble") {
+    if ((!changedFoul || resolution.advantage) && action.kind === "dribble") {
         stats.dribbles++;
         if (retained) stats.wonDribbles++;
     }
@@ -111,30 +111,37 @@ export function recordAction(
             side,
             actorId: actor.discordId,
             kind: "goal",
+            goalScore:
+                side === "home" ? { home: after.humanGoals, away: after.npcGoals } : { home: after.npcGoals, away: after.humanGoals },
+            goalNotification: { status: "pending", createdAt: Date.now(), nextAt: Date.now() + 2000, attempts: 0 },
             assistId: o.assist?.side === side && o.assist.toId === actor.discordId ? o.assist.fromId : undefined,
         });
+    if (goal) o.goalNotificationsPending = true;
     // A new pass replaces the candidate. Control, running and dribbling keep it alive.
-    if (!retained || goal || (shot && after.deadBall) || changedFoul) delete o.assist;
+    if (!retained || goal || (shot && after.deadBall) || (changedFoul && !resolution.advantage)) delete o.assist;
     const advancement = retained ? Math.max(0, after.sector - before.sector) : 0;
-    const weight = changedFoul
-        ? 3
-        : (shot
-              ? 22
-              : action.kind === "dribble" && retained
-                ? 14
-                : pass && resolution.completedPass
-                  ? 9
-                  : action.kind === "run" && retained
-                    ? 9
-                    : 3) +
-          advancement * 5 +
-          (before.sector >= 5 ? (before.sector - 4) * 4 : 0);
+    // Defensive rolls do not add an attacking action. Danger depends on progress and quality.
+    const dangerousSector = Math.max(0, before.sector - 4);
+    const completed = Boolean(resolution.completedPass);
+    const weight =
+        changedFoul && !resolution.advantage
+            ? 0
+            : shot
+              ? 12 + (resolution.onTarget ? 18 : 0) + (goal ? 12 : 0) + dangerousSector * 3
+              : retained && action.kind === "dribble"
+                ? 12 + dangerousSector * 3
+                : retained && action.kind === "run"
+                  ? 6 + advancement * 4 + dangerousSector * 2
+                  : completed
+                    ? 1 + advancement * 3 + dangerousSector * 2
+                    : 0;
     const reset = o.momentum.length && o.momentum[o.momentum.length - 1].half !== half;
     if (reset) o.pressure = { home: 0, away: 0 };
-    o.pressure[side] = Math.min(100, o.pressure[side] * 0.62 + weight);
-    if (!retained && !goal) o.pressure[side] *= 0.45;
-    o.pressure[other] *= 0.5;
+    o.pressure[side] = Math.min(100, o.pressure[side] * 0.55 + weight);
+    o.pressure[other] *= 0.3;
+    if (!retained && !goal && !shot) o.pressure[side] *= 0.15;
     o.momentum.push({ seq, half, turn, value: Math.round(o.pressure.home - o.pressure.away) });
+    if (goal || after.deadBall === "goalkick") o.pressure = { home: 0, away: 0 };
     return { ...after, overview: o };
 }
 export function possession(o: MatchOverview): { home: number; away: number } | null {
