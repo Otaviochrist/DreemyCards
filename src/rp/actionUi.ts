@@ -289,7 +289,9 @@ export function formatRpAction(
         `⊹₊﹒›﹐ **Atributo usado** ﹕ ${info.attr ? RP_ATTR_LABEL[info.attr] : "Não se aplica"}`,
         `⊹₊﹒›﹐ **Roll do usuário** ﹕ ${die === null ? "Sem rolagem" : `d${effectiveDie(die, bonus)}${bonus ? ` (${bonus > 0 ? "+" : ""}${bonus} faces)` : ""} (atributo da ficha: d${sheet.dice[info.attr!]})`}`,
         `⊹₊﹒›﹐ **Requisito mínimo** ﹕ ${info.minimum}`,
-        ...(options.rolled !== undefined ? [`⊹₊﹒›﹐ **Rolagem obtida** ﹕ ${options.rolled}`] : []),
+        ...(options.rolled !== undefined
+            ? [`⊹₊﹒›﹐ **Rolagem ${line.includes("Empate em ") ? "inicial" : "obtida"}** ﹕ ${options.rolled}`]
+            : []),
         ...((!options.pendingId || action.kind === "defense") && !options.awaitingRoll && line.trim()
             ? ["", `凌﹒›﹐ **Resultado** ﹕ ${line}`]
             : []),

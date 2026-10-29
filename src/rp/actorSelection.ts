@@ -103,6 +103,7 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
     };
     const sheetFor = (id: string) => botById(state, id) ?? sheets.find((s) => s.discordId === id) ?? null;
     let candidates = actors;
+    const confirmDefender = action.kind === "defense" && Boolean(state.pendingDefenderId?.startsWith("npc:"));
     if (action.kind === "defense" && state.pendingAction) {
         const required = state.pendingDefenderId ?? state.pendingControllerId;
         if (required?.startsWith("npc:")) {
@@ -125,7 +126,7 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
     const side = characterSide(state, candidates[0]);
     if (!side) return false;
     const targets = receives ? [...activeHumans(state, side), ...activeBots(state, side).map((s) => s.discordId)] : [];
-    if (candidates.length === 1 && !targets.length) {
+    if (candidates.length === 1 && !targets.length && !confirmDefender) {
         await withSelectedActor(
             { matchId: row.uuid, characterId: candidates[0], userId: i.user.id, revision: state.narration?.revision ?? 0 },
             async () => {
@@ -138,10 +139,10 @@ export async function chooseActor(client: DreemyClient, i: ChatInputCommandInter
     if (intents.size >= 500) throw new Error("Muitas ações aguardam escolha de personagem. Tente novamente.");
     const token = randomUUID();
     const modal = new ModalBuilder().setCustomId(`${PREFIX}${token}`).setTitle("Escolher personagem");
-    if (candidates.length > 1)
+    if (candidates.length > 1 || confirmDefender)
         modal.addLabelComponents(
             new LabelBuilder()
-                .setLabel("Quem executará o lance?")
+                .setLabel(confirmDefender ? "Confirme o defensor deste lance" : "Quem executará o lance?")
                 .setStringSelectMenuComponent(
                     new StringSelectMenuBuilder()
                         .setCustomId("actor")

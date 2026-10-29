@@ -21,6 +21,15 @@ import type { SheetView, StreetAction, StreetMatchState } from "./types";
 
 export const BOT_ACTION_MS = 15_000;
 export function botAction(state: StreetMatchState): StreetAction {
+    const holder = botActor(state, sideInPossession(state));
+    if (
+        !state.deadBall &&
+        !state.needsControl &&
+        holder?.position === "gk" &&
+        state.ballHolder?.kind === "sheet" &&
+        state.ballHolder.sheetId === holder.id
+    )
+        return { kind: "setPiece", piece: "gkLaunch" };
     if (state.deadBall === "kickoff" || (state.deadBall === "fk" && state.sector < 5)) return { kind: "pass", pass: "short" };
     if (state.deadBall) return { kind: "setPiece", piece: state.deadBall === "goalkick" ? "gkLaunch" : state.deadBall };
     if (state.phase === "await_dribble") return { kind: "dribble", dribble: state.avancarStreak >= 2 ? "caneta" : "avancar" };

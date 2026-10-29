@@ -148,7 +148,9 @@ it("routes defense to the nominated NPC even if the narrator's human sheet was s
         return true;
     });
     expect(await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).toBe(true);
-    expect(h.source.showModal).not.toHaveBeenCalled();
+    expect(h.source.showModal).toHaveBeenCalled();
+    expect(contexts).toEqual([]);
+    await handleActorSelection(h.client, h.modal("npc:home:1"));
     expect(contexts).toEqual([expect.objectContaining({ characterId: "npc:home:1", userId: "captain" })]);
 });
 it("defense does not follow the ball holder when the narrator controls both teams' characters", async () => {
@@ -165,6 +167,8 @@ it("defense does not follow the ball holder when the narrator controls both team
         return true;
     });
     await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command);
+    expect(contexts).toEqual([]);
+    await handleActorSelection(h.client, h.modal("npc:home:0"));
     expect(contexts).toEqual([expect.objectContaining({ characterId: "npc:home:0" })]);
 });
 it("a narrator cannot use a different NPC when the designated defender was sent off", async () => {
@@ -177,5 +181,18 @@ it("a narrator cannot use a different NPC when the designated defender was sent 
     h.state.narration!.assignments["npc:home:1"] = "captain";
     h.source.commandName = "defender";
     await expect(chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command)).rejects.toThrow("Bot 1");
+    expect(announceRpRoll).not.toHaveBeenCalled();
+});
+
+it("pede confirmação do NPC indicado mesmo quando o narrador não tem ficha própria", async () => {
+    const h = setup("outside");
+    h.state.pendingDefenderId = "npc:home:0";
+    h.state.pendingControllerId = "outside";
+    h.state.pendingSide = "home";
+    h.state.pendingAction = { actorId: "rival", action: { kind: "pass", pass: "short" } };
+    h.source.commandName = "defender";
+    await chooseActor(h.client, h.source as unknown as ChatInputCommandInteraction, h.command);
+    const components = h.source.showModal.mock.calls[0][0].toJSON().components;
+    expect(components[0].component.options.map((o: { value: string }) => o.value)).toEqual(["npc:home:0"]);
     expect(announceRpRoll).not.toHaveBeenCalled();
 });

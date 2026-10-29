@@ -214,12 +214,18 @@ export function isolatedShot(state: MatchState, defenderBlocks: boolean, now = D
     const next = tickOffensive(state, now);
     if (next.phase === "ended") return next;
     if (!defenderBlocks) {
-        return { ...turnover(next, now), deadBall: "goalkick", phase: "dead" };
+        return { ...turnover(next, now), sector: 1, deadBall: "goalkick", phase: "dead", lastActorKey: null };
     }
     return turnover(next, now);
 }
 
-export function finishShot(state: MatchState, shotTotal: number, gkTotal: number, now = Date.now()): MatchState {
+export function finishShot(
+    state: MatchState,
+    shotTotal: number,
+    gkTotal: number,
+    now = Date.now(),
+    keeper: ActorRef | null = null,
+): MatchState {
     const next = tickOffensive(state, now);
 
     const result = resolveGk(shotTotal, gkTotal);
@@ -248,7 +254,7 @@ export function finishShot(state: MatchState, shotTotal: number, gkTotal: number
     if (result === "corner") {
         return { ...next, deadBall: "corner", phase: "dead", gkOut: false, keeperAngle: undefined };
     }
-    return turnover({ ...next, gkOut: false, keeperAngle: undefined }, now);
+    return { ...turnover({ ...next, gkOut: false, keeperAngle: undefined }, now), sector: 1, ballHolder: keeper, lastActorKey: null };
 }
 
 export function legalShot(state: MatchState, placed: boolean): boolean {

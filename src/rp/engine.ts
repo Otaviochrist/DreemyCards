@@ -126,17 +126,26 @@ function performPass(
               npcBlock.total,
               true,
               random,
-              pass.total >= (kind === "short" ? MINIMA.passeCurto : MINIMA.passeLongo) && pass.total >= npcBlock.total,
+              pass.total >= (kind === "short" ? MINIMA.passeCurto : MINIMA.passeLongo) && pass.total > npcBlock.total,
           )
         : null;
     if (foul && !foul.state.advantageFoul) return foul;
     if (foul) state = foul.state;
+    const duel = npcBlock
+        ? breakTie(pass.total, npcBlock.total, () => ({
+              attack: totalRoll(faces(sheet, "passe"), bonus(sheet, "passe", state.sector), random).total,
+              defense: totalRoll(block.faces, block.bonus, random).total,
+          }))
+        : null;
+    const passTotal = duel?.attack ?? pass.total;
+    const blockTotal = duel?.defense ?? null;
+    const tie = duel ? tieLine(pass.total, duel) : "";
     const { state: next, outcome } = completePass(
         freeKick ? state : tackleClock(state, defense),
         actorOf(sheet),
         kind,
-        pass.total,
-        npcBlock?.total ?? null,
+        passTotal,
+        blockTotal,
         target,
     );
     if (outcome === "complete")
@@ -144,16 +153,16 @@ function performPass(
             ok: true,
             state: next,
             resolution: { completedPass: true },
-            text: narrate(next, LINES.passOk(kind === "short" ? "curto" : "longo", pass.total)),
+            text: narrate(next, tie + LINES.passOk(kind === "short" ? "curto" : "longo", passTotal)),
         };
     if (outcome === "intercept")
         return {
             ok: true,
             state: next,
             resolution: { recovered: true },
-            text: narrate(next, LINES.intercept(pass.total, npcBlock!.total)),
+            text: narrate(next, tie + LINES.intercept(passTotal, blockTotal!)),
         };
-    return { ok: true, state: next, text: narrate(next, LINES.passOut(pass.total)) };
+    return { ok: true, state: next, text: narrate(next, tie + LINES.passOut(passTotal)) };
 }
 
 function performRun(
@@ -252,7 +261,9 @@ function performDribble(
 }
 
 function tieLine(first: number, duel: { attack: number; defense: number; rerolls: number }): string {
-    return duel.rerolls ? `Empate em ${first}; nova rolagem: ${duel.attack} vs ${duel.defense}. ` : "";
+    return duel.rerolls
+        ? `Empate em ${first}; nova rolagem${duel.rerolls > 1 ? ` (${duel.rerolls} desempates)` : ""}: ${duel.attack} vs ${duel.defense}. ${duel.attack === duel.defense ? "Limite de desempates atingido; vantagem do atacante. " : ""}`
+        : "";
 }
 
 /**
@@ -329,7 +340,7 @@ function performShot(
         };
     const keeper = oppose(sheet, "defesaGk", state, keeperSheet);
     const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
-    const next = finishShot(state, shotTotal, gk.total);
+    const next = finishShot(state, shotTotal, gk.total, Date.now(), keeperSheet ? actorOf(keeperSheet) : null);
     const kind = resolveGk(shotTotal, gk.total);
     const line =
         kind === "goal"
@@ -466,10 +477,16 @@ function performSetPiece(
         if (!hitsMin(roll.total, MINIMA.penalti))
             return {
                 ok: true,
-                state: turnover(tickOffensive(state)),
-                text: narrate(turnover(tickOffensive(state)), `Pênalti para fora (${roll.total}).`),
+                state: isolatedShot({ ...state, deadBall: null }, false),
+                text: narrate(isolatedShot({ ...state, deadBall: null }, false), `Pênalti para fora (${roll.total}).`),
             };
-        const next = finishShot({ ...state, deadBall: null, phase: "open" }, roll.total, gk.total);
+        const next = finishShot(
+            { ...state, deadBall: null, phase: "open" },
+            roll.total,
+            gk.total,
+            Date.now(),
+            opponent ? actorOf(opponent) : null,
+        );
         return { ok: true, state: next, resolution: { onTarget: true }, text: narrate(next, `Pênalti ${roll.total} vs ${gk.total}.`) };
     }
     if (kind === "fk") {
@@ -479,12 +496,18 @@ function performSetPiece(
         if (!hitsMin(roll.total, min))
             return {
                 ok: true,
-                state: turnover(tickOffensive({ ...state, deadBall: null })),
-                text: narrate(turnover(tickOffensive(state)), `Falta para fora (${roll.total}).`),
+                state: isolatedShot({ ...state, deadBall: null }, false),
+                text: narrate(isolatedShot({ ...state, deadBall: null }, false), `Falta para fora (${roll.total}).`),
             };
         const keeper = oppose(sheet, "defesaFalta", state, opponent);
         const gk = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random);
-        const next = finishShot({ ...state, deadBall: null, phase: "open" }, roll.total, gk.total);
+        const next = finishShot(
+            { ...state, deadBall: null, phase: "open" },
+            roll.total,
+            gk.total,
+            Date.now(),
+            opponent ? actorOf(opponent) : null,
+        );
         return { ok: true, state: next, resolution: { onTarget: true }, text: narrate(next, `Cobrança ${roll.total} vs ${gk.total}.`) };
     }
     const next: MatchState = {
@@ -524,7 +547,7 @@ function performDefend(
     if (foul) return foul;
     state = tackleClock(state, kind);
     if (def.total > npcAttack.total) {
-        const next = turnover(state);
+        const next = { ...turnover(state), ballHolder: actorOf(sheet), lastActorKey: null };
         return { ok: true, state: next, text: narrate(next, `Bola recuperada (${def.total} vs ${npcAttack.total}).`) };
     }
     return { ok: true, state, text: narrate(state, `Não chegou (${def.total} vs ${npcAttack.total}).`) };
@@ -609,6 +632,8 @@ function guarded(
     const error = validateAction(state, action);
     if (error) return { ok: false, state, error };
     const result = finishAdvantage(run());
+    if (result.ok && result.resolution?.recovered && opponent && result.state.possession !== state.possession)
+        result.state = { ...result.state, ballHolder: actorOf(opponent), lastActorKey: null };
     if (!result.ok || result.headerShot !== undefined || result.state.endedReason === "wo") return result;
     return settleResult(state, { ...result, state: recordAction(state, result.state, sheet, action, opponent ?? null, result.resolution) });
 }
@@ -658,7 +683,13 @@ export function applyHeaderSave(
     const save = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random).total;
     const raw = finishAdvantage({
         ok: true,
-        state: finishShot({ ...state, needsControl: false, aerial: false, hybridReception: false }, shotTotal, save),
+        state: finishShot(
+            { ...state, needsControl: false, aerial: false, hybridReception: false },
+            shotTotal,
+            save,
+            Date.now(),
+            opponent ? actorOf(opponent) : null,
+        ),
         text: "",
     });
     const next = raw.state;
