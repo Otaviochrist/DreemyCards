@@ -179,6 +179,18 @@ export type StreetMatchState = MatchState & {
     playerSheets?: Record<string, SheetView>;
     clubFixture?: { fixtureId: string; clubId: string; resting: string[]; reward: boolean };
     lastBotActionAt?: number;
+    botDelivery?: {
+        id: string;
+        text: string;
+        status: "pending" | "sent";
+        createdAt: number;
+        attempts: number;
+        nextAt: number;
+        pendingSince?: number;
+        claim?: { token: string; at: number };
+        messageId?: string;
+        error?: string;
+    };
     homePlayers: string[];
     awayPlayers: string[];
     homeCaptain: string;

@@ -1,3 +1,4 @@
+import { gameFingerprint } from "./stateRevision";
 import { pendingDefenseLabel } from "./defenseUi";
 import { actingId, selectedActor, withSelectedActor } from "./actorContext";
 import { canControl, characterSide } from "./narration";
@@ -21,6 +22,7 @@ import { requireLive, loadSheetView } from "./play";
 import { isRpTestId } from "./testSession";
 import { isStreetLiveId, rawStreetId, streetMatchById, streetStateOf, streetInGuild } from "./streetMatch";
 import {
+    waitingForBotDelivery,
     runStreetAction,
     streetCanRepeatRotation,
     oppositionAttr,
@@ -47,14 +49,8 @@ type Queue = {
     busy: boolean;
 };
 const queues = new Map<string, Queue>();
-export function rollStateFingerprint(state: MatchState): string {
-    const clean = structuredClone(state);
-    if (clean.overview) {
-        delete clean.overview.goalNotificationsPending;
-        for (const event of clean.overview.events) delete event.goalNotification;
-    }
-    return JSON.stringify({ ...clean, rolloverOffered: undefined });
-}
+export const rollStateFingerprint = gameFingerprint;
+
 function prune() {
     for (const [key, q] of queues) if (q.expiresAt <= Date.now()) queues.delete(key);
 }
@@ -111,6 +107,7 @@ async function announceRpRollUnchecked(client: DreemyClient, i: ChatInputCommand
             if (state.phase !== "penalties" || state.competition?.fixtureId !== i.options.getString("jogo", true))
                 throw new Error("Selecione o jogo da sua disputa de pênaltis.");
         } else if (action.kind === "defense") {
+            if (waitingForBotDelivery(state)) throw new Error("Aguarde a entrega do anúncio deste lance antes de preparar a defesa.");
             if (!state.pendingAction || !state.pendingControllerId || !state.pendingSide)
                 throw new Error("Não há oposição aguardando sua defesa.");
             if (
@@ -184,6 +181,7 @@ export async function announceStreetDefenseRoll(
         state = match ? streetStateOf(match) : null;
     if (!state?.pendingAction || !state.pendingSide || !state.pendingControllerId)
         throw new Error("Este lance não está mais aguardando defesa.");
+    if (waitingForBotDelivery(state)) throw new Error("Aguarde a entrega do anúncio deste lance antes de preparar a defesa.");
     const npcId = state.pendingDefenderId?.startsWith("npc:") ? state.pendingDefenderId : null;
     if (npcId && !selectedActor()) {
         if (!canControl(state, i.user.id, npcId)) throw new Error("Este NPC aguarda seu narrador ou substituição pelo capitão.");

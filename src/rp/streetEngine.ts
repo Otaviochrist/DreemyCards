@@ -98,7 +98,8 @@ function positionScore(position: RpPosition, sector: number): number {
     return position === "p" ? 100 : position === "mc" ? 70 : position === "ca" ? 60 : 0;
 }
 
-export function oppositionAttr(action: StreetAction): RpAttr | null {
+export function oppositionAttr(action: StreetAction, state?: MatchState): RpAttr | null {
+    if (state?.deadBall === "fk" && action.kind === "pass") return null;
     if (action.kind === "pass" || action.kind === "dribble" || action.kind === "shot") return "desarme";
     if (action.kind === "headerSave") return "defesaGk";
     if (action.kind === "header") return "cabeceio";
@@ -137,8 +138,7 @@ export function streetDefenderFor(
 
 /** Who answers the attack: shots face a line defender first, never the keeper (he saves afterwards). */
 export function streetDefenderForAction(state: StreetMatchState, sheets: SheetView[], action: StreetAction): StreetController | null {
-    if (state.deadBall === "fk" && action.kind === "pass") return null;
-    const attr = oppositionAttr(action);
+    const attr = oppositionAttr(action, state);
     return attr ? streetDefenderFor(state, sheets, attr, action.kind === "shot") : null;
 }
 
@@ -241,7 +241,16 @@ export function clearPending(state: StreetMatchState): StreetMatchState {
     };
 }
 
+export function waitingForBotDelivery(state: StreetMatchState): boolean {
+    return (
+        state.botDelivery?.status === "pending" &&
+        state.botDelivery.pendingSince !== undefined &&
+        state.botDelivery.pendingSince === state.pendingSince
+    );
+}
+
 export function pendingAge(state: StreetMatchState, now = Date.now()): number {
+    if (waitingForBotDelivery(state)) return 0;
     return state.pendingSince === null ? 0 : now - state.pendingSince;
 }
 

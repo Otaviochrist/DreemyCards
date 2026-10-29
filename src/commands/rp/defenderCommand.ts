@@ -35,6 +35,6 @@ export default class extends Command {
         if (kind === "ignorar") return replyError(interaction, "Não há chute pendente para ignorar.");
         const result = applyDefend(ctx.state, ctx.sheet, kind);
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

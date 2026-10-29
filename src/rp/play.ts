@@ -37,9 +37,9 @@ export async function persistAndReply(
     liveId: string,
     state: MatchState,
     text: string,
+    before: MatchState,
 ): Promise<unknown> {
     const test = getRpTest(interaction.guildId, interaction.user.id);
-    const before = isRpTestId(liveId) ? test?.state : (await liveForUser(client, interaction.user.id))?.state;
     const sheet = isRpTestId(liveId) ? test?.sheet : await loadSheetView(client, interaction.user.id);
     const action = actionFromInteraction(interaction);
     const content =
@@ -59,7 +59,7 @@ export async function persistAndReply(
             const roster = live ? await client.prisma.dreemyrp_members.findMany({ where: { clubId: live.clubId, leftAt: null } }) : [];
             state.legacySettlement = { completed: false, players: roster.map((m) => m.discordId) };
         }
-        await saveMatch(client, liveId, state);
+        await saveMatch(client, liveId, state, before);
         if (state.phase === "ended") await finishMatch(client, liveId, state);
     }
     if (interaction.deferred || interaction.replied)

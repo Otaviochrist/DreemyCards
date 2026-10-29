@@ -36,6 +36,6 @@ export default class extends Command {
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "dribble", dribble: kind });
         const result = applyDribble(ctx.state, ctx.sheet, kind);
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

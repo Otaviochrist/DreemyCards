@@ -22,6 +22,6 @@ export default class extends Command {
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "run" });
         const result = applyRun(ctx.state, ctx.sheet);
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

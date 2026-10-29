@@ -74,11 +74,11 @@ export default class extends Command {
             }
             const result = applyKeeperAngle(ctx.state, ctx.sheet, actionRandom);
             if (!result.ok) return replyError(interaction, result.error);
-            return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+            return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
         }
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "setPiece", piece: "gkLaunch" });
         const result = applySetPiece(ctx.state, ctx.sheet, "gkLaunch");
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

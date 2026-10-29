@@ -48,6 +48,6 @@ export default class extends Command {
             target ? { kind: "sheet", sheetId: target.id, controllerId: target.discordId } : null,
         );
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

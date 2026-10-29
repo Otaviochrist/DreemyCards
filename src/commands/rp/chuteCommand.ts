@@ -29,6 +29,6 @@ export default class extends Command {
         if (isStreetLiveId(ctx.liveId)) return streetAct(client, interaction, ctx.liveId, { kind: "shot", placed });
         const result = applyShot(ctx.state, ctx.sheet, placed, false, undefined, null, "npc");
         if (!result.ok) return replyError(interaction, result.error);
-        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text);
+        return persistAndReply(client, interaction, ctx.liveId, result.state, result.text, ctx.state);
     }
 }

@@ -1,3 +1,4 @@
+import { gameFingerprint, preservePublication } from "./stateRevision";
 import { financialTransaction } from "../economy/wallet";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { dreemyrp_sheets } from "@prisma/client";
@@ -111,15 +112,23 @@ export async function clubRoster(client: DreemyClient, clubId: string) {
     return client.prisma.dreemyrp_members.findMany({ where: { clubId, leftAt: null } });
 }
 
-export async function saveMatch(client: DreemyClient, liveId: string, state: MatchState) {
+export async function saveMatch(client: DreemyClient, liveId: string, state: MatchState, before: MatchState) {
     if (isStreetLiveId(liveId)) {
         await saveStreetState(client, rawStreetId(liveId), state as StreetMatchState);
         return;
     }
-    await client.prisma.dreemyrp_lives.update({
-        where: { uuid: liveId },
-        data: { state: state as unknown as InputJsonValue },
-    });
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const current = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
+        if (!current || gameFingerprint(current.state as MatchState) !== gameFingerprint(before))
+            throw new Error("O jogo mudou enquanto o lance era preparado. Confira o status e envie o comando novamente.");
+        const merged = preservePublication(state, current.state as MatchState);
+        const saved = await client.prisma.dreemyrp_lives.updateMany({
+            where: { uuid: liveId, updatedAt: current.updatedAt },
+            data: { state: merged as unknown as InputJsonValue },
+        });
+        if (saved.count) return;
+    }
+    throw new Error("Muitas atualizações ao mesmo tempo. Confira o status e envie o comando novamente.");
 }
 
 export function parseState(json: unknown): MatchState {

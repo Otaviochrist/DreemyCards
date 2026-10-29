@@ -17,6 +17,7 @@ import { replyError } from "../ui/theme";
 import { loadSheetView } from "./play";
 import { mutateStreetMatch, rawStreetId, streetMatchById, streetStateOf, type StreetMatchRow } from "./streetMatch";
 import {
+    waitingForBotDelivery,
     clearPending,
     engineLine,
     fromSideView,
@@ -118,7 +119,13 @@ function scheduleTimers(client: DreemyClient, uuid: string, state: StreetMatchSt
 async function offerRollover(client: DreemyClient, uuid: string): Promise<void> {
     const result = await mutateStreetMatch(client, uuid, "live", (row) => {
         const state = streetStateOf(row);
-        if (!state?.pendingControllerId || state.rolloverOffered || state.pendingDefenderId?.startsWith("npc:")) return "skip";
+        if (
+            !state?.pendingControllerId ||
+            waitingForBotDelivery(state) ||
+            state.rolloverOffered ||
+            state.pendingDefenderId?.startsWith("npc:")
+        )
+            return "skip";
         return statePatch({ ...state, rolloverOffered: true });
     });
     if (!result.ok) return;
@@ -150,6 +157,8 @@ export async function resolvePending(
     if (!state?.pendingAction || !state.pendingControllerId || state.pendingSide === null) {
         return { ok: false, error: "Não há lance aguardando defesa." };
     }
+    if (waitingForBotDelivery(state))
+        return { ok: false, error: "O anúncio deste lance ainda está sendo entregue. Aguarde a mensagem da defesa." };
     const characterId = actingId(rollerId);
     const npcDefense = state.pendingDefenderId?.startsWith("npc:") === true;
     const team = activeHumans(state, state.pendingSide);
@@ -276,7 +285,7 @@ export async function resolvePending(
 
 export async function settleIfOverdue(client: DreemyClient, row: StreetMatchRow): Promise<void> {
     const state = streetStateOf(row);
-    if (!state?.pendingControllerId) return;
+    if (!state?.pendingControllerId || waitingForBotDelivery(state)) return;
     if (!timers.has(row.uuid) && !state.rolloverOffered) scheduleTimers(client, row.uuid, state);
 }
 
@@ -340,7 +349,7 @@ export async function streetAct(
     const check = runStreetAction(actionView, sheet, action, () => 0.5, null, false, target);
     if (!check.ok) return fail(check.error);
 
-    const attr = oppositionAttr(action);
+    const attr = oppositionAttr(action, state);
     const defender = streetDefenderForAction(rosterState, sheets, action);
     if (defender) {
         const attackSample = actionRandom();

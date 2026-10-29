@@ -35,7 +35,7 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
         // Preserve goal order; later goals wait for the earliest pending notification.
         event = state.overview.events.find((e) => e.goalNotification?.status === "pending");
         const note = event?.goalNotification;
-        if (!event || !note || note.nextAt > Date.now() || (note.claim && Date.now() - note.claim.at < claimMs)) return false;
+        if (!event || !note || !goalPublicationReady(state)) return false;
         token = randomUUID();
         note.claim = { token, at: Date.now() };
         note.attempts++;
@@ -108,6 +108,40 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
         active.delete(key);
     }
 }
+/** The first pending goal controls eligibility and order within a match. */
+export function goalPublicationReady(state: MatchState, now = Date.now()): boolean {
+    if (state.endedReason === "cancelled") return false;
+    const note = state.overview?.events.find((event) => event.goalNotification?.status === "pending")?.goalNotification;
+    return Boolean(note && note.nextAt <= now && (!note.claim || now - note.claim.at >= claimMs));
+}
+
+/** Keyset scan avoids letting delayed/reserved matches consume the entire delivery budget. */
+export async function processGoalQueue(client: DreemyClient, kind: Kind, budget = kind === "street" ? 20 : 10): Promise<void> {
+    let after: string | undefined,
+        attempted = 0;
+    const where = {
+        state: { path: ["overview", "goalNotificationsPending"], equals: true },
+        NOT: { state: { path: ["endedReason"], equals: "cancelled" } },
+    };
+    while (attempted < budget) {
+        const args = { where: { ...where, ...(after ? { uuid: { gt: after } } : {}) }, orderBy: { uuid: "asc" as const }, take: 50 };
+        const rows =
+            kind === "street"
+                ? await client.prisma.dreemyrp_street_matches.findMany({
+                      ...args,
+                      where: { ...args.where, status: { in: ["live", "done"] } },
+                  })
+                : await client.prisma.dreemyrp_lives.findMany(args);
+        if (!rows.length) return;
+        for (const row of rows) {
+            if (!goalPublicationReady(row.state as MatchState)) continue;
+            await publishGoal(client, kind, row.uuid);
+            if (++attempted >= budget) return;
+        }
+        after = rows[rows.length - 1].uuid;
+        if (rows.length < 50) return;
+    }
+}
 const started = new WeakSet<DreemyClient>();
 export function startGoalPublisher(client: DreemyClient): void {
     if (started.has(client)) return;
@@ -117,18 +151,8 @@ export function startGoalPublisher(client: DreemyClient): void {
         if (busy) return;
         busy = true;
         try {
-            const where = {
-                state: { path: ["overview", "goalNotificationsPending"], equals: true },
-                NOT: { state: { path: ["endedReason"], equals: "cancelled" } },
-            };
-            const rows = await client.prisma.dreemyrp_street_matches.findMany({
-                where: { ...where, status: { in: ["live", "done"] } },
-                orderBy: { updatedAt: "asc" },
-                take: 20,
-            });
-            for (const row of rows) await publishGoal(client, "street", row.uuid);
-            const old = await client.prisma.dreemyrp_lives.findMany({ where, orderBy: { updatedAt: "asc" }, take: 10 });
-            for (const row of old) await publishGoal(client, "legacy", row.uuid);
+            await processGoalQueue(client, "street");
+            await processGoalQueue(client, "legacy");
         } catch (error) {
             console.error("[gol] Falha no ciclo:", error instanceof Error ? error.message : error);
         } finally {

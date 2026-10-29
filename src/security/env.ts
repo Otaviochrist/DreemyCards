@@ -22,7 +22,7 @@ export function validateRuntimeEnvironment(): { token: string; databaseUrl: stri
 
 export function validateDeployEnvironment(): { token: string; clientId: string; guildId?: string } {
     const token = process.env.DISCORD_TOKEN ?? process.env.MAIN_TOKEN;
-    const clientId = process.env.DISCORD_CLIENT_ID;
+    const clientId = process.env.DISCORD_CLIENT_ID?.trim();
     const guildId = process.env.DISCORD_GUILD_ID?.trim() || undefined;
 
     if (!isNonEmpty(token)) {
@@ -30,6 +30,9 @@ export function validateDeployEnvironment(): { token: string; clientId: string; 
     }
     if (!isNonEmpty(clientId)) {
         throw new Error("Falta a variável de ambiente DISCORD_CLIENT_ID para deploy.");
+    }
+    if (!/^\d{10,20}$/.test(clientId)) {
+        throw new Error("DISCORD_CLIENT_ID deve ser o ID numérico da aplicação no Discord Developer Portal.");
     }
     if (guildId !== undefined && !/^\d{10,}$/.test(guildId)) {
         throw new Error("DISCORD_GUILD_ID deve ser um identificador válido de servidor Discord.");

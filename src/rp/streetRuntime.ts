@@ -1,21 +1,26 @@
-import { safeRpMentions } from "../security/rpMentions";
+import { randomUUID } from "node:crypto";
+import { publishBotDelivery } from "./botDelivery";
 import { recoverMatchEffects } from "./settlement";
 import { activeHumans } from "./streetRoster";
 import { sideInPossession } from "./streetEngine";
 import type DreemyClient from "../client";
 import type { Prisma } from "@prisma/client";
-import { rpActionMessage } from "./actionUi";
 import { loadSheetView } from "./play";
 import { advanceBotAction, BOT_ACTION_MS } from "./streetBots";
 import { mutateStreetMatch, streetStateOf } from "./streetMatch";
-import { oppositionAttr } from "./streetEngine";
-import { defenseButtons, settleIfOverdue } from "./streetPlay";
-import type { SheetView } from "./types";
+import { settleIfOverdue } from "./streetPlay";
+import type { SheetView, StreetMatchState } from "./types";
 
 const started = new WeakSet<DreemyClient>();
 export async function advanceFriendlyBots(client: DreemyClient, uuid: string): Promise<void> {
     const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid } });
-    if (!row || row.status !== "live" || row.competitionFixtureId) return;
+    if (!row || !["live", "done"].includes(row.status) || row.competitionFixtureId) return;
+    const pendingDelivery = streetStateOf(row)?.botDelivery;
+    if (pendingDelivery?.status === "pending") {
+        await publishBotDelivery(client, uuid);
+        return;
+    }
+    if (row.status !== "live") return;
     await settleIfOverdue(client, row);
     const state = streetStateOf(row);
     if (
@@ -30,45 +35,27 @@ export async function advanceFriendlyBots(client: DreemyClient, uuid: string): P
         : (await Promise.all([...state.homePlayers, ...state.awayPlayers].map((id) => loadSheetView(client, id)))).filter(
               (s): s is SheetView => s !== null,
           );
-    let text = "";
     const saved = await mutateStreetMatch(client, uuid, "live", (current) => {
         const latest = streetStateOf(current);
         if (!latest) return "Partida indisponível.";
         const result = advanceBotAction(latest, sheets);
         if (!result) return "Nenhuma ação automática pendente.";
-        text = result.text;
-        return { state: result.state as unknown as Prisma.InputJsonValue, status: result.state.phase === "ended" ? "done" : "live" };
+        const next: StreetMatchState = {
+            ...result.state,
+            botDelivery: {
+                id: randomUUID(),
+                text: result.text,
+                status: "pending",
+                createdAt: Date.now(),
+                attempts: 0,
+                nextAt: 0,
+                ...(result.state.pendingAction && result.state.pendingSince !== null ? { pendingSince: result.state.pendingSince } : {}),
+            },
+        };
+        return { state: next as unknown as Prisma.InputJsonValue, status: next.phase === "ended" ? "done" : "live" };
     });
     if (!saved.ok) return;
-    const after = streetStateOf(saved.row)!;
-    const channel = row.channelId ? await client.channels.fetch(row.channelId).catch(() => null) : null;
-    if (channel?.isSendable()) {
-        const message = await channel.send({
-            ...rpActionMessage(text),
-            components: after.pendingAction
-                ? [
-                      defenseButtons(
-                          uuid,
-                          oppositionAttr(after.pendingAction.action) ?? undefined,
-                          after.pendingAction.action.kind === "shot",
-                      ),
-                  ]
-                : [],
-            allowedMentions: safeRpMentions(after.pendingControllerId),
-        });
-        if (after.pendingAction)
-            await mutateStreetMatch(client, uuid, "live", (current) => {
-                const latest = streetStateOf(current);
-                if (!latest?.pendingAction || latest.pendingSince !== after.pendingSince) return "Lance já resolvido.";
-                return {
-                    state: {
-                        ...latest,
-                        pendingAction: { ...latest.pendingAction, messageId: message.id, channelId: row.channelId! },
-                    } as unknown as Prisma.InputJsonValue,
-                };
-            });
-    }
-    await settleIfOverdue(client, saved.row);
+    await publishBotDelivery(client, uuid);
 }
 export function startStreetBots(client: DreemyClient): void {
     if (started.has(client)) return;
@@ -79,7 +66,12 @@ export function startStreetBots(client: DreemyClient): void {
         busy = true;
         try {
             await recoverMatchEffects(client);
-            const rows = await client.prisma.dreemyrp_street_matches.findMany({ where: { status: "live", competitionFixtureId: null } });
+            const rows = await client.prisma.dreemyrp_street_matches.findMany({
+                where: {
+                    competitionFixtureId: null,
+                    OR: [{ status: "live" }, { status: "done", state: { path: ["botDelivery", "status"], equals: "pending" } }],
+                },
+            });
             for (const row of rows) {
                 try {
                     await advanceFriendlyBots(client, row.uuid);

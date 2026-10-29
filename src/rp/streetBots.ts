@@ -62,7 +62,7 @@ export function advanceBotAction(
     if (passingAction(action) && target) action = { ...action, targetId: target.discordId };
     const rawView = toSideView(state, side);
     const view = passingAction(action) && target && target.id !== sheet.id ? { ...rawView, lastActorKey: null } : rawView;
-    const attr = oppositionAttr(action);
+    const attr = oppositionAttr(action, state);
     const defender = streetDefenderForAction(state, sheets, action);
     if (defender) {
         const check = runStreetAction(view, sheet, action, () => 0.5, defender.sheet, false, target, true);

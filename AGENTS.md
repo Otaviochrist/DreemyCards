@@ -2,7 +2,7 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-10-23 (`/clube` virou painel sem subcomandos; `npm run deploy` registra em todos os servidores do bot).
+> Última revisão: 2026-10-29 — correções da auditoria PvP/PvE. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3 e 12.
 
 ---
 
@@ -18,7 +18,7 @@
 | Testes                 | Jest 30 + ts-jest                                                                                                                                     | `package.json`, `jest.config.js`, `tests/`                    |
 | Rate limit distribuído | Redis opcional via ioredis; fallback em memória                                                                                                       | `src/security/rateLimit.redis.ts`, `src/security/env.ts`      |
 | Lint/format            | ESLint flat config (typescript-eslint + eslint-config-prettier), Prettier 3                                                                           | `eslint.config.mjs`, `.prettierrc.json`                       |
-| PaaS                   | **SquareCloud** (manifest `squarecloud.app`: 128 MB, `BUILD=npm install && npm run build`, `START=npm start`, display name `DreemyChampionsRoleplay`) | `squarecloud.app`                                             |
+| PaaS | SquareCloud ou outro host Node 24. Confirmar memória e comandos no manifesto do repositório efetivamente implantado; este snapshot não contém `squarecloud.app`. Meta discutida: 1 GB, sem capacidade máxima garantida. | Configuração da instalação de produção |
 | CI                     | GitHub Actions (push em `main` + PR)                                                                                                                  | `.github/workflows/ci.yml`                                    |
 
 Não há monorepo, Docker, Kotlin/etc. Projeto single-package.
@@ -44,7 +44,7 @@ Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM nem lê
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                              | `tsx watch src/index.ts` (roda `.ts` direto)                                                                                                        |
 | `npm run build`                                                            | Exige Node ≥ 24 (`scripts/require-node24.cjs`) + Prisma generate + remover JS obsoleto sem fonte + tsc → `dist/`                                    |
-| `npm start`                                                                | `node dist/index.js`                                                                                                                                |
+| `npm start`                                                                | `node scripts/require-node24.cjs && node dist/index.js` |
 | `npm run deploy`                                                           | re-registra os slash commands no Discord (rodar após mudar qualquer `buildCommand`)                                                                 |
 | `npm run prisma:push`                                                      | `node scripts/prisma-push.cjs` (usa Prisma db push; endpoint direto no Neon) — **o projeto não usa migrations**; schema novo exige db push no banco |
 | `npm run seed:test-players` / `seed:test-match`                            | popula catálogo de teste (linha `fdc="1"`) e uma partida de teste                                                                                   |
@@ -109,7 +109,7 @@ src/
     theme.ts               # BRAND, COLORS, MESSAGES, replyError/replySceneError/replySuccess, formatMoney
     canvas.ts / lineupImage.ts / fichaBanner.ts  # geração de imagens; o painel da ficha usa asset próprio
 scripts/                   # seeds e squads de teste
-tests/                     # 9 arquivos de suite Jest
+tests/                     # suítes Jest; consulte npm test e a seção12 para o inventário atual
 brand/                     # conceitos de logo (SVG/PNG) — não afeta o código
 docs/                      # documentação; docs/codebase/ tem mapas detalhados
 ```
@@ -164,7 +164,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 - **Ficha** (`dreemyrp_sheets`): atributos d12 (12 → 17), `trained` (≤ 3 slots), `skillId` (`RP_SKILLS`), `fintas` (2–4★ por rolagem d12 na criação), XP de partidas (+1 por jogo oficial, sem teto diário) e XP de treino (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, ou +1 jogo de lesão em 1/200); cada aumento de dado custa 5 XP e preserva o excedente. Inclui lesões e `stats` JSON (guarda também o "look": `bannerUrl` https + `embedColor`, editáveis pelo botão "Visual"). `dailyTrainingDay` guarda o último dia treinado.
 - **Clubes** (`dreemyrp_clubs` + `dreemyrp_members`): nome único (Série A), `ownerId`, `npcConst`; membros com `role` (owner/player) e `leftAt` (saída).
-- **Partidas PvE**: staff agenda pelo painel `/admin` (ação "Agendar jogo") → `dreemyrp_fixtures` (status `open`) → dono do clube faz `/partida iniciar` → `dreemyrp_lives` (1 por fixture) com `state` JSON (`MatchState`).
+- **Partidas PvE atuais:** staff agenda pelo painel `/admin` → dono inicia `/partida iniciar` → motor compartilhado em `dreemyrp_street_matches`, com ponte de compatibilidade em `dreemyrp_lives`. Jogos legados existentes mantêm controle de revisão no saveMatch; não salvar snapshots antigos sem comparar a revisão original.
 - **Amistoso de rua (PvP)**: `dreemyrp_street_matches` (status `lobby` → `live` → `done`/`cancelled`); lobby com convites e botões `street:*`; `STREET_SIDE_MAX` vagas por lado, sobras = NPC; `liveForUser` faz o bridge: live de rua tem `liveId` prefixado (`isStreetLiveId`/`rawStreetId` em `streetMatch.ts`) e é persistida em `street_matches.state` em vez de `lives`.
 - **Motor do jogo** (`engine.ts` + `matchState.ts` + `dice.ts` + `templates.ts`):
     - 21 ações ofensivas por tempo, setores 1–7 (chute válido em 5/6/7; colocado só no 5), kickoff no setor 4
@@ -203,13 +203,13 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 12. Testes e CI
 
-- Jest 30 com ts-jest (`tsconfig.test.json`); `tests/` contém 9 arquivos de suite: `rp-engine`, `street-engine`, `matchController`, `economy`, `formation`, `players`, `security`, `ficha-hub`, `club-economy`. Última execução em 2026-10-13: 89 testes aprovados após os ajustes finais descritos no plano.
+- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. A validação desta correção em 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
 - Motor é **puro**: funções recebem `random: () => number` para testes determinísticos.
 - CI (`.github/workflows/ci.yml`): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `test`.
 
 ## 13. Deploy (produção)
 
-- **SquareCloud** (`squarecloud.app`): build `npm install && npm run build`, start `npm start`, 128 MB.
+- **Hospedagem:** confirmar o manifesto real antes do deploy. Este snapshot não contém `squarecloud.app`; referências históricas a128MB não comprovam a memória da instância atual. A configuração discutida é1GB. Os scripts atuais de build/start estão no package.json; não alterar a memória de produção apenas pela documentação antiga.
 - Fluxo após mudanças: `git pull` → (se mudou o schema) `npm run prisma:push` no ambiente com o `DATABASE_URL` correto → `npm run build` → reiniciar → `npm run deploy` quando mudar a definição de um slash command (nome, subcomando ou opção). Menu interno de `/ficha` e de `/clube` não exige novo registro. `build` e `start` recusam Node abaixo de 24.
 
 ## 14. Cuidados antes de mexer
@@ -298,3 +298,13 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - `assertFreeForMatch` valida no mesmo Serializable da criação/entrada e usa advisory lock transacional por DiscordID (ordem estável), incluindo iniciação de jogos agendados e competições. `mutateStreetMatch` verifica novos participantes antes de gravar a alteração, na mesma transação: cobre aceite de convite de jogador/narrador. Nenhuma atribuição anterior é removida automaticamente.
 - `busyElsewhere` e `liveStreetMatchFor` agora reconhecem narração manual. `chooseActor` ignora estados encerrados; vínculos múltiplos antigos recebem mensagem privada com IDs e orientação para remover a atribuição extra, sem permitir escolher entre jogos ativos. Nenhum reset ou alteração de dados do banco executado nesta correção.
 - Ativação: build e reinício, sem mudança de schema ou slash commands.
+
+
+## Correções da auditoria de partidas — 29/10/2026
+
+- Oposição depende da ação e da bola parada: passe na cobrança de falta não exige defensor. `oppositionAttr(action, state)` é usado pela seleção de defesa e pela automação; não duplicar a exceção apenas em um chamador.
+- `saveMatch` legado recebe o estado original, compara a revisão semântica e usa CAS por updatedAt. Retenta somente a persistência quando a concorrência foi de entrega; não rerrola o motor para resolver conflito. Confirmações de publicação são preservadas.
+- Ataques automáticos guardam `botDelivery` no JSON junto do lance. O worker recupera anúncio pendente sem rerrolar; inicia a janela da defesa após confirmar a entrega e reconcilia o envio quando perde a confirmação. Pendências novas não entregues não podem ser respondidas ou vencer o prazo.
+- Fila de comemorações percorre páginas em ordem estável de UUID e aplica elegibilidade antes de consumir o lote de envio. A ordem dos gols dentro da partida é preservada.
+- DISCORD_CLIENT_ID é normalizado e validado como identificador numérico antes de chamar o Discord.
+- Sem alteração de schema ou regras de premiação. Build e reinício ativam estas correções; deploy só é necessário se ainda faltam as novas opções de /goleiro e /defender dos pacotes anteriores.
