@@ -177,3 +177,27 @@ Documento de continuidade da implementação autorizada por Otavio. Deve ser atu
 **Limites e decisões preservadas:** máximo teórico R$685.000 de salários/semana se os vinte clubes ocuparem todo o teto. Temporada não tem limite automático de duração: controle de emissão é responsabilidade da staff, conforme decisão aprovada. Campeonatos, tabela, bilheteria e prêmios continuam fora desta versão.
 
 **Continuidade:** `AGENTS.md` atualizado com boot, carteira, cooldown, scripts e resultados finais. Nenhum novo reset, novo aporte, abertura de temporada, deploy Discord ou reinício foi executado nesta retomada. Publicação/reinício não foram verificados ao vivo.
+
+## Pendente — adequar economia ao sistema de transferências aprovado (2026-10-30)
+
+O usuário pediu registrar estas regras para uma futura revisão e adequação da economia. São decisões de produto; ainda não foi verificado se o código atual atende a cada uma. Nesta etapa houve somente documentação, sem alteração de contratos, saldos, temporadas, janelas ou serviços.
+
+### Regras aprovadas
+
+- Duas janelas por temporada: meio do ano da18ª até a21ª rodada; final do ano da última partida da temporada até a3ª partida da temporada seguinte.
+- Capitães podem rescindir contratos desde que apresentem motivo plausível.
+- Jogador pode solicitar saída após completar10 partidas pelo clube; antes disso, somente com janela de transferências aberta.
+- Com janela fechada, não permitir rescisão antes de10 partidas nem empréstimos.
+- Cada jogador pode trocar de clube no máximo3 vezes por temporada, respeitando as condições anteriores.
+- Outro clube interessado paga125% do valor do jogador para realizar a rescisão. Pagamento também respeita janela, quantidade de partidas e limite de trocas.
+
+### Revisão necessária antes de implementar
+
+- Comparar com src/economy/clubs.ts, configurações financeiras, contratos/ofertas, painel /clube, temporada e calendário de competições; não presumir que o sistema atual já está ajustado.
+- Definir como calcular o valor do jogador (base dos125%) e o destinatário/distribuição da rescisão, conciliando com a regra atual de80% ao vendedor e20% de reserva. Não aplicar125% ao salário ou a outro valor sem decisão explícita.
+- Definir quais partidas contam para as10, como contar e reiniciar vínculo, e quais movimentações consomem as3 trocas (saída voluntária, dispensa, empréstimo/retorno, clube inicial).
+- Esclarecer aplicação do mínimo de10 partidas à rescisão pelo capitão, pois o texto também autoriza dispensa com motivo plausível.
+- Definir calendário de referência para clubes em várias competições e temporadas com número diferente de rodadas; não abrir/fechar automaticamente a janela com base numa competição arbitrária.
+- Esclarecer início da segunda janela quando a temporada financeira já encerrou, abrangência na temporada seguinte e operações permitidas fora da janela após10 partidas.
+- Definir regras de empréstimos: duração, salário, taxa, vagas, retorno e consentimentos. O texto aprovado proíbe empréstimos com janela fechada, mas não especifica todo o funcionamento.
+- Preservar carteira pessoal separada da verba do clube, tetos salariais, consentimentos, ledger/auditoria e idempotência. Nenhum reset de economia foi autorizado por este pedido.

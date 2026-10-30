@@ -1,0 +1,154 @@
+{
+  "illustrative": true,
+  "results": [
+    {
+      "file": "normal-summary.png",
+      "ms": 262,
+      "bytes": 211999,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "normal-stats.png",
+      "ms": 145,
+      "bytes": 137925,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "normal-events.png",
+      "ms": 95,
+      "bytes": 98303,
+      "width": 960,
+      "height": 1040
+    },
+    {
+      "file": "empty-summary.png",
+      "ms": 191,
+      "bytes": 197265,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "empty-stats.png",
+      "ms": 140,
+      "bytes": 137777,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "empty-events.png",
+      "ms": 99,
+      "bytes": 69955,
+      "width": 960,
+      "height": 1040
+    },
+    {
+      "file": "missing-summary.png",
+      "ms": 181,
+      "bytes": 181393,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "missing-stats.png",
+      "ms": 125,
+      "bytes": 117985,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "missing-events.png",
+      "ms": 86,
+      "bytes": 70083,
+      "width": 960,
+      "height": 1040
+    },
+    {
+      "file": "long-summary.png",
+      "ms": 248,
+      "bytes": 235829,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "long-stats.png",
+      "ms": 140,
+      "bytes": 149429,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "long-events.png",
+      "ms": 109,
+      "bytes": 130235,
+      "width": 960,
+      "height": 1040
+    },
+    {
+      "file": "many-summary.png",
+      "ms": 244,
+      "bytes": 268331,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "many-stats.png",
+      "ms": 139,
+      "bytes": 138217,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "many-events.png",
+      "ms": 179,
+      "bytes": 180010,
+      "width": 960,
+      "height": 1860
+    },
+    {
+      "file": "extra-summary.png",
+      "ms": 213,
+      "bytes": 218867,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "extra-stats.png",
+      "ms": 135,
+      "bytes": 141309,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "extra-events.png",
+      "ms": 93,
+      "bytes": 101913,
+      "width": 960,
+      "height": 1040
+    },
+    {
+      "file": "longMany-summary.png",
+      "ms": 247,
+      "bytes": 370123,
+      "width": 1600,
+      "height": 1320
+    },
+    {
+      "file": "longMany-stats.png",
+      "ms": 142,
+      "bytes": 149429,
+      "width": 960,
+      "height": 1480
+    },
+    {
+      "file": "longMany-events.png",
+      "ms": 214,
+      "bytes": 372762,
+      "width": 960,
+      "height": 1860
+    }
+  ],
+  "warmMs": 0.27,
+  "rssMB": 238.8
+}

@@ -20,7 +20,7 @@ it("renders a standalone PNG with local crests, and handles an empty match", asy
     const buffer = await matchMomentum(s, true);
     const image = await loadImage(buffer);
     expect(image.width).toBe(1600);
-    expect(image.height).toBe(1162);
+    expect(image.height).toBe(1320);
     expect(buffer.length).toBeGreaterThan(5000);
 });
 it("paginates a high-scoring match without clipping events or shrinking the font", async () => {

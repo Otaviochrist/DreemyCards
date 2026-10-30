@@ -14,11 +14,15 @@ O histórico é salvo no JSON da partida, junto do resultado da ação. Intenç�
 
 ## Momentum e visual
 
-Imagem PNG de 1200 × 760, gerada pelo Canvas já usado no projeto. Casa fica acima da linha, Fora abaixo. Os escudos usam a URL congelada na escalação ou o catálogo local; as cores são extraídas dos pixels, com ajuste de luminosidade para diferenciar tons parecidos. Amistosos sem identidade de clube usam Casa/Fora com identificadores e cores padrão. O logo vem de `assets/dreemy-logo.png`.
+O produto é um PNG publicado no Discord, renderizado com o Canvas existente. O resumo mede **1600 × 1320**; Estatísticas usa **960 × 1480**; Eventos usa **960 × 1040–1860**, com altura adaptada à quantidade de eventos (até oito por página). As abas mantêm seus contratos de interação. As versões verticais melhoram a leitura no celular; uma imagem não possui responsividade de página web. O conteúdo também está disponível em texto e os anexos recebem descrição alternativa.
 
-O eixo representa a sequência de ações, com separação dos períodos; não inventa minutos. A pressão estima ameaça recente, separada da posse: base 3; passe completo/corrida bem-sucedida 9; drible vencido 14; finalização 22; +5 por setor avançado e +4 por setor a partir do quinto. A pressão anterior do time pesa 0,62 e a adversária 0,5. Perda da bola sem gol aplica fator 0,45. O valor do gráfico é a diferença das duas pressões, limitada por uma escala de 100. Os pesos podem ser recalibrados em `matchOverview.ts`.
+A identidade usa azul-marinho, superfícies azuis profundas, amarelo Dreemy e cores contextuais dos clubes. Mantém `assets/dreemy-logo.png`, escudos proporcionais e fallback local. A fonte Barlow Condensed SemiBold é distribuída localmente com licença OFL; Noto Sans continua no corpo. Tokens e dimensões ficam em `src/ui/overviewTheme.ts`; apresentação pura, desenho, assets, gráfico e composição estão separados em módulos `overview*`. A fachada `matchMomentum.ts` mantém os exports anteriores.
 
-Gols e cartões aparecem no lado do respectivo time; a cruz indica lesão no pós-jogo. A disputa de pênaltis fica nos eventos e no placar separado, sem gerar barras de pressão ou estatísticas de finalização do tempo de jogo.
+O eixo representa a sequência registrada, com separação dos períodos, sem inventar minutos. A fórmula existente em `matchOverview.ts` não foi alterada: finalização pesa 12, mais 18 no alvo, 12 por gol e 3 por setor além do quarto; drible mantido pesa 12 mais 3 por setor perigoso; corrida mantida pesa 6 mais 4 por avanço e 2 por setor perigoso; passe completo pesa 1 mais 3 por avanço e 2 por setor perigoso. A pressão anterior do time pesa 0,55 e a adversária 0,3; perda sem gol/finalização aplica 0,15. Reinicia nos períodos, após gol e tiro de meta. O gráfico usa a diferença limitada a ±100, agregando séries densas em até 280 barras.
+
+Gols e cartões são associados à sequência efetivamente registrada e ao lado do time. Lesões pós-jogo e cobranças da disputa ficam na lista de eventos, sem inventar pontos no gráfico. Pênaltis aparecem separados do placar principal. Sem tentativas, a taxa mostra “Sem tentativas”; sem dados, mostra indisponibilidade. Não calcula xG, minutos reais ou posse por tempo a partir de ações.
+
+O cache de PNG continua limitado a 16 imagens/16 MB, com renderização serializada. Inclui a visualização e o contexto da partida na chave, sem invalidar por campos internos de entrega. Não é garantia de capacidade de produção.
 
 ## Persistência e publicação
 
@@ -28,8 +32,10 @@ A mensagem publicada e os botões consultam a partida persistida. Troca de narra
 
 Partidas antigas não têm histórico retroativo. Se o acompanhamento começar com o jogo em andamento, o overview sinaliza registro parcial. O fluxo avulso antigo de `/partida iniciar` também sinaliza registro parcial, pois ainda não fornece a sequência completa das ações adversárias; seus números representam apenas o que foi registrado. A coleta completa funciona no motor de amistosos e competições. Resultados administrativos e simulações por placar não recebem uma linha do tempo inventada.
 
-## Instalação e teste
+## Ativação e teste
 
-Com Node 24 e dependências instaladas, extraia o pacote e, no terminal dentro de DreemyCards, rode `node "CAMINHO/overview-rp/instalar.cjs" --check`. Se compatível, repita sem `--check`. O instalador aceita as bases anteriores reconhecidas com ou sem a atualização de narradores, guarda backup e faz o build. Arquivos desconhecidos são recusados antes da escrita. Assets existentes são preservados. Reinicie a instância existente; não é necessário registrar slash commands novamente.
+Com Node 24, execute `npm run check`, `npm run format:check` e `npm run build`. Reinicie a instância existente para ativar os arquivos compilados. Esta alteração não muda schema nem definição de slash commands; não exige `prisma:push` ou novo registro de comandos.
 
-Teste uma partida nova. Complete um passe, domine e finalize; confira gol e assistência. Faça uma perda de bola e verifique que o passe anterior não gera assistência no próximo ataque. Confira os lados, cartões e números nas três abas ao terminar. Reinicie o bot antes de terminar outra partida para verificar persistência. A imagem `overview-preview.png` do pacote usa dados ilustrativos e não representa um jogo real.
+Para gerar cenários locais sem banco ou Discord: `node -r tsx/cjs scripts/preview-overview.ts`. As imagens em `docs/previews/overview-premium/` usam dados ilustrativos. O relatório de continuidade está em `plan/feature-overview-premium-v1.md`; a validação está em `docs/overview-premium-validacao.md`.
+
+Teste no Discord uma partida nova e confira as três abas, permissões de anexos, paginação e leitura em celular. Confira assistência após passe e sua limpeza após perda de posse. Reinicie antes de terminar outra partida para conferir recuperação. Essa verificação operacional não foi executada pelo agente nesta entrega.

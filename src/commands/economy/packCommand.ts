@@ -180,7 +180,7 @@ export default class extends Command {
         const message = await interaction.editReply({
             embeds: [packHubEmbed(await walletBalance(client.prisma, interaction.user.id), client)],
             components: [menu],
-            files: [packImage("pack-hub-banner.jpg")],
+            files: [packImage("pack-hub-premium.png")],
         });
 
         collectSelect({

@@ -35,7 +35,7 @@ export function packHubEmbed(saldo: bigint, client: Client): EmbedBuilder {
         .setTitle("⌕﹕📘﹒﹒✧﹐Abertura ⎯ Pack ര")
         .setColor(COLORS.brand)
         .setDescription(description)
-        .setImage("attachment://pack-hub-banner.jpg")
+        .setImage("attachment://pack-hub-premium.png")
         .setFooter(brandFooter(client, "Packs"));
 }
 

@@ -5,14 +5,22 @@ import {
     ButtonBuilder,
     ButtonStyle,
     EmbedBuilder,
+    escapeMarkdown,
     MessageFlags,
     type ButtonInteraction,
 } from "discord.js";
 import type DreemyClient from "../client";
 import { isUserBlacklisted } from "../security/authorization";
-import { matchMomentum, matchSummaryPage, overviewNames } from "../ui/matchMomentum";
+import { matchMomentum, matchDetailPage, overviewNames, overviewPage, summaryPages, OVERVIEW_EVENTS_PER_PAGE } from "../ui/matchMomentum";
 import { characterLabel } from "./narration";
-import { possession } from "./matchOverview";
+import {
+    overviewStatistics,
+    overviewActionDistribution,
+    overviewEventDetails,
+    overviewScore,
+    formatCount,
+} from "../ui/overviewPresentation";
+import { OVERVIEW_THEME } from "../ui/overviewTheme";
 import type { MatchEvent, MatchState } from "./types";
 
 export function overviewReference(kind: OverviewKind, id: string): string {
@@ -48,17 +56,17 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
     const overview = state.overview;
     if (!overview) throw new Error("Esta partida não possui estatísticas registradas.");
     const names = overviewNames(state),
-        pos = possession(overview),
-        eventsPerPage = 8;
-    const pages = Math.max(1, Math.ceil(overview.events.length / eventsPerPage));
-    page = Math.max(0, Math.min(page, pages - 1));
+        pos = overviewActionDistribution(state),
+        eventsPerPage = OVERVIEW_EVENTS_PER_PAGE;
+    const pages = summaryPages(state);
+    page = overviewPage(state, page);
     const shootout = state.competition?.shootout;
     const penalties = shootout
         ? `\nPênaltis: **${shootout.kicks.filter((k) => k.side === "home" && k.scored).length}–${shootout.kicks.filter((k) => k.side === "away" && k.scored).length}**`
         : "";
     const embed = new EmbedBuilder()
         .setTitle(`${names.home} ${state.humanGoals} × ${state.npcGoals} ${names.away}`.slice(0, 256))
-        .setColor(0xe8c56c);
+        .setColor(parseInt(OVERVIEW_THEME.brand.slice(1), 16));
     embed.setFooter({
         text:
             (overview.partial
@@ -67,39 +75,59 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
     });
     const files: AttachmentBuilder[] = [];
     if (tab === "events") {
+        const visible = overview.events.slice(page * eventsPerPage, (page + 1) * eventsPerPage);
+        const eventText = visible
+            .map((event) => {
+                const detail = overviewEventDetails(state, event);
+                return `**${escapeMarkdown(detail.title)} · ${escapeMarkdown(detail.team)}**\n${escapeMarkdown(detail.when)} · ${escapeMarkdown(detail.actor)}${detail.detail ? `\n${escapeMarkdown(detail.detail)}` : ""}`;
+            })
+            .join("\n\n");
         embed.setDescription(
-            `**Eventos em ordem · ${page + 1}/${pages}**${penalties}\nGols, assistências, faltas, cartões e lesões registrados. Use os botões para continuar.`,
+            `**Eventos em ordem · ${page + 1}/${pages}**${penalties}\n\n${eventText || "Nenhum evento registrado."}`.slice(0, 4096),
         );
         embed.setImage("attachment://eventos-partida.png");
-        files.push(new AttachmentBuilder(await matchSummaryPage(state, page), { name: "eventos-partida.png" }));
+        files.push(
+            new AttachmentBuilder(await matchDetailPage(state, "events", page), { name: "eventos-partida.png" }).setDescription(
+                `Eventos da partida ${names.home} × ${names.away}, página ${page + 1}/${pages}. A lista textual está na mensagem.`.slice(
+                    0,
+                    1024,
+                ),
+            ),
+        );
     } else if (tab === "stats") {
-        const a = overview.teams.home,
-            b = overview.teams.away;
+        const data = overviewStatistics(state);
+        const statText = data
+            .map((row) => {
+                const value = (item: typeof row.home) => `${item.primary}${item.secondary ? ` (${item.secondary})` : ""}`;
+                return `> ${row.label}: **${value(row.home)} × ${value(row.away)}**`;
+            })
+            .join("\n");
         embed.setDescription(
-            `**Estatísticas · Casa × Fora**${penalties}\n\n` +
-                [
-                    `Distribuição de ações: **${pos ? `${pos.home}% × ${pos.away}%` : "—"}**`,
-                    `Ações com a bola: **${a.actions} × ${b.actions}**`,
-                    `Finalizações: **${a.shots} × ${b.shots}**`,
-                    `No alvo: **${a.onTarget} × ${b.onTarget}**`,
-                    `Defesas do goleiro: **${a.saves} × ${b.saves}**`,
-                    `Passes certos/tentados: **${a.completedPasses}/${a.passes} × ${b.completedPasses}/${b.passes}**`,
-                    `Dribles certos/tentados: **${a.wonDribbles}/${a.dribbles} × ${b.wonDribbles}/${b.dribbles}**`,
-                    `Recuperações em disputa: **${a.recoveries} × ${b.recoveries}**`,
-                    `Escanteios cobrados: **${a.corners} × ${b.corners}**`,
-                    `Faltas cometidas: **${a.fouls} × ${b.fouls}**`,
-                    `Amarelos: **${a.yellows} × ${b.yellows}**`,
-                    `Vermelhos: **${a.reds} × ${b.reds}**`,
-                ]
-                    .map((line) => `> ${line}`)
-                    .join("\n"),
+            `**Estatísticas · Casa × Fora**${penalties}\n\n> Distribuição de ações: **${pos ? `${pos.home}% × ${pos.away}%` : "—"}**\n> Ações registradas: **${formatCount(overview.teams?.home?.actions)} × ${formatCount(overview.teams?.away?.actions)}**\n${statText}`,
+        );
+        embed.setImage("attachment://estatisticas-partida.png");
+        files.push(
+            new AttachmentBuilder(await matchDetailPage(state, "stats"), { name: "estatisticas-partida.png" }).setDescription(
+                `Comparação de estatísticas de ${names.home} e ${names.away}. Dados também disponíveis em texto na mensagem.`.slice(
+                    0,
+                    1024,
+                ),
+            ),
         );
     } else {
         embed.setDescription(
-            `**Resumo final**${penalties}\nEstatísticas, eventos e Fluxo de Ataque na imagem.\n${pages > 1 ? `Há ${pages} páginas de eventos; use **Eventos** para ver a continuação.` : "Os eventos aparecem em ordem cronológica."}\nO relógio usa tempos e turnos do RP.`,
+            `**Resumo final**${penalties}\nEstatísticas, eventos e Fluxo de Ataque na imagem. No celular, use as abas para leitura ampliada.\n${pages > 1 ? `Há ${pages} páginas de eventos; use **Eventos** para ver a continuação.` : "Os eventos aparecem em ordem cronológica."}\nO relógio usa tempos e turnos do RP.`,
         );
         embed.setImage("attachment://resumo-partida.png");
-        files.push(new AttachmentBuilder(await matchMomentum(state), { name: "resumo-partida.png" }));
+        const score = overviewScore(state);
+        files.push(
+            new AttachmentBuilder(await matchMomentum(state), { name: "resumo-partida.png" }).setDescription(
+                `Resumo: ${names.home} ${score.home} × ${score.away} ${names.away}${score.penalties ? `; pênaltis ${score.penalties}` : ""}. Estatísticas e eventos podem ser consultados nas abas em texto. ${overview.partial ? "Registro parcial." : ""}`.slice(
+                    0,
+                    1024,
+                ),
+            ),
+        );
     }
     const button = (label: string, nextTab: string, index = 0) =>
         new ButtonBuilder()

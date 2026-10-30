@@ -65,10 +65,10 @@ const CHANCES_BRONZE: RarityWeights = [134, 40, 22, 3, 1];
 const CHANCES_PRATA: RarityWeights = [25, 37, 24, 2, 1];
 
 export const PAID_PACKS: Record<PaidPackId, PackDefinition & { price: number }> = {
-    bronze: { label: "Bronze", price: 3_000, count: 3, chances: CHANCES_BRONZE, color: 0xb87333, image: "bronze-pack.png" },
-    prata: { label: "Prata", price: 6_000, count: 3, chances: CHANCES_PRATA, color: 0xa8b0b8, image: "silver-pack.png" },
-    ouro: { label: "Ouro", price: 10_000, count: 4, chances: [15, 34, 34, 4, 2], color: 0xc4a35a, image: "gold-pack.png" },
-    lendario: { label: "Lendário", price: 15_000, count: 5, chances: [0, 37, 50, 10, 3], color: 0x6c5ce7, image: "legendary-pack.png" },
+    bronze: { label: "Bronze", price: 3_000, count: 3, chances: CHANCES_BRONZE, color: 0xb87333, image: "bronze-pack-premium.png" },
+    prata: { label: "Prata", price: 6_000, count: 3, chances: CHANCES_PRATA, color: 0xa8b0b8, image: "silver-pack-premium.png" },
+    ouro: { label: "Ouro", price: 10_000, count: 4, chances: [15, 34, 34, 4, 2], color: 0xc4a35a, image: "gold-pack-premium.png" },
+    lendario: { label: "Lendário", price: 15_000, count: 5, chances: [0, 37, 50, 10, 3], color: 0x6c5ce7, image: "legendary-pack-premium.png" },
 };
 
 export type CooldownField = "obterCooldown" | "dailyCommonCooldown";
@@ -87,7 +87,7 @@ export const DAILY_PACKS: Record<
         count: 3,
         chances: CHANCES_BRONZE,
         color: 0xb87333,
-        image: "bronze-pack.png",
+        image: "bronze-pack-premium.png",
         cooldownField: "dailyCommonCooldown",
         requires: null,
         hint: "grátis a cada 24h",

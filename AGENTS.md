@@ -308,3 +308,15 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - Fila de comemorações percorre páginas em ordem estável de UUID e aplica elegibilidade antes de consumir o lote de envio. A ordem dos gols dentro da partida é preservada.
 - DISCORD_CLIENT_ID é normalizado e validado como identificador numérico antes de chamar o Discord.
 - Sem alteração de schema ou regras de premiação. Build e reinício ativam estas correções; deploy só é necessário se ainda faltam as novas opções de /goleiro e /defender dos pacotes anteriores.
+
+## Decisões pendentes de sistemas — 30/10/2026
+
+- Transferências: usuário aprovou duas janelas (rodadas18–21; última partida da temporada até3ª da seguinte), saída após10 jogos ou antes com janela aberta, capitão rescinde com motivo, sem rescisão antes10 com janela fechada, empréstimos somente com janela aberta, máximo3 trocas por jogador/temporada e rescisão por outro clube a125% do valor do jogador. Registrar como regra desejada, não como implementação verificada. Plano de revisão econômica e lacunas: plan/feature-economia-clubes-v1.md, seção “Pendente — adequar economia ao sistema de transferências aprovado”.
+- Lesões: saída imediata e sem retorno na partida em que ocorrer a lesão; faixas do d20 definem afastamento futuro. Ainda pendente alterar o sorteio pós-jogo e definir gatilho/frequência dos8%. Registro: plan/feature-competicoes-clubes-v1.md, seção “Pendente — lesão durante a partida”.
+
+
+## Overview premium — checkpoint 2026-10-30
+
+- Implementação Canvas modular em `src/ui/overview*.ts`, com fachada/cache preservados em `matchMomentum.ts`; abas em `src/rp/overviewUi.ts`. Resumo1600×1320, estatísticas960×1480 e eventos960×1040–1860 (8/página). Sem site, schema ou pacote novo de runtime.
+- Continuidade: `plan/feature-overview-premium-v1.md`; operação: `docs/overview-rp.md`; evidências: `docs/overview-premium-validacao.md`. Prévia implementada em `docs/previews/overview-premium/normal-summary.png`, dados ilustrativos.
+- 501 testes/53 suítes; build e checks locais. Ativação pendente: reiniciar instância após build e conferir no Discord. Nenhum deploy, banco, commit ou push nesta entrega. Regras de lesão não alteradas.
