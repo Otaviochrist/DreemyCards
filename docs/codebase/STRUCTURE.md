@@ -8,10 +8,11 @@
 |---|---|
 | `src/commands/` | Slash commands grouped by admin, economy, RP, and utilities |
 | `src/controllers/` | Command base, economy services, admin and UI flows |
-| `src/rp/` | Football roleplay state, engines, persistence helpers, and UI |
+| `src/rp/` | Football roleplay state, engines, persistence helpers, and UI (incl. `careerUi.ts`) |
+| `src/competitions/` | Competitions: service, schedule, standings, live, settlement, player panel, rankings, career |
 | `src/config/` | Economy, RP, and Série A constants |
 | `src/security/` | Environment validation, authorization, audit, and rate limits |
-| `src/ui/` | Canvas rendering and shared embeds/theme |
+| `src/ui/` | Canvas rendering (table, round poster, overview, lineup) and shared embeds/theme |
 | `prisma/` | PostgreSQL schema |
 | `scripts/`, `tests/` | Seed/helper scripts and Jest suites |
 | `assets/`, `brand/` | Runtime images/fonts and brand concepts |

@@ -11,6 +11,10 @@ Abra `/competicao`, selecione **Artilharia** ou **Assistências** e escolha a ed
 - Cada edição tem seus próprios números. Troca de clube não zera a contagem do usuário naquela edição; os clubes pelos quais contribuiu aparecem na linha dele.
 - Gols já resolvidos em jogos ao vivo entram como provisórios. Ataques aguardando defesa ainda não são gols. Use Atualizar ranking para consultar o estado mais recente; o painel não edita sozinho todas as mensagens antigas.
 
+## Carreira do jogador
+
+`/ficha` → **Carreira** soma as mesmas contribuições de todas as edições do servidor, com total e divisão por temporada. Além de gols e assistências, usa `playerActions` congelado no resultado (passes, chutes, dribles, desarmes, defesas do goleiro) e as escalações do jogo para jogos, V/E/D e jogos sem sofrer gol. As mesmas exclusões valem: W.O., disputa de pênaltis e NPCs não contam. Código: `src/competitions/career.ts` e `src/rp/careerUi.ts`.
+
 ## Encerramento, revisão e histórico
 
 O encerramento grava as contribuições individuais no JSON da revisão do resultado, na mesma transação. A consulta usa uma única contribuição por partida e a revisão vigente, sem incrementos repetidos de um contador global. Ao concluir um jogo, a contribuição provisória é substituída pela definitiva.

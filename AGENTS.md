@@ -2,7 +2,7 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-10-29 — correções da auditoria PvP/PvE. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3 e 12.
+> Última revisão: 2026-11-03 — painel /competicao (arte da rodada, cores, fluxo) e carreira na /ficha. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3 e 12.
 
 ---
 
@@ -142,7 +142,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 **Roleplay (futebol)**
 
-- `/ficha` — painel interativo; menu com **Ver ficha**, **Atribuir treino** (gasta 5 XP para subir +1 em um atributo), **Treinar** (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, lesão de 1 jogo em 1/200) e **Redistribuir**. Cada partida oficial concede 1 XP sem teto diário. Ficha com atributos d12 (padrão 12, máx. 17 treinado), 3 slots treináveis, 1 habilidade e fintas
+- `/ficha` — painel interativo; menu com **Ver ficha**, **Carreira** (estatísticas oficiais, própria ou de outro jogador), **Atribuir treino** (gasta 5 XP para subir +1 em um atributo), **Treinar** (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, lesão de 1 jogo em 1/200) e **Redistribuir**. Cada partida oficial concede 1 XP sem teto diário. Ficha com atributos d12 (padrão 12, máx. 17 treinado), 3 slots treináveis, 1 habilidade e fintas
 - `/clube` — painel único, **sem subcomandos** (registrar de novo com `npm run deploy`): embed "Central de gerenciamento" com banner `assets/club-hub-banner.jpg` e menu. Ações: **Clube e elenco** (público, banner e cor do clube), **Assumir clube** (prévia efêmera com banner, menu para trocar e botão confirmar), **Financeiro** (efêmero; staff escolhe o clube), **Propostas** (lista efêmera com botões aceitar/recusar), **Contratar ou renovar**, **Propor transferência**, **Liberar jogador**, **Sair do clube** (confirmação) e **Transferir gestão**. Formulários via modal (UserSelect e valores em texto). Só os 20 da Série A, 1 clube ativo por usuário, até 7 humanos. Menu vale 10 min e só para quem abriu
 - `/amistoso desafiado constante` — **amistoso de rua (PvP, sem clube)**: desafio por botão → lobby com convites (UserSelectMenu) e "Pronto" dos capitães → live; vagas vazias viram NPC com a `constante` (0–5)
 - `/partida iniciar|status` — inicia a partida agendada do seu clube (PvE vs NPC)
@@ -203,7 +203,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 12. Testes e CI
 
-- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. A validação desta correção em 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
+- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. Em 03/11/2026 `npm test` aprovou 508 testes em 54 suítes (inclui `tests/career.test.ts`). A validação de 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
 - Motor é **puro**: funções recebem `random: () => number` para testes determinísticos.
 - CI (`.github/workflows/ci.yml`): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `test`.
 
@@ -320,3 +320,16 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - Implementação Canvas modular em `src/ui/overview*.ts`, com fachada/cache preservados em `matchMomentum.ts`; abas em `src/rp/overviewUi.ts`. Resumo1600×1320, estatísticas960×1480 e eventos960×1040–1860 (8/página). Sem site, schema ou pacote novo de runtime.
 - Continuidade: `plan/feature-overview-premium-v1.md`; operação: `docs/overview-rp.md`; evidências: `docs/overview-premium-validacao.md`. Prévia implementada em `docs/previews/overview-premium/normal-summary.png`, dados ilustrativos.
 - 501 testes/53 suítes; build e checks locais. Ativação pendente: reiniciar instância após build e conferir no Discord. Nenhum deploy, banco, commit ou push nesta entrega. Regras de lesão não alteradas.
+
+## Painel /competicao e carreira — 03/11/2026
+
+- **Fluxo do painel** (`src/competitions/playerPanel.ts`): a edição escolhida fica na sessão; trocar de ação no menu reabre a mesma edição sem pedir a competição. Para trocar de edição use **Competições** (limpa a edição). **Voltar** de tabela/rankings/calendário/vagas vai para o início. Menu e botões sem emojis.
+- **Classificação**: mensagem só com o embed da tabela (sem banner do painel, sem título/descrição, sem aviso de desempate provisório).
+- **Calendário e rodadas**: embed só com a imagem `src/ui/roundPoster.ts` (1 rodada por página, Anterior/Próxima, select da partida). Abre na rodada atual: `workflow.activeRound` (versão 1) → primeira rodada com jogo não concluído → última. Voltar do jogo mantém a rodada. Placar gravado aparece entre os escudos; sem placar mostra só "x". Arte segue a referência aprovada (1024×576 a 2×): fundo `assets/competition/rodada-bg.jpg` (gerado), ícone `assets/competition/dreemy-player-icon.png`, fontes `BarlowCondensed-Black/BlackItalic` (OFL), escudos convertidos para branco monocromático, nomes curtos (Bragantino, Athletico-PR, Atlético-MG, Vasco).
+- **Detalhe da partida** no painel: apenas botão Voltar (sem menu, Início ou atalhos de pênaltis).
+- **Liga**: edição `format === "league"` esconde Ordem dos pênaltis e Disputa de pênaltis do menu (`leagueOnly` na sessão).
+- **Cores dos embeds seguem a imagem exibida** (`src/controllers/competitionHelpUi.ts`): `COMPETITION_PANEL_COLOR` 0xc89b3c (banner dourado do painel e assistente da staff); `COMPETITION_TABLE_COLOR` 0x055d38 (tabela, rodada, mata-mata, lista de jogos, lances NPC e pênaltis de competição). `rpActionEmbed(text, color?)` aceita cor; lances humanos de `/chute`, `/passe` etc. em competição ainda usam a cor padrão do RP.
+- **Carreira** (`/ficha` → Carreira; `src/competitions/career.ts`, `src/rp/careerUi.ts`): só jogos oficiais de competição concluídos e escalados (`lineup.sheets`); W.O. e disputa de pênaltis não contam; NPC nunca. Total + bloco por edição/temporada (até 10). Números: jogos, V/E/D, gols, assistências, participações por jogo, precisão de passe, conversão (gols/chutes), dribles vencidos, desarmes certos, defesas do goleiro (só goleiro), jogos sem sofrer gol (goleiro e zagueiro). Porcentagem sempre com total, ex. `75% (3/4)`, vazio `— (0/0)`. Seletor de usuário abre a carreira de outro jogador; opção visível mesmo sem ficha.
+- **Coleta por jogador**: `recordAction` (`src/rp/matchOverview.ts`) grava `overview.players[discordId]` (passes, completedPasses, shots, dribbles, wonDribbles, tackles, wonTackles, shotsFaced, saves). Desarme tentado = qualquer lance não-chute/não-domínio em que o humano é o defensor; certo = `resolution.recovered`. `settleFixture` congela `playerActions` (somente escalados) no JSON do resultado; correção da staff sem estado preserva o `playerActions` anterior. Sem mudança de schema.
+- **Prévia de carreira**: `scripts/career-preview.ts seed <guildId> <discordId>` cria edições fechadas "Prévia de carreira (teste)" (2025 e 2026, 10 jogos, `createdBy = "career-preview"`); `remove <guildId>` apaga só elas. Em 03/11/2026 foi semeado no guild `1553889922467897386` para o usuário `851423710350409759`; lembrar de remover após a conferência.
+- Ativação: build + reinício; não exige deploy de slash commands nem `prisma:push`.

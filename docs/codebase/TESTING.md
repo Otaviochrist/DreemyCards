@@ -11,7 +11,7 @@
 
 ### 2) Test Layout
 
-Tests live in `tests/*.test.ts` with a shared fixture module. Eight test files cover economy, formation, match simulation, player catalog, RP engine, street engine, authorization/security, and ficha hub choices. These are unit-level tests; no end-to-end Discord or live-database suite is configured.
+Tests live in `tests/*.test.ts` with a shared fixture module. As of 2026-11-03 there are 54 suites / 508 tests covering economy, formation, match simulation, player catalog, RP engine and street flows, competitions (panel, rankings, workflow, penalties), overview rendering, career statistics (`tests/career.test.ts`), authorization/security, and ficha hub choices. These are unit-level tests; no end-to-end Discord or live-database suite is configured.
 
 ### 3) Test Scope Matrix
 
