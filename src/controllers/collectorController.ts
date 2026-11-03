@@ -1,9 +1,17 @@
-import { ButtonInteraction, Collection, ComponentType, Message, MessageFlags, StringSelectMenuInteraction } from "discord.js";
+import {
+    ButtonInteraction,
+    Collection,
+    ComponentType,
+    Message,
+    MessageFlags,
+    StringSelectMenuInteraction,
+    UserSelectMenuInteraction,
+} from "discord.js";
 import type DreemyClient from "../client";
 import { isUserBlacklisted } from "../security/authorization";
 import { MESSAGES, denyText } from "../ui/theme";
 
-type ComponentInteraction = ButtonInteraction | StringSelectMenuInteraction;
+type ComponentInteraction = ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction;
 
 export type CollectorHandle = { stop: (reason?: string) => void };
 
@@ -24,7 +32,7 @@ type CollectOptions<T extends ComponentInteraction> = {
 };
 
 function collect<T extends ComponentInteraction>(
-    componentType: ComponentType.Button | ComponentType.StringSelect,
+    componentType: ComponentType.Button | ComponentType.StringSelect | ComponentType.UserSelect,
     options: CollectOptions<T>,
 ): CollectorHandle {
     const collector = options.message.createMessageComponentCollector({
@@ -86,4 +94,8 @@ export function collectButtons(options: CollectOptions<ButtonInteraction>): Coll
 
 export function collectSelect(options: CollectOptions<StringSelectMenuInteraction>): CollectorHandle {
     return collect(ComponentType.StringSelect, options);
+}
+
+export function collectUserSelect(options: CollectOptions<UserSelectMenuInteraction>): CollectorHandle {
+    return collect(ComponentType.UserSelect, options);
 }

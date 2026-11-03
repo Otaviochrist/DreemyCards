@@ -97,7 +97,7 @@ const POSITION_EMBED_COLOR: Record<RpPosition, number> = {
 };
 
 const FICHA_WELCOME_COLOR = 0xc56e78;
-const FICHA_HUB_COLOR = 0x253b5b;
+export const FICHA_HUB_COLOR = 0x253b5b;
 
 export function positionPreviewBanner(position: RpPosition): AttachmentBuilder {
     const filename = POSITION_BANNER_FILE[position];
@@ -365,6 +365,8 @@ export function sheetHubEmbed(hasSheet: boolean, needsSetup = false, _sheet?: dr
         : `Para começar, escolha **${setupAction}** no menu abaixo.`;
     const commandGuide = [
         "> ╰┈➤ Ver ficha ⎯ Acesse sua ficha para consultar atributos, treinos e visual.",
+        "> \u200B",
+        "> ╰┈➤ Carreira ⎯ Veja jogos, gols e estatísticas oficiais, suas ou de outro jogador.",
         "> \u200B",
         "> ╰┈➤ Atribuir treino ⎯ Escolha um atributo para treinar.",
         "> \u200B",

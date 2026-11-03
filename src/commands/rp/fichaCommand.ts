@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import { ensureWallet, financialTransaction, moveWallet } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
-import { collectButtons, collectSelect } from "../../controllers/collectorController";
+import { collectButtons, collectSelect, collectUserSelect } from "../../controllers/collectorController";
+import { playerCareer } from "../../competitions/career";
+import { careerEmbed, careerUserSelect } from "../../rp/careerUi";
 import { RESPEC_BASE_PRICE, RP_POSITIONS, starsFromCreationRoll, type RpAttr, type RpPosition, type RpSkillId } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
 import {
@@ -127,6 +129,10 @@ export default class extends Command {
                     if (action === "ver") {
                         leftHub = true;
                         return this.replySheet(client, select, interaction.user.id, message);
+                    }
+                    if (action === "carreira") {
+                        leftHub = true;
+                        return this.replyCareer(client, select, interaction.user.id, message);
                     }
                     if (action === "treinar") {
                         const sheet = await getSheet(client, interaction.user.id);
@@ -349,6 +355,33 @@ export default class extends Command {
                 : (await interaction.reply({ ...body, withResponse: true })).resource?.message);
         if (message) await interaction.editReply(editBody);
         if (sent) this.bindSheet(client, interaction, sent as Message, sheetIds, canTrain, showNextStep, showTrainingPrompt);
+    }
+
+    private async replyCareer(client: DreemyClient, select: MessageComponentInteraction, discordId: string, message: Message) {
+        const selectId = randomUUID();
+        const render = async (target: { editReply: (data: object) => Promise<unknown> }, id: string) => {
+            const user = id === select.user.id ? select.user : await client.users.fetch(id);
+            const career = await playerCareer(client.prisma, select.guildId!, id);
+            await target.editReply({
+                embeds: [careerEmbed(user, career)],
+                components: [careerUserSelect(selectId)],
+                files: [],
+                attachments: [],
+            });
+        };
+        await render(select, discordId);
+        collectUserSelect({
+            client,
+            message,
+            allowedUserIds: [select.user.id],
+            customIds: [selectId],
+            time: 180_000,
+            multiple: true,
+            onCollect: async (picker) => render(picker, picker.values[0]),
+            onEnd: async () => {
+                await message.edit({ components: [] }).catch(() => undefined);
+            },
+        });
     }
 
     private bindSheet(

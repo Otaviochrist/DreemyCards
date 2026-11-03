@@ -1,4 +1,5 @@
 import { freezePlayerStatistics, readPlayerStatistics, unavailableStatistics } from "./playerRankings";
+import { freezePlayerActions, readPlayerActions } from "./career";
 import { recordInjury } from "../rp/matchOverview";
 import type { MatchState } from "../rp/types";
 import type { PrismaClient, dreemycompetitions_fixtures as Fixture } from "@prisma/client";
@@ -75,15 +76,24 @@ export async function settleFixture(
         lineup = f.lineup as FixtureLineup;
     const revision = f.revision + 1;
     let playerStatistics = result.wo ? unavailableStatistics() : freezePlayerStatistics(matchState, f.uuid, result);
-    if (!matchState && !result.wo && f.revision > 0 && f.homeGoals === result.homeGoals && f.awayGoals === result.awayGoals) {
+    let playerActions = result.wo ? undefined : freezePlayerActions(matchState, f.uuid, lineup);
+    if (!matchState && !result.wo && f.revision > 0) {
         const previous = await tx.dreemycompetitions_results.findUnique({
             where: { fixtureId_revision: { fixtureId: f.uuid, revision: f.revision } },
         });
-        const stored = previous?.result as { playerStatistics?: unknown } | undefined;
-        playerStatistics = readPlayerStatistics(stored?.playerStatistics, result) ?? playerStatistics;
+        const stored = previous?.result as { playerStatistics?: unknown; playerActions?: unknown } | undefined;
+        if (f.homeGoals === result.homeGoals && f.awayGoals === result.awayGoals)
+            playerStatistics = readPlayerStatistics(stored?.playerStatistics, result) ?? playerStatistics;
+        playerActions = readPlayerActions(stored?.playerActions) ?? playerActions;
     }
     await tx.dreemycompetitions_results.create({
-        data: { fixtureId: f.uuid, revision, result: json({ ...result, winnerId, playerStatistics }), reason, actorId },
+        data: {
+            fixtureId: f.uuid,
+            revision,
+            result: json({ ...result, winnerId, playerStatistics, ...(playerActions ? { playerActions } : {}) }),
+            reason,
+            actorId,
+        },
     });
     if (applyEffects && !result.wo) {
         const seen = new Set<string>();

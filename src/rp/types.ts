@@ -150,9 +150,22 @@ export type TeamStatistics = {
     reds: number;
     corners: number;
 };
+export type PlayerActionStatistics = {
+    passes: number;
+    completedPasses: number;
+    shots: number;
+    dribbles: number;
+    wonDribbles: number;
+    tackles: number;
+    wonTackles: number;
+    shotsFaced: number;
+    saves: number;
+};
 export type MatchOverview = {
     version: 1;
     labels?: Record<string, string>;
+    /** Human players only, keyed by Discord ID. */
+    players?: Record<string, PlayerActionStatistics>;
     goalNotificationsPending?: boolean;
     partial: boolean;
     teams: Record<StreetSide, TeamStatistics>;

@@ -1,4 +1,4 @@
-import type { MatchState, MatchOverview, SheetView, StreetAction, StreetSide, TeamStatistics } from "./types";
+import type { MatchState, MatchOverview, PlayerActionStatistics, SheetView, StreetAction, StreetSide, TeamStatistics } from "./types";
 
 const opposite = (side: StreetSide): StreetSide => (side === "home" ? "away" : "home");
 const emptyStats = (): TeamStatistics => ({
@@ -16,6 +16,22 @@ const emptyStats = (): TeamStatistics => ({
     reds: 0,
     corners: 0,
 });
+export const emptyPlayerActions = (): PlayerActionStatistics => ({
+    passes: 0,
+    completedPasses: 0,
+    shots: 0,
+    dribbles: 0,
+    wonDribbles: 0,
+    tackles: 0,
+    wonTackles: 0,
+    shotsFaced: 0,
+    saves: 0,
+});
+function playerLine(o: MatchOverview, sheet: SheetView | null): PlayerActionStatistics | null {
+    if (!sheet?.discordId || sheet.discordId.startsWith("npc:")) return null;
+    o.players ??= {};
+    return (o.players[sheet.discordId] ??= emptyPlayerActions());
+}
 export function newOverview(partial = false): MatchOverview {
     return {
         version: 1,
@@ -49,6 +65,8 @@ export function recordAction(
     const changedFoul = after.lastFoul && after.lastFoul !== before.lastFoul;
     const goal = after.humanGoals > before.humanGoals;
     const retained = after.possession === "human";
+    const mine = playerLine(o, actor),
+        theirs = playerLine(o, opponent);
     stats.actions++;
     const pass =
         action.kind === "pass" ||
@@ -59,24 +77,41 @@ export function recordAction(
         action.kind === "headerSave" ||
         (action.kind === "header" && action.header === "chute" && !resolution.recovered) ||
         (action.kind === "setPiece" && ["fk", "pen"].includes(action.piece));
-    if ((!changedFoul || resolution.advantage) && pass) {
+    const counted = !changedFoul || resolution.advantage;
+    if (counted && pass) {
         stats.passes++;
+        if (mine) mine.passes++;
         if (resolution.completedPass) {
             stats.completedPasses++;
+            if (mine) mine.completedPasses++;
             const receiver = after.ballHolder?.kind === "sheet" ? after.ballHolder.controllerId : null;
             o.assist = receiver && receiver !== actor.discordId ? { side, fromId: actor.discordId, toId: receiver } : undefined;
         }
     }
-    if ((!changedFoul || resolution.advantage) && shot) {
+    if (counted && shot) {
         stats.shots++;
+        if (mine) mine.shots++;
         if (resolution.onTarget) {
             stats.onTarget++;
             if (!goal) o.teams[other].saves++;
+            if (theirs) {
+                theirs.shotsFaced++;
+                if (!goal) theirs.saves++;
+            }
         }
     }
-    if ((!changedFoul || resolution.advantage) && action.kind === "dribble") {
+    if (counted && action.kind === "dribble") {
         stats.dribbles++;
-        if (retained) stats.wonDribbles++;
+        if (mine) mine.dribbles++;
+        if (retained) {
+            stats.wonDribbles++;
+            if (mine) mine.wonDribbles++;
+        }
+    }
+    // Any outfield duel the defender contested; a won tackle is one that took the ball.
+    if (theirs && !shot && action.kind !== "control") {
+        theirs.tackles++;
+        if (resolution.recovered) theirs.wonTackles++;
     }
     if (resolution.recovered && opponent) o.teams[other].recoveries++;
     if (action.kind === "setPiece" && action.piece === "corner") stats.corners++;
