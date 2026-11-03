@@ -17,6 +17,7 @@ import {
     type InteractionEditReplyOptions,
 } from "discord.js";
 import type DreemyClient from "../client";
+import { COMPETITION_PANEL_COLOR } from "./competitionHelpUi";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
 import { competitionError, configOf, statusLabel, type StaffActor, type Zone } from "../competitions/config";
 import {
@@ -82,7 +83,7 @@ function payload(title: string, description: string, rows: Row[] = []): Interact
         content: "",
         embeds: [
             new EmbedBuilder()
-                .setColor(0xc89b3c)
+                .setColor(COMPETITION_PANEL_COLOR)
                 .setTitle(title.slice(0, 256))
                 .setDescription(full ? `${description.slice(0, 3800)}\n\n**Resumo completo no arquivo em anexo.**` : description)
                 .setFooter({ text: "Administração · progresso salvo · nenhuma alteração publica sozinha" }),

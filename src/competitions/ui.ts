@@ -11,7 +11,7 @@ import {
 import type DreemyClient from "../client";
 import { competitionTable } from "../ui/competitionTable";
 import { competitionError, statusLabel } from "./config";
-import { COLORS } from "../ui/theme";
+import { COMPETITION_TABLE_COLOR } from "../controllers/competitionHelpUi";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
 import { snapshot } from "./service";
 import { standings } from "./standings";
@@ -38,7 +38,7 @@ export async function tablePayload(client: DreemyClient, id: string, guildId: st
             embeds: [
                 new EmbedBuilder()
                     .setTitle(`${e.name} · Mata-mata · Fase ${e.stage + 1}`)
-                    .setColor(COLORS.brand)
+                    .setColor(COMPETITION_TABLE_COLOR)
                     .setDescription(
                         games
                             .map((f) =>
@@ -71,15 +71,7 @@ export async function tablePayload(client: DreemyClient, id: string, guildId: st
         zones: data.config.zones,
     });
     return {
-        embeds: [
-            new EmbedBuilder()
-                .setTitle(`${e.name}${e.format === "groups" ? ` · Grupo ${group + 1}` : ""}`)
-                .setColor(0x055d38)
-                .setDescription(
-                    `${e.status === "draft" ? "Prévia — ainda não publicada." : e.status === "closed" ? "Competição encerrada." : "Classificação provisória."}${rows.some((r) => r.unresolved) ? "\nHá igualdade nos critérios; ordem provisória até decisão da staff." : ""}`,
-                )
-                .setImage("attachment://classificacao.png"),
-        ],
+        embeds: [new EmbedBuilder().setColor(COMPETITION_TABLE_COLOR).setImage("attachment://classificacao.png")],
         files: [new AttachmentBuilder(image, { name: "classificacao.png" })],
         attachments: [],
         components: [buttons],
@@ -116,7 +108,7 @@ export async function gamesPayload(client: DreemyClient, id: string, guildId: st
         embeds: [
             new EmbedBuilder()
                 .setTitle(`${data.edition.name} · Jogos ${page + 1}/${pages}`)
-                .setColor(COLORS.brand)
+                .setColor(COMPETITION_TABLE_COLOR)
                 .setDescription(lines.join("\n\n").slice(0, 4000) || "Confrontos ainda não gerados. A staff precisa abrir a prévia."),
         ],
         components: [row],

@@ -166,7 +166,8 @@ it("opens publicly, asks for a competition, then renders the real classification
     await h.click("edition-first");
     expect(tablePayload).toHaveBeenCalledWith(h.client, "e", "g", 0);
     expect(JSON.stringify(h.latest())).toContain("Tabela real do Brasileirão");
-    expect(h.latest().files).toHaveLength(1);
+    expect(h.latest().embeds).toHaveLength(1);
+    expect(h.latest().files).toHaveLength(0);
 });
 it("selects a match from the calendar and shows its actual clubs and lineup", async () => {
     const h = harness();
@@ -194,6 +195,7 @@ it("selects humans using Discord controls and submits a lineup only on confirmat
 });
 it("assembles penalty order one player at a time and preserves the chosen order", async () => {
     const h = harness();
+    h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
     await h.click("action", ["ordem-penaltis"]);
@@ -205,8 +207,20 @@ it("assembles penalty order one player at a time and preserves the chosen order"
     await h.click("order-confirm");
     expect(penaltyOrder).toHaveBeenCalledWith(h.client.prisma, "g", captain, "f", [teammate, captain]);
 });
+it("hides shootout actions from the menu once a league edition is selected", async () => {
+    const h = harness();
+    await h.open();
+    expect(JSON.stringify(h.latest())).toContain("ordem-penaltis");
+    await h.click("table");
+    await h.click("edition-first");
+    const menu = JSON.stringify((h.latest().components as unknown[])[0]);
+    expect(menu).not.toContain("ordem-penaltis");
+    expect(menu).not.toContain('"penalti"');
+    expect(menu).toContain("artilharia");
+});
 it("rejects a duplicate or opposing player in the penalty order", async () => {
     const h = harness();
+    h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
     await h.click("action", ["ordem-penaltis"]);
@@ -221,6 +235,7 @@ it("rejects a duplicate or opposing player in the penalty order", async () => {
 });
 it("starts a shootout roll flow from the selected match rather than taking an automatic shot", async () => {
     const h = harness();
+    h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
     await h.click("action", ["penalti"]);
@@ -276,6 +291,7 @@ it("navigates more than 25 competition choices without truncating the available 
 
 it("keeps a queued penalty bound to its original fixture while the parent panel navigates elsewhere", async () => {
     const h = harness();
+    h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     h.data.games.push({ ...h.data.games[0], uuid: "f2" });
     await h.open();
@@ -285,7 +301,6 @@ it("keeps a queued penalty bound to its original fixture while the parent panel 
     await h.click("kick");
     const run = jest.mocked(announceCompetitionPenaltyRoll).mock.calls.at(-1)![4];
     await h.click("action", ["penalti"]);
-    await h.click("edition-first");
     await h.click("fixture", ["f2"]);
     const execute = jest.spyOn(playerActions, "executeCompetitionPlayer").mockImplementation(async (_client, i) => {
         expect(i.options.getString("jogo", true)).toBe("f");
@@ -326,7 +341,7 @@ it("shows goals and assists publicly inside the selected edition with paging and
         await h.click("rank-refresh");
         expect(JSON.stringify(h.latest())).toContain("Página 2/2");
         await h.click("action", ["assistencias"]);
-        await h.click("edition-first");
+        expect(JSON.stringify(h.latest())).not.toContain("Selecione a competição");
         expect(JSON.stringify(h.latest())).toContain("11 assistência(s)");
         expect(JSON.stringify(h.latest())).not.toContain("/campeonato");
         expect(h.latest().flags).toBeUndefined();

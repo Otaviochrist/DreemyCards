@@ -6,6 +6,7 @@ import { advanceBotAction } from "../rp/streetBots";
 import { activeHumans, activeBots, withStreetBots, botById } from "../rp/streetRoster";
 import { isSentOff } from "../rp/discipline";
 import { rpActionEmbed } from "../rp/actionUi";
+import { COMPETITION_TABLE_COLOR } from "../controllers/competitionHelpUi";
 import type DreemyClient from "../client";
 import type { PrismaClient } from "@prisma/client";
 import { WO_MS, type RpSkillId } from "../config/rp";
@@ -324,7 +325,7 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
                 });
                 if (messages.length)
                     await queue(tx, `live:${f.uuid}:${Date.now()}`, row.channelId!, {
-                        embeds: [rpActionEmbed(messages.join("\n")).toJSON()],
+                        embeds: [rpActionEmbed(messages.join("\n"), COMPETITION_TABLE_COLOR).toJSON()],
                     });
             }
             if (state.phase !== "ended" && Date.now() - state.lastActionAt >= WO_MS && !f.staleNotifiedAt) {

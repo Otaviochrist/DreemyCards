@@ -4,6 +4,7 @@ import { canControl } from "../rp/narration";
 import { activeHumans, activeBots, withStreetBots, botById } from "../rp/streetRoster";
 import { isSentOff } from "../rp/discipline";
 import { rpActionEmbed } from "../rp/actionUi";
+import { COMPETITION_TABLE_COLOR } from "../controllers/competitionHelpUi";
 import { actionRandom } from "../rp/rollRandom";
 import type { PrismaClient } from "@prisma/client";
 import { MINIMA } from "../config/rp";
@@ -152,7 +153,7 @@ export async function takePenalty(db: PrismaClient, guildId: string, actorId: st
         });
         const text = `Pênaltis: ${shootout.kicks.filter((k) => k.side === "home" && k.scored).length}–${shootout.kicks.filter((k) => k.side === "away" && k.scored).length}. ${shootout.winner ? "Disputa encerrada." : shootout.pending ? "Aguardando goleiro." : "Próximo cobrador."}`;
         await queue(tx, `penalty:${fixtureId}:${shootout.kicks.length}:${Boolean(shootout.pending)}`, row.channelId!, {
-            embeds: [rpActionEmbed(`> *${text}*`).toJSON()],
+            embeds: [rpActionEmbed(`> *${text}*`, COMPETITION_TABLE_COLOR).toJSON()],
         });
         return text;
     });

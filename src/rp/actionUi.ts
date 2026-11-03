@@ -320,11 +320,8 @@ export function formatRpAction(
     return rows.map((row) => (row ? `> *${row}*` : "> ㅤ")).join("\n");
 }
 
-export function rpActionEmbed(text: string): EmbedBuilder {
-    return new EmbedBuilder()
-        .setColor(COLORS.brand)
-        .setDescription(text)
-        .setFooter({ text: "Dreemy Champions · próxima ação indicada no lance" });
+export function rpActionEmbed(text: string, color: number = COLORS.brand): EmbedBuilder {
+    return new EmbedBuilder().setColor(color).setDescription(text).setFooter({ text: "Dreemy Champions · próxima ação indicada no lance" });
 }
 export function sampledActionTotal(action: DisplayAction, sheet: SheetView, state: MatchState, sample: number): number | null {
     if (action.kind === "gkOut") return Math.floor(sample * 12) + 1;

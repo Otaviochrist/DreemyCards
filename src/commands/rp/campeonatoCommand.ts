@@ -1,5 +1,6 @@
 import { MINIMA } from "../../config/rp";
 import { formatRpAction, rpActionEmbed } from "../../rp/actionUi";
+import { COMPETITION_TABLE_COLOR } from "../../controllers/competitionHelpUi";
 import { matchSheet } from "../../competitions/live";
 import type { StreetMatchState } from "../../rp/types";
 import { competitionError, statusLabel, phaseLabel } from "../../competitions/config";
@@ -102,6 +103,7 @@ export async function executeCompetitionPlayer(client: DreemyClient, i: Competit
                             rolled: actualRoll,
                             next,
                         }),
+                        COMPETITION_TABLE_COLOR,
                     ),
                 ],
                 components: [],
