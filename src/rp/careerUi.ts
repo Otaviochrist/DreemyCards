@@ -103,10 +103,16 @@ export function careerEmbed(
         .filter(Boolean)
         .join(" · ");
     embed.setTitle(identity.slice(0, 256));
-    if (!career.total.games) return embed.setDescription("Nenhum jogo oficial disputado.");
+    if (!career.total.games)
+        return embed.setDescription(
+            [career.identity?.nationality ? `> **Nacionalidade:** ${career.identity.nationality}` : "", "Nenhum jogo oficial disputado."]
+                .filter(Boolean)
+                .join("\n"),
+        );
     embed.setDescription(
         [
             page === null ? "**Total da carreira**" : `**Temporada ${page}**`,
+            career.identity?.nationality ? `> **Nacionalidade:** ${career.identity.nationality}` : "",
             clubs.length ? `> **${clubs.length === 1 ? "Time jogado" : "Times jogados"}:** ${clubs.map(clubLabel).join("/")}` : "",
             "",
             ...summaryLines(line, positions.length ? positions : position ? [position] : []),

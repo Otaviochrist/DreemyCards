@@ -18,7 +18,7 @@ export default class extends Command {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const fetched = await interaction.guild.roles.fetch();
         const roles = [...fetched.values()]
-            .filter((role) => role.id !== interaction.guildId && isCountryRole(role.name))
+            .filter((role) => role.id !== interaction.guildId && isCountryRole(role.name, role.id))
             .sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id))
             .map(({ id, name }) => ({ id, name }));
         if (!roles.length) {

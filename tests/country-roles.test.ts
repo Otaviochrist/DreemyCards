@@ -66,3 +66,15 @@ it("responds privately when no country roles exist", async () => {
     expect(interaction.editReply).toHaveBeenCalledWith({ content: expect.stringContaining("Nenhum cargo de país") });
     expect(interaction.followUp).not.toHaveBeenCalled();
 });
+
+it.each([
+    "愛ꜣ﹒◜🇦🇹◞﹕𝑰nternacional﹢",
+    "愛ꜣ﹒◜🇧🇷◞﹕𝑭ama Nacional﹢",
+    "愛ꜣ﹒◜🇪🇪◞﹕𝑮rêmio﹢",
+    "愛ꜣ﹒◜🇭🇺◞﹕𝑭luminense﹢",
+    "愛ꜣ﹒◜🇳🇬◞﹕𝑪oritiba﹢",
+    "愛ꜣ﹒◜🇳🇱◞﹕𝑩ahia﹢",
+    "愛ꜣ﹒◜🇾🇪◞﹕𝑺ão Paulo﹢",
+])("excludes decorated club and fame role %s even when it uses a country flag", (name) => {
+    expect(isCountryRole(name)).toBe(false);
+});

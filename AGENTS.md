@@ -333,3 +333,12 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **Coleta por jogador**: `recordAction` (`src/rp/matchOverview.ts`) grava `overview.players[discordId]` (passes, completedPasses, shots, dribbles, wonDribbles, tackles, wonTackles, shotsFaced, saves). Desarme tentado = qualquer lance não-chute/não-domínio em que o humano é o defensor; certo = `resolution.recovered`. `settleFixture` congela `playerActions` (somente escalados) no JSON do resultado; correção da staff sem estado preserva o `playerActions` anterior. Sem mudança de schema.
 - **Prévia de carreira**: `scripts/career-preview.ts seed <guildId> <discordId>` cria edições fechadas "Prévia de carreira (teste)" (2025 e 2026, 10 jogos, `createdBy = "career-preview"`); `remove <guildId>` apaga só elas. Em 03/11/2026 foi semeado no guild `1553889922467897386` para o usuário `851423710350409759`; lembrar de remover após a conferência.
 - Ativação: build + reinício; não exige deploy de slash commands nem `prisma:push`.
+
+
+## Continuidade — nacionalidades e carreira (03/11/2026)
+
+- Leia `docs/continuidade-carreira-nacionalidades-2026-11-03.md` antes de continuar estas alterações. O arquivo reúne decisões, arquivos modificados, intervenção restrita na prévia de teste, validações e pendências.
+- Nacionalidades: 40 seleções/IDs reais em `src/config/nationalities.ts`; criação nome → nacionalidade → posição → habilidade, permanente, sem bônus, exibida com bandeira/nome. Entregar cargo e remover outros países individualmente; fichas antigas não são migradas.
+- Limite de 25 conta TODOS os membros com o cargo no Discord. Consulta REST paginada requer Server Members Intent no Portal, sem alterar Gateway intents do cliente. Falha na contagem bloqueia conclusão; falha na entrega preserva ficha e avisa cargo pendente.
+- Persistência em `sheets.stats`, sem schema novo. Concorrência protegida por lock transacional e reserva de entrega antes das chamadas de cargo; ficha deve estar confirmada antes de qualquer efeito Discord. Preservar identidade/reserva no reset e em edição de aparência.
+- Checkpoint desta nota: implementação em validação final; 556 testes/57 suítes passaram antes do refino de entrega em duas fases. Não confundir esse total com validação final da versão atual. Consulte o registro de continuidade.

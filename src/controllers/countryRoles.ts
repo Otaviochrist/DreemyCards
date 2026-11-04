@@ -1,3 +1,5 @@
+import { NATIONALITIES } from "../config/nationalities";
+
 // ISO 3166-1 region codes plus Kosovo, commonly used in football communities.
 const REGION_CODES = new Set(
     `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
@@ -52,7 +54,12 @@ for (const name of [
 ])
     COUNTRY_NAMES.add(countryKey(name));
 
-export function isCountryRole(name: string): boolean {
+export function isCountryRole(name: string, id?: string): boolean {
+    if (id && NATIONALITIES.some((country) => country.roleId === id)) return true;
+    const label = name.split("﹕").at(-1)!;
+    const key = countryKey(label);
+    if (["internacional", "famanacional", "gremio", "fluminense", "coritiba", "bahia", "saopaulo"].includes(key)) return false;
+    if (name.includes("﹕")) return COUNTRY_NAMES.has(key);
     for (const match of name.matchAll(/\p{Regional_Indicator}{2}/gu)) {
         const code = Array.from(match[0], (letter) => String.fromCharCode(letter.codePointAt(0)! - 0x1f1e6 + 65)).join("");
         if (REGION_CODES.has(code)) return true;

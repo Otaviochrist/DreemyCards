@@ -1,3 +1,4 @@
+import { sheetNationality, nationalityLabel } from "../config/nationalities";
 import { sheetPlayerName } from "./sheetIdentity";
 import {
     ActionRowBuilder,
@@ -157,6 +158,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
     const look = parseSheetLook(sheet);
     const head = [
         escapeMarkdown(sheetPlayerName(sheet.stats) ?? user.displayName),
+        sheetNationality(sheet.stats) ? nationalityLabel(sheetNationality(sheet.stats)!) : null,
         `${sheet.fintas}★`,
         skill,
         `treináveis **${parseTrained(sheet.trained).length}/${TRAINABLE_SLOTS}**`,

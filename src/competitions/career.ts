@@ -1,3 +1,4 @@
+import { sheetNationality, nationalityLabel } from "../config/nationalities";
 import type { PrismaClient } from "@prisma/client";
 import { sheetPlayerName } from "../rp/sheetIdentity";
 import { finalPositions } from "./service";
@@ -32,7 +33,7 @@ export type CareerSeason = {
 export type Career = {
     total: CareerLine;
     seasons: CareerSeason[];
-    identity?: { name?: string; position?: string; club?: string; look?: SheetLook };
+    identity?: { nationality?: string; name?: string; position?: string; club?: string; look?: SheetLook };
 };
 
 const ACTION_KEYS = Object.keys(emptyPlayerActions()) as (keyof PlayerActionStatistics)[];
@@ -212,6 +213,7 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
     const member = await db.dreemyrp_members.findFirst({ where: { discordId, leftAt: null }, orderBy: { joinedAt: "desc" } });
     const club = member ? await db.dreemyrp_clubs.findUnique({ where: { uuid: member.clubId } }) : null;
     career.identity = {
+        nationality: sheet && sheetNationality(sheet.stats) ? nationalityLabel(sheetNationality(sheet.stats)!) : undefined,
         name: sheet ? (sheetPlayerName(sheet.stats) ?? undefined) : undefined,
         position: sheet?.position,
         club: club?.name,

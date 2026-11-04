@@ -15,11 +15,12 @@ import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect, collectUserSelect } from "../../controllers/collectorController";
 import { clubCrestFor } from "../../ui/clubBanner";
-import { normalizePlayerName, sheetPlayerName, withPlayerName } from "../../rp/sheetIdentity";
+import { normalizePlayerName, sheetPlayerName } from "../../rp/sheetIdentity";
+import { NATIONALITIES, nationalityByCode, sheetNationality, type Nationality } from "../../config/nationalities";
+import { createNationalSheet, nationalityPayload, NationalityError } from "../../rp/nationality";
 import { playerCareer } from "../../competitions/career";
 import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
-import { RESPEC_BASE_PRICE, RP_POSITIONS, starsFromCreationRoll, type RpAttr, type RpPosition, type RpSkillId } from "../../config/rp";
-import { rollDie } from "../../rp/dice";
+import { RESPEC_BASE_PRICE, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
 import {
     FICHA_PAGE_COUNT,
     confirmRow,
@@ -110,6 +111,9 @@ export default class extends Command {
             positionNext: string;
         },
     ) {
+        const nationalityIds: [string, string] = [randomUUID(), randomUUID()];
+        let pendingCountry: Nationality | null = null;
+        let needsNationality = false;
         let pendingName: string | null = null;
         let pendingPosition: RpPosition | null = null;
         let positionIndex = 0;
@@ -119,11 +123,26 @@ export default class extends Command {
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.hubId, ids.skillId],
+            customIds: [ids.hubId, ids.skillId, ...nationalityIds],
             skipDefer: true,
             time: 180_000,
             multiple: true,
             onCollect: async (select) => {
+                if (nationalityIds.includes(select.customId)) {
+                    await select.deferUpdate();
+                    const country = nationalityByCode(select.values[0]);
+                    if (!needsNationality || !pendingName || !country) return;
+                    pendingCountry = country;
+                    positionIndex = 0;
+                    pendingPosition = RP_POSITIONS[positionIndex];
+                    await select.editReply({
+                        embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
+                        components: [positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex)],
+                        files: [positionPreviewBanner(pendingPosition)],
+                        attachments: [],
+                    });
+                    return;
+                }
                 if (select.customId === ids.hubId) {
                     const action = select.values[0] as FichaHubAction;
                     if (action === "criar") {
@@ -159,6 +178,15 @@ export default class extends Command {
                         }
                         pendingName = name;
                         await submitted.deferUpdate();
+                        const guild = interaction.guild;
+                        const roles = guild ? await guild.roles.fetch() : null;
+                        needsNationality = Boolean(roles && NATIONALITIES.some((country) => roles.has(country.roleId)));
+                        pendingCountry = sheetNationality(existing?.stats) ?? null;
+                        if (needsNationality && !pendingCountry) {
+                            pendingPosition = null;
+                            await submitted.editReply(nationalityPayload(nationalityIds));
+                            return;
+                        }
                         positionIndex = 0;
                         pendingPosition = RP_POSITIONS[positionIndex];
                         await submitted.editReply({
@@ -231,48 +259,41 @@ export default class extends Command {
                 }
                 if (select.customId === ids.skillId) {
                     await select.deferUpdate();
-                    if (!pendingPosition || !pendingName) {
+                    if (!pendingPosition || !pendingName || (needsNationality && !pendingCountry)) {
                         await select.followUp({
                             content: "Escolhe a posição de novo em `/ficha`.",
                             flags: MessageFlags.Ephemeral,
                         });
                         return;
                     }
-                    const existing = await getSheet(client, interaction.user.id);
-                    if (existing?.skillId) {
-                        await select.followUp({
-                            embeds: [trainErrorEmbed("Você já tem ficha neste Discord.")],
-                            flags: MessageFlags.Ephemeral,
+                    try {
+                        const result = await createNationalSheet(client.prisma, interaction.guild, pendingCountry, {
+                            discordId: interaction.user.id,
+                            name: pendingName,
+                            position: pendingPosition,
+                            skillId: select.values[0],
                         });
-                        return;
+                        leftHub = true;
+                        await this.replySheet(client, select, interaction.user.id, message, true);
+                        if (result.rolePending)
+                            await select.followUp({
+                                content:
+                                    "Sua ficha e nacionalidade foram salvas, mas o cargo ficou pendente. Procure a staff para conferir as permissões e a posição dos cargos do bot.",
+                                flags: MessageFlags.Ephemeral,
+                            });
+                    } catch (error) {
+                        if (!(error instanceof NationalityError)) throw error;
+                        await select.followUp({ content: error.message, flags: MessageFlags.Ephemeral });
+                        if (
+                            error.chooseAgain &&
+                            needsNationality &&
+                            !sheetNationality((await getSheet(client, interaction.user.id))?.stats)
+                        ) {
+                            pendingCountry = null;
+                            pendingPosition = null;
+                            await select.editReply(nationalityPayload(nationalityIds));
+                        }
                     }
-                    const progress = initialSheetProgress(pendingPosition);
-                    if (existing) {
-                        await client.prisma.dreemyrp_sheets.update({
-                            where: { uuid: existing.uuid },
-                            data: {
-                                position: pendingPosition,
-                                stats: withPlayerName(existing.stats, pendingName) as unknown as InputJsonValue,
-                                skillId: select.values[0] as RpSkillId,
-                                dice: progress.dice as unknown as InputJsonValue,
-                                trained: progress.trained,
-                            },
-                        });
-                    } else {
-                        await client.prisma.dreemyrp_sheets.create({
-                            data: {
-                                discordId: interaction.user.id,
-                                stats: withPlayerName(null, pendingName) as unknown as InputJsonValue,
-                                position: pendingPosition,
-                                dice: progress.dice as unknown as InputJsonValue,
-                                fintas: starsFromCreationRoll(rollDie(12)),
-                                skillId: select.values[0] as RpSkillId,
-                                trained: progress.trained,
-                            },
-                        });
-                    }
-                    leftHub = true;
-                    return this.replySheet(client, select, interaction.user.id, message, true);
                 }
             },
             onEnd: async () => {

@@ -633,6 +633,12 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
 
                 await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
                 const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
+                // Reset clears progression and appearance, while the chosen identity remains permanent.
+                const identityKeys = new Set(["playerName", "nationality", "nationalityGuildId", "nationalityRolePending"]);
+                const identity =
+                    sheet.stats && typeof sheet.stats === "object" && !Array.isArray(sheet.stats)
+                        ? Object.fromEntries(Object.entries(sheet.stats).filter(([key]) => identityKeys.has(key)))
+                        : {};
                 const next = await tx.dreemyrp_sheets.update({
                     where: { uuid: sheet.uuid },
                     data: {
@@ -648,7 +654,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         injuryGames: 0,
                         respecs: 0,
                         officialStreak: 0,
-                        stats: {} as InputJsonValue,
+                        stats: identity as InputJsonValue,
                     },
                 });
                 return { before, next, sheet, clubEffect, successorContractEnded };
