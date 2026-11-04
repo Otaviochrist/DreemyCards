@@ -1,3 +1,4 @@
+import { ROLES_PENDING, syncPlayerRoles } from "../../rp/playerRoles";
 import path from "node:path";
 import {
     ActionRowBuilder,
@@ -377,17 +378,20 @@ export default class extends Command {
                         await select.editReply({ content: "Nenhum clube assumido.", embeds: [], attachments: [], components: [] });
                     } else {
                         try {
-                            await claimClub(client.prisma, userId, chosen);
+                            await claimClub(client.prisma, userId, chosen, select.guildId);
                         } catch (error) {
                             await select.editReply(preview(`> ${denyText(errorText(error))}`));
                             return;
                         }
                         claimCollector.stop("claimed");
+                        const rolesSynced = await syncPlayerRoles(client, select.guildId, userId);
                         const club = await client.prisma.dreemyrp_clubs.findUniqueOrThrow({ where: { name: chosen } });
                         const reply = await clubEmbed(client, club, `Você assumiu ${chosen}`);
                         reply.embeds[0]!.addFields({
                             name: "Próximo passo",
-                            value: "> *Veja **Financeiro** no painel. O dono precisa propor e aceitar o próprio contrato para receber salário.*",
+                            value:
+                                "> *Veja **Financeiro** no painel. O dono precisa propor e aceitar o próprio contrato para receber salário.*" +
+                                (rolesSynced ? "" : `\n\n${ROLES_PENDING}`),
                         });
                         await select.editReply({ ...reply, attachments: [], components: [] });
                     }
@@ -490,7 +494,10 @@ export default class extends Command {
                         notice = "";
                     } else if (chosen) {
                         try {
-                            if (component.customId.endsWith(":accept")) notice = await acceptOffer(client.prisma, userId, chosen);
+                            if (component.customId.endsWith(":accept"))
+                                notice = await acceptOffer(client.prisma, userId, chosen, select.guildId, (id) =>
+                                    syncPlayerRoles(client, select.guildId, id),
+                                );
                             else {
                                 await rejectOffer(client.prisma, userId, chosen);
                                 notice = "Proposta encerrada sem cobrança.";
@@ -516,8 +523,9 @@ export default class extends Command {
             return done(submit, async () => {
                 const target = submit.fields.getSelectedUsers("usuario", true).first()!;
                 if (release) {
-                    await leaveClub(client.prisma, userId, target.id);
-                    return "Vínculo encerrado. Não haverá novos salários deste contrato.";
+                    await leaveClub(client.prisma, userId, target.id, select.guildId);
+                    const synced = await syncPlayerRoles(client, select.guildId, target.id);
+                    return "Vínculo encerrado. Não haverá novos salários deste contrato." + (synced ? "" : ` ${ROLES_PENDING}`);
                 }
                 await changeOwner(client.prisma, userId, target.id);
                 return "Gestão transferida. Saldos e teto salarial continuam pertencendo ao clube.";
@@ -544,8 +552,12 @@ export default class extends Command {
             }
             await click.deferUpdate();
             try {
-                await leaveClub(client.prisma, userId);
-                await select.editReply({ content: "Vínculo encerrado. Não haverá novos salários deste contrato.", components: [] });
+                await leaveClub(client.prisma, userId, undefined, select.guildId);
+                const synced = await syncPlayerRoles(client, select.guildId, userId);
+                await select.editReply({
+                    content: "Vínculo encerrado. Não haverá novos salários deste contrato." + (synced ? "" : ` ${ROLES_PENDING}`),
+                    components: [],
+                });
                 await render();
             } catch (error) {
                 await select.editReply({ content: denyText(errorText(error)), components: [] });

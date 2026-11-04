@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { financialTransaction, ledger, type Tx } from "../economy/wallet";
-import { configOf, json, requireStaff, validateConfig, type CompetitionConfig, type StaffActor } from "./config";
+import { configOf, isPreseason, json, requireStaff, validateConfig, type CompetitionConfig, type StaffActor } from "./config";
 import { snapshot, preview, publish, closeEdition, finalPositions, queue, configure } from "./service";
 import { staffResult, validateResult, type FixtureResult } from "./settlement";
 import { simulateScore } from "./simulation";
@@ -244,6 +244,10 @@ export async function prepareWizardAction(db: PrismaClient, actor: StaffActor, i
             if (requested.type === "publish") {
                 await preview(tx as PrismaClient, actor, id);
                 data = await wizardData(tx, actor, id);
+                if (configOf(data.edition.config).preset === "preseason") {
+                    const games = data.games.filter((game) => game.homeId !== game.awayId);
+                    summary.push("", `Calendário inicial · ${games.length} jogos`, ...games.map((game) => gameName(data, game.uuid)));
+                }
             }
             const action: StoredAction = { ...requested };
             if (requested.type === "simulate" || requested.type === "batch") {
@@ -382,6 +386,9 @@ export async function confirmWizardAction(db: PrismaClient, actor: StaffActor, t
                 const delayed = data.games.filter((g) => !isComplete(g) && g.round <= round);
                 await queue(tx, `wizard.table:${id}:${workflow.revision}`, data.edition.channelId, { type: "table", editionId: id });
                 await queue(tx, `wizard.round:${id}:${workflow.revision}`, data.edition.channelId, {
+                    ...(isPreseason(data.edition)
+                        ? { type: "preseason-round", editionId: id, actorId: actor.id, round, results: action.type === "finish" }
+                        : {}),
                     content: `**${data.edition.name} · rodada ${round} ${action.type === "open" ? "liberada" : "concluída"}**\n${(action.type === "open" ? games : delayed).map((g) => `${gameName(data, g.uuid)}${g.round < round || action.type === "finish" ? ` · atrasado até o fim da R${g.round + 1}` : ""}`).join("\n")}\nCapitães acompanham e escalam pelo /competicao.`,
                 });
             }

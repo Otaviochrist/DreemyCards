@@ -1,10 +1,10 @@
 # Continuidade — carreira, identidade e nacionalidades
 
-Atualizado em 03/11/2026. Este registro reúne as decisões do usuário e o estado real da implementação desta conversa. Não presumir que o código foi publicado no Discord. As alterações estão no workspace `C:\Users\ohchrist\Downloads\DreemyCards`.
+Atualizado em 04/11/2026. Este registro reúne as decisões do usuário e o estado da implementação. A prévia de contratação ainda precisa ser conferida no Discord.
 
 ## Decisões confirmadas pelo usuário
 
-- Nacionalidade é escolhida na criação: **nome → nacionalidade → posição → habilidade**.
+- Nacionalidade é escolhida na criação: **nome e gênero → nacionalidade → posição → habilidade**.
 - Exatamente **40 seleções**, incluindo Inglaterra e Escócia. A lista e os IDs reais fornecidos pelo usuário estão em `src/config/nationalities.ts`.
 - Salvar nacionalidade na ficha e entregar o cargo correspondente no Discord.
 - Remover apenas outros cargos de nacionalidade; preservar cargos de clube, staff e quaisquer outros.
@@ -39,28 +39,28 @@ O usuário autorizou simular 2025 com Internacional e Fluminense. Foi executado 
 - Jogos 3 e 4: Fluminense.
 - Estatísticas preservadas; alterações restritas à edição `createdBy = "career-preview"`, temporada 2025.
 - O script exige exatamente uma edição dessa prévia, quatro jogos e um único jogador, antes de alterar.
-- A prévia anterior documentada no AGENTS usa guild `1553889922467897386` e jogador `851423710350409759`; não presumir que este seja o guild das novas nacionalidades.
-- A limpeza de prévias existente (`remove <guildId>`) não foi executada nesta etapa. Não apagar partidas oficiais.
+- A prévia anterior documentada no AGENTS usa guild `1553889922467897386` e jogador `851423710350409759`; a presença dos cargos de nacionalidade nesse servidor foi confirmada pela API do Discord.
+- Em 04/11, as duas edições de prévia foram removidas com seus 10 jogos e resultados. Partidas oficiais ficaram fora da limpeza.
 
 ## Comando `/listar-ids-paises`
 
-- `src/commands/utils/listarIdsPaisesCommand.ts`: busca cargos reais com `guild.roles.fetch()`, filtra, ordena e responde de forma efêmera.
+- `src/commands/utils/listarIdsPaisesCommand.ts`: busca cargos reais com `guild.roles.fetch()`, ordena e responde de forma efêmera. Lista todos por padrão, inclusive `@everyone`. Use `apenas-paises:Sim` para filtrar.
 - `src/controllers/countryRoles.ts`: normaliza nomes Unicode estilizados e reconhece bandeiras/nomes de países. A correção atual prioriza os 40 IDs conhecidos e exclui os sete falsos positivos citados acima.
-- Divide mensagens abaixo do limite de 2.000 caracteres. Anexa `cargos-paises.txt` (nome completo + ID) e `ids-paises.txt` (todos os IDs).
+- Divide mensagens abaixo do limite de 2.000 caracteres. Anexa `cargos-servidor.txt` (nome + ID) e `ids-cargos.txt`. Com o filtro, os arquivos são `cargos-paises.txt` e `ids-paises.txt`.
 - Nenhum ID é inventado na resposta. Dados sintéticos existem apenas nos testes.
-- O comando novo exige `npm run deploy` caso ainda não tenha sido registrado no ambiente alvo.
+- A nova opção exige `npm run deploy` no ambiente alvo.
 
 ## Nacionalidades — implementação atual
 
 - `src/config/nationalities.ts`: 40 seleções com código estável, nome, bandeira e roleId fornecido pelo usuário; limite 25.
-- `src/rp/nationality.ts`: dois menus de 20 opções, contagem REST paginada, criação transacional e entrega do cargo.
-- O fluxo de `/ficha` detecta cargos configurados após o modal de nome. Nesse servidor exige nacionalidade antes de posição/habilidade. Nos demais servidores mantém o fluxo anterior.
+- `src/rp/nationality.ts`: menus por continente, contagem REST paginada, criação transacional e entrega do cargo. O banner é `assets/position-banners/ficha-nationality.png`. Oculta países sem vaga e continentes sem opções, considerando o cargo que o próprio jogador já possui.
+- O fluxo de `/ficha` detecta cargos configurados após o modal de nome e gênero. Nesse servidor exige nacionalidade antes de posição e habilidade. Nos demais servidores, segue direto para posição.
 - `countryRoleCount` usa `guild.members.list({limit: 1000, after, cache: false})` e percorre todas as páginas; nunca usa `role.members.size` como contagem completa.
 - A contagem exige **Server Members Intent habilitado no Discord Developer Portal**. Como a consulta é REST, o código continua com apenas `Guilds` nos Gateway intents. Não ativar `GuildMembers` na conexão sem necessidade.
 - Se a consulta completa falhar, bloquear a conclusão e explicar como a staff deve conferir o intent. Uma seleção realmente cheia pede outra escolha.
 - Quem já tem o cargo escolhido não ocupa uma segunda vaga.
-- Novos dados em `dreemyrp_sheets.stats`: `nationality`, `nationalityGuildId`, `nationalityRolePending`, `nationalityRoleDeliveryId`, `nationalityRoleDeliveryState`; preservar `playerName`, aparência e dados já presentes.
-- Não há mudança de schema nem necessidade de `prisma:push` nesta entrega.
+- Novos dados em `dreemyrp_sheets.stats`: `nationality`, `nationalityGuildId`, `nationalityRolePending`, `nationalityRoleDeliveryId`, `nationalityRoleDeliveryState`; preservar `playerName`, `playerGender`, aparência e dados já presentes.
+- Identidade e nacionalidade continuam no JSON da ficha. A fila separada de cargos de ficha e clube usa `dreemyrp_role_sync`, já aplicada ao banco de runtime desta sessão.
 
 ### Concorrência e falhas
 
@@ -76,26 +76,19 @@ Estados de entrega: `issuing` (em execução), `done` (sucesso), `failed` (falha
 
 Não há worker de reconciliação nesta versão. Para pendências, a staff deve conferir os cargos reais, o estado da entrega e o limite antes de corrigir. Atribuições manuais de cargos por administradores/outros bots podem ultrapassar 25; o fluxo de criação protege as entregas feitas pelo Dreemy.
 
-## Revisão adicional em andamento no checkpoint
+## Revisão final de reset e visual
 
-O subagente `review_nationality` identificou e está corrigindo:
-
-- Reset administrativo apagava `stats` inteiro, permitindo trocar nacionalidade. `src/controllers/adminFlow.ts` já começou a preservar identidade; deve preservar também `nationalityRoleDeliveryId` e `nationalityRoleDeliveryState`.
-- `saveSheetLook` gravava uma cópia antiga de `stats`, podendo restaurar estado de entrega obsoleto. Está sendo ajustado para atualizar apenas banner/cor atomicamente.
-- Teste de reset adicionado em `tests/admin-sheet-reset.test.ts`; quatro casos passaram isoladamente antes da inclusão dos campos de entrega.
-
-**Não considerar a entrega encerrada antes de receber essas correções e validar a versão final.**
+- O reset administrativo preserva a identidade e todos os campos de entrega do cargo, incluindo o identificador e o estado. Continua limpando a aparência e a progressão.
+- `saveSheetLook` atualiza banner e cor diretamente no JSON atual do banco em uma operação atômica, preservando o estado de entrega e as demais chaves.
 
 ## Validação e próximos passos
 
-- Checkpoint anterior: `npm run check` aprovou **556 testes em 57 suítes**, TypeScript e lint. Isso foi ANTES do refino em duas fases e das correções finais de reset/visual.
-- Depois do refino em duas fases, `npm run typecheck` passou (sessão 78931); novos testes ainda precisam ser executados.
-- Testes atuais em `tests/nationality.test.ts`: menu 40/20+20; paginação além de 1000; recusa do 26º; aceite do 25º; membro já com cargo; permissões; consulta indisponível; lock ocupado; nacionalidade imutável; commit antes do cargo; falha de commit; reserva da última vaga; resposta de rede perdida.
+- Validação final em 04/11/2026 com Node 24: `npm run check` aprovou TypeScript, lint e **585 testes em 61 suítes**. Prettier passou nos arquivos TypeScript alterados.
+- Testes atuais em `tests/nationality.test.ts`: 40 seleções agrupadas por continente; paginação além de 1000; recusa do 26º; aceite do 25º; membro já com cargo; permissões; consulta indisponível; lock ocupado; nacionalidade imutável; commit antes do cargo; falha de commit; reserva da última vaga; resposta de rede perdida.
 - `tests/country-roles.test.ts`: regressões dos sete cargos falsos positivos.
-- `tests/ficha-name.test.ts`: adaptação à persistência transacional; ainda convém validar o fluxo completo nome → nacionalidade → posição → habilidade.
-- Próximo trabalho: terminar a correção de reset/visual, adicionar/verificar teste do fluxo no servidor configurado, executar checks finais e atualizar este registro com resultados reais.
+- `tests/ficha-name.test.ts`: cobre o fluxo nome e gênero → nacionalidade → confirmação da posição → habilidade em um servidor simulado, incluindo o aviso de cargo pendente.
 - Ativação: habilitar Server Members Intent no Portal; garantir Gerenciar Cargos e cargo do bot acima dos 40 cargos; build e reinício. `/ficha` não mudou definição de slash command. `/listar-ids-paises` exige registro se ainda não estiver disponível.
-- Nenhum deploy, reinício, atribuição real de nacionalidade ou mudança de permissão no Portal foi realizado nesta implementação.
+- A validação da interface de contratação no Discord permanece pendente. Para a operação da fila de cargos e o estado da prévia, veja a seção de 04/11 no `AGENTS.md`.
 
 ## Outros materiais desta conversa
 

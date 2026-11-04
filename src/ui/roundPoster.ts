@@ -55,35 +55,56 @@ async function crestOf(name: string, url: string | null | undefined, index: Reco
 }
 
 /** Converts a colored crest into the white line-art look of the reference. */
-function whiteCrest(crest: Image, size: number) {
+export function whiteCrest(crest: Image, size: number, name?: string) {
     const ratio = Math.min(size / crest.width, size / crest.height);
     const w = Math.max(1, Math.round(crest.width * ratio));
     const h = Math.max(1, Math.round(crest.height * ratio));
+    // Extract the monochrome mask before shrinking, so thin details contribute to the final pixels.
+    const detail = Math.max(1, Math.min(4, 512 / Math.max(w, h), crest.width / w, crest.height / h));
+    const source = createCanvas(Math.round(w * detail), Math.round(h * detail));
+    const mask = source.getContext("2d");
+    mask.imageSmoothingQuality = "high";
+    mask.drawImage(crest, 0, 0, source.width, source.height);
+    const data = mask.getImageData(0, 0, source.width, source.height);
+    const pixels = data.data;
+    const luminance = (i: number) => (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+    let opaque = 0;
+    let dark = 0;
+    let total = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] <= 128) continue;
+        const light = luminance(i);
+        opaque++;
+        total += light;
+        if (light < 0.6) dark++;
+    }
+    const mostlyDark = opaque > 0 && dark / opaque > 0.7;
+    const cutoff = mostlyDark ? Math.min(0.82, total / opaque + 0.16) : 0.82;
+    const soft = mostlyDark ? 0.18 : 0.25;
+    const flamengo = name?.trim().toLowerCase() === "flamengo";
+    for (let i = 0; i < pixels.length; i += 4) {
+        const light = luminance(i);
+        let ink = Math.max(0, Math.min(1, (cutoff - light) / soft));
+        if (flamengo) {
+            // The original red field and stripes become transparent; the dark stripes stay white.
+            const red = (pixels[i] - Math.max(pixels[i + 1], pixels[i + 2])) / 255;
+            ink *= 1 - Math.max(0, Math.min(1, (red - 0.05) / 0.28));
+            // Only the white CRF inside the upper-left field becomes gray.
+            const x = ((i / 4) % source.width) / source.width;
+            const y = Math.floor(i / 4 / source.width) / source.height;
+            if (x >= 0.17 && x <= 0.46 && y >= 0.075 && y <= 0.345) {
+                const monogram = Math.max(0, Math.min(1, (light - 0.76) / 0.2));
+                ink = Math.max(ink, 0.68 * monogram);
+            }
+        }
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+        pixels[i + 3] = Math.round(pixels[i + 3] * ink);
+    }
+    mask.putImageData(data, 0, 0);
     const canvas = createCanvas(w, h);
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(crest, 0, 0, w, h);
-    const data = ctx.getImageData(0, 0, w, h);
-    const p = data.data;
-    const lums: number[] = [];
-    for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) lums.push((0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255);
-    let cutoff = 0.82;
-    let soft = 0.25;
-    let inkLight = false;
-    // Mostly dark crests would collapse into a solid silhouette; split them at their own mean instead.
-    if (lums.length && lums.filter((l) => l < 0.6).length / lums.length > 0.7) {
-        cutoff = lums.reduce((sum, l) => sum + l, 0) / lums.length;
-        soft = 0.015;
-        const darkShare = lums.filter((l) => l < cutoff).length / lums.length;
-        inkLight = Math.abs(1 - darkShare - 0.5) < Math.abs(darkShare - 0.5);
-    }
-    for (let i = 0; i < p.length; i += 4) {
-        const lum = (0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255;
-        const distance = inkLight ? lum - cutoff : cutoff - lum;
-        const ink = distance < 0 ? 0 : Math.min(1, distance / soft);
-        p[i] = p[i + 1] = p[i + 2] = 255;
-        p[i + 3] = Math.round(p[i + 3] * ink);
-    }
-    ctx.putImageData(data, 0, 0);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, w, h);
     return canvas;
 }
 
@@ -175,8 +196,8 @@ export async function roundPoster(round: number, matches: RoundPosterMatch[]): P
     matches.forEach((match, i) => {
         const col = columns[i % 2];
         const y = (242 + Math.floor(i / 2) * step) * S;
-        drawCrest(ctx, crests[i][0], col.home * S, y, crestSize * S);
-        drawCrest(ctx, crests[i][1], col.away * S, y, crestSize * S);
+        drawCrest(ctx, crests[i][0], col.home * S, y, crestSize * S, match.home);
+        drawCrest(ctx, crests[i][1], col.away * S, y, crestSize * S, match.away);
         shadow(ctx, 4, 2);
         ctx.fillStyle = YELLOW;
         ctx.textAlign = "center";
@@ -208,10 +229,123 @@ export async function roundPoster(round: number, matches: RoundPosterMatch[]): P
     return canvas.toBuffer("image/png");
 }
 
-function drawCrest(ctx: SKRSContext2D, crest: Image | null, cx: number, cy: number, size: number): void {
+function drawCrest(ctx: SKRSContext2D, crest: Image | null, cx: number, cy: number, size: number, name: string): void {
     if (!crest) return;
-    const white = whiteCrest(crest, size);
+    const white = whiteCrest(crest, size, name);
     shadow(ctx, 4, 2);
     ctx.drawImage(white, cx - white.width / 2, cy - white.height / 2);
     clearShadow(ctx);
+}
+
+export async function preseasonPoster(
+    round: number,
+    matches: RoundPosterMatch[],
+    results: boolean,
+    page: number,
+    totalPages: number,
+): Promise<Buffer> {
+    ensurePosterFonts();
+    const width = 1672;
+    const height = 941;
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    const gold = "#e5a629";
+    const background = ctx.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, "#101010");
+    background.addColorStop(0.5, "#080808");
+    background.addColorStop(1, "#16130e");
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) {
+        ctx.globalAlpha = 0.25 + i * 0.08;
+        ctx.beginPath();
+        ctx.moveTo(1000 + i * 30, 66 + i * 18);
+        ctx.quadraticCurveTo(1400, 36 + i * 25, width, -90 + i * 28);
+        ctx.moveTo(0, height + 44 - i * 20);
+        ctx.quadraticCurveTo(110, height - 58 - i * 8, 480 - i * 24, height - 70 - i * 7);
+        ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 54;
+    for (const x of [-180, width + 180]) {
+        ctx.beginPath();
+        ctx.arc(x, height / 2, 290, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 290, height / 2);
+        ctx.lineTo(x + 290, height / 2);
+        ctx.stroke();
+    }
+    ctx.fillStyle = "#fffdf5";
+    ctx.textAlign = "center";
+    ctx.font = `900 42px ${FONT}`;
+    ctx.fillText("DREEMY", width / 2, 79);
+    const title = results ? "RESULTADOS" : "CALENDÁRIO DE JOGOS";
+    fitText(ctx, title, (size) => `900 ${size}px ${FONT}`, results ? 136 : 104, 1320);
+    ctx.fillText(title, width / 2, 210);
+    ctx.font = `700 30px ${FONT}`;
+    ctx.fillText("P R É - T E M P O R A D A", width / 2, 260);
+
+    const left = 177;
+    const top = 291;
+    const gridWidth = width - left * 2;
+    const gridHeight = 522;
+    const columns = Math.min(2, Math.max(1, matches.length));
+    const rows = Math.max(1, Math.ceil(matches.length / columns));
+    const cellWidth = gridWidth / columns;
+    const cellHeight = gridHeight / rows;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(left, top, gridWidth, gridHeight, 25);
+    if (columns === 2) {
+        ctx.moveTo(width / 2, top);
+        ctx.lineTo(width / 2, top + (matches.length === 3 ? cellHeight : gridHeight));
+    }
+    if (rows === 2) {
+        ctx.moveTo(left, top + cellHeight);
+        ctx.lineTo(width - left, top + cellHeight);
+    }
+    ctx.stroke();
+
+    const index = crestIndex();
+    await Promise.all(
+        matches.map(async (match, i) => {
+            const [home, away] = await Promise.all([
+                crestOf(match.home, match.homeCrest, index),
+                crestOf(match.away, match.awayCrest, index),
+            ]);
+            const lastUnpaired = matches.length === 3 && i === 2;
+            const cx = lastUnpaired ? width / 2 : left + ((i % columns) + 0.5) * cellWidth;
+            const cy = top + Math.floor(i / columns) * cellHeight + cellHeight / 2;
+            const crestY = cy - 15;
+            const spread = rows === 1 && columns === 1 ? 235 : 178;
+            const crestSize = rows === 1 ? 220 : 178;
+            const nameY = crestY + crestSize / 2 + 31;
+            drawCrest(ctx, home, cx - spread, crestY, crestSize, match.home);
+            drawCrest(ctx, away, cx + spread, crestY, crestSize, match.away);
+            ctx.fillStyle = "#fffdf5";
+            ctx.textBaseline = "middle";
+            const score = results && match.score ? `${match.score.home} × ${match.score.away}` : "X";
+            fitText(ctx, score, (size) => `900 ${size}px ${FONT}`, 70, 166);
+            ctx.fillText(score, cx, crestY);
+            for (const [name, x] of [
+                [match.home, cx - spread],
+                [match.away, cx + spread],
+            ] as const) {
+                const label = name.toLocaleUpperCase("pt-BR");
+                fitText(ctx, label, (size) => `900 ${size}px ${FONT}`, 30, 290);
+                ctx.fillText(label, x, nameY);
+            }
+        }),
+    );
+    if (!matches.length) {
+        ctx.font = `700 34px ${FONT}`;
+        ctx.fillText(results ? "Nenhum resultado nesta rodada" : "Nenhum jogo pendente nesta rodada", width / 2, top + gridHeight / 2);
+    }
+    ctx.font = `700 24px ${FONT}`;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(`${round}ª RODADA${totalPages > 1 ? `  ·  ${page + 1}/${totalPages}` : ""}`, width / 2, 885);
+    return canvas.toBuffer("image/png");
 }

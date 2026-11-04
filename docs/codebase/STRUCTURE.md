@@ -8,9 +8,9 @@
 |---|---|
 | `src/commands/` | Slash commands grouped by admin, economy, RP, and utilities |
 | `src/controllers/` | Command base, economy services, admin and UI flows |
-| `src/rp/` | Football roleplay state, engines, persistence helpers, and UI (incl. `careerUi.ts`) |
+| `src/rp/` | Football roleplay state, engines, persistence, career UI, nationality delivery and queued player-role synchronization |
 | `src/competitions/` | Competitions: service, schedule, standings, live, settlement, player panel, rankings, career |
-| `src/config/` | Economy, RP, and Série A constants |
+| `src/config/` | Economy, RP, Série A and configured Discord role IDs |
 | `src/security/` | Environment validation, authorization, audit, and rate limits |
 | `src/ui/` | Canvas rendering (table, round poster, overview, lineup) and shared embeds/theme |
 | `prisma/` | PostgreSQL schema |

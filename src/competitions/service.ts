@@ -1,4 +1,5 @@
-import { publicationProblems, workflowOf } from "./workflowState";
+import { validatePreseason, type PreseasonSetup } from "../config/preseason";
+import { publicationProblems, SETUP_STEPS, workflowOf } from "./workflowState";
 import { createHash } from "node:crypto";
 import type { PrismaClient, dreemycompetitions_editions as Edition, dreemycompetitions_participants as Participant } from "@prisma/client";
 import { SERIE_A_STRENGTH } from "../config/clubStrength";
@@ -9,6 +10,7 @@ import {
     configOf,
     DEFAULT_CONFIG,
     httpsUrl,
+    isPreseason,
     json,
     requireStaff,
     validateConfig,
@@ -57,7 +59,8 @@ export async function createEdition(
         format: CompetitionFormat;
         channelId: string;
         negotiationChannelId?: string;
-        preset?: "brasileirao";
+        preset?: CompetitionConfig["preset"];
+        preseason?: PreseasonSetup;
     },
 ) {
     requireStaff(actor);
@@ -69,24 +72,49 @@ export async function createEdition(
         !["league", "knockout", "groups"].includes(data.format)
     )
         throw new Error("Nome/temporada/formato inválidos.");
-    if (data.preset !== undefined && (data.preset !== "brasileirao" || data.format !== "league"))
-        throw new Error("O modelo Brasileirão exige formato de liga.");
+    if (data.preset === "brasileirao" && data.format !== "league") throw new Error("O modelo Brasileirão exige formato de liga.");
+    const setup = data.preseason;
+    if (data.preset === "preseason" && !setup) throw new Error("Configure a Pré-temporada pelo assistente do /admin.");
+    const clubs = data.preset === "preseason" && setup ? validatePreseason(data.format, setup) : SERIE_A_CLUBS;
     return financialTransaction(db, async (tx) => {
-        const { preset, ...fields } = data;
-        const config: CompetitionConfig = preset === "brasileirao" ? { ...DEFAULT_CONFIG, preset, turns: 2 } : DEFAULT_CONFIG;
+        const { name, season, format, channelId, negotiationChannelId, preset } = data;
+        const config: CompetitionConfig =
+            preset === "brasileirao"
+                ? { ...DEFAULT_CONFIG, preset, turns: 2 }
+                : preset === "preseason" && setup
+                  ? {
+                        ...DEFAULT_CONFIG,
+                        preset,
+                        turns: setup.turns ?? 1,
+                        legs: setup.legs ?? 1,
+                        groups: setup.groups ?? DEFAULT_CONFIG.groups,
+                        advancePerGroup: setup.advancePerGroup ?? DEFAULT_CONFIG.advancePerGroup,
+                    }
+                  : DEFAULT_CONFIG;
+        validateConfig(config);
         const e = await tx.dreemycompetitions_editions.create({
             data: {
-                ...fields,
+                name,
+                season,
+                format,
+                channelId,
+                negotiationChannelId,
                 guildId: actor.guildId,
                 createdBy: actor.id,
                 config: json(config),
-                workflow: json({ version: 1, confirmed: [], activeRound: 0, closedRound: 0, revision: 0 }),
+                workflow: json({
+                    version: 1,
+                    confirmed: preset === "preseason" ? [...SETUP_STEPS] : [],
+                    activeRound: 0,
+                    closedRound: 0,
+                    revision: 0,
+                }),
             },
         });
-        if (preset === "brasileirao") {
+        if (preset === "brasileirao" || preset === "preseason") {
             await ensureSerieAClubs(tx);
-            for (let seed = 0; seed < SERIE_A_CLUBS.length; seed++) {
-                const name = SERIE_A_CLUBS[seed];
+            for (let seed = 0; seed < clubs.length; seed++) {
+                const name = clubs[seed];
                 const club = await tx.dreemyrp_clubs.findUniqueOrThrow({ where: { name } });
                 await tx.dreemycompetitions_participants.create({
                     data: {
@@ -289,6 +317,7 @@ export async function publish(db: PrismaClient, actor: StaffActor, id: string) {
         await tx.dreemycompetitions_editions.update({ where: { uuid: id }, data: { status: "open", publishedAt: new Date() } });
         await log(tx, actor, e, "publish");
         await queue(tx, `competition:publish:${id}`, e.channelId, {
+            ...(isPreseason(e) ? { type: "preseason-round", editionId: id, actorId: actor.id, round: 1, results: false } : {}),
             content: `**${e.name} · ${e.season}** publicada. Abra /competicao para acompanhar a classificação e o calendário. Capitães confirmam a prontidão na opção Escalação.`,
         });
         await queue(tx, `table:publish:${id}`, e.channelId, { type: "table", editionId: id });
@@ -360,7 +389,13 @@ export async function nextPhase(db: PrismaClient, actor: StaffActor, id: string,
             ),
         ];
         if (qualified.length < 2) throw new Error("Campeão definido. Encerre a competição.");
-        const schedule = knockout(qualified, configOf(e.config).legs, e.format === "groups" && e.stage === 0 && !allowRematch);
+        const config = configOf(e.config);
+        // The guided panel tracks rounds across the whole preseason, including later stages.
+        const offset = config.preset === "preseason" ? Math.max(0, ...games.map((game) => game.round)) : 0;
+        const schedule = knockout(qualified, config.legs, e.format === "groups" && e.stage === 0 && !allowRematch).map((game) => ({
+            ...game,
+            round: game.round + offset,
+        }));
         const nextStage = Math.max(e.stage, ...games.map((f) => f.stage)) + 1;
         await requirePreview(
             tx,

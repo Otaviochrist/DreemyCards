@@ -2,7 +2,7 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-11-03 — painel /competicao (arte da rodada, cores, fluxo) e carreira na /ficha. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3 e 12.
+> Última revisão: 2026-11-04 — identidade da ficha, sincronização de cargos e prévia de contratação. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3, 6 e 12.
 
 ---
 
@@ -36,7 +36,7 @@ Não há monorepo, Docker, Kotlin/etc. Projeto single-package.
 
 `src/security/env.ts` valida `REDIS_URL`, mas `.env.example` ainda não documenta essa variável e menciona `/reloadplayers`, que não existe no código atual. O comentário em `src/config/economy.ts` também ainda descreve os cooldowns como apenas em memória.
 
-Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM nem lê membros.
+Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM. A nacionalidade consulta membros pela API REST e requer Server Members Intent no Portal.
 
 ## 3. Scripts (`package.json`)
 
@@ -162,7 +162,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 8. Sistema 2 — Roleplay de futebol
 
-- **Ficha** (`dreemyrp_sheets`): atributos d12 (12 → 17), `trained` (≤ 3 slots), `skillId` (`RP_SKILLS`), `fintas` (2–4★ por rolagem d12 na criação), XP de partidas (+1 por jogo oficial, sem teto diário) e XP de treino (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, ou +1 jogo de lesão em 1/200); cada aumento de dado custa 5 XP e preserva o excedente. Inclui lesões e `stats` JSON (guarda também o "look": `bannerUrl` https + `embedColor`, editáveis pelo botão "Visual"). `dailyTrainingDay` guarda o último dia treinado.
+- **Ficha** (`dreemyrp_sheets`): atributos d12 (12 → 17), `trained` (≤ 3 slots), `skillId` (`RP_SKILLS`), `fintas` (2★ em 1–4, 3★ em 5–8, 4★ em 9–11 e 5★ em 12 no d12 de criação ou reset), XP de partidas (+1 por jogo oficial, sem teto diário) e XP de treino (1 uso por dia: +1 XP em 197/200, +0 em 1/200, +2 em 1/200, ou +1 jogo de lesão em 1/200); cada aumento de dado custa 5 XP e preserva o excedente. Inclui lesões e `stats` JSON (guarda também o "look": `bannerUrl` https + `embedColor`, editáveis pelo botão "Visual"). `dailyTrainingDay` guarda o último dia treinado.
 - **Clubes** (`dreemyrp_clubs` + `dreemyrp_members`): nome único (Série A), `ownerId`, `npcConst`; membros com `role` (owner/player) e `leftAt` (saída).
 - **Partidas PvE atuais:** staff agenda pelo painel `/admin` → dono inicia `/partida iniciar` → motor compartilhado em `dreemyrp_street_matches`, com ponte de compatibilidade em `dreemyrp_lives`. Jogos legados existentes mantêm controle de revisão no saveMatch; não salvar snapshots antigos sem comparar a revisão original.
 - **Amistoso de rua (PvP)**: `dreemyrp_street_matches` (status `lobby` → `live` → `done`/`cancelled`); lobby com convites e botões `street:*`; `STREET_SIDE_MAX` vagas por lado, sobras = NPC; `liveForUser` faz o bridge: live de rua tem `liveId` prefixado (`isStreetLiveId`/`rawStreetId` em `streetMatch.ts`) e é persistida em `street_matches.state` em vez de `lives`.
@@ -177,7 +177,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 ## 9. Modelo de dados (Prisma → `prisma/schema.prisma`)
 
 - `dreemycards_utils`, `dreemycards_players` (catálogo), `dreemycards_users`, `dreemycards_buttons`, `dreemycards_selectMenu`, `dreemycards_matches`, `dreemycards_audit`
-- `dreemyrp_sheets` (inclui `dailyTrainingDay`), `dreemyrp_clubs`, `dreemyrp_members`, `dreemyrp_invites`, `dreemyrp_fixtures`, `dreemyrp_lives`, `dreemyrp_street_matches`
+- `dreemyrp_sheets` (inclui `dailyTrainingDay`), `dreemyrp_role_sync` (fila de cargos), `dreemyrp_clubs`, `dreemyrp_members`, `dreemyrp_invites`, `dreemyrp_fixtures`, `dreemyrp_lives`, `dreemyrp_street_matches`
 - Prefixos: `dreemycards_*` = cartas/legado; `dreemyeconomy_*` = carteiras/finanças; `dreemyrp_*` = roleplay; `dreemycompetitions_*` = competições (ver seção17).
 - JSON flexível em: `jogadores`, `vantages`, `functionalities` (look do money), `dice`, `stats` (look da ficha), `state` (partidas e amistosos), `details` (audit).
 
@@ -203,7 +203,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 12. Testes e CI
 
-- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. Em 03/11/2026 `npm test` aprovou 508 testes em 54 suítes (inclui `tests/career.test.ts`). A validação de 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
+- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. Em 04/11/2026 `npm run check` aprovou 585 testes em 61 suítes. Em 03/11/2026 `npm test` aprovou 508 testes em 54 suítes (inclui `tests/career.test.ts`). A validação de 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
 - Motor é **puro**: funções recebem `random: () => number` para testes determinísticos.
 - CI (`.github/workflows/ci.yml`): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `test`.
 
@@ -329,16 +329,27 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **Detalhe da partida** no painel: apenas botão Voltar (sem menu, Início ou atalhos de pênaltis).
 - **Liga**: edição `format === "league"` esconde Ordem dos pênaltis e Disputa de pênaltis do menu (`leagueOnly` na sessão).
 - **Cores dos embeds seguem a imagem exibida** (`src/controllers/competitionHelpUi.ts`): `COMPETITION_PANEL_COLOR` 0xc89b3c (banner dourado do painel e assistente da staff); `COMPETITION_TABLE_COLOR` 0x055d38 (tabela, rodada, mata-mata, lista de jogos, lances NPC e pênaltis de competição). `rpActionEmbed(text, color?)` aceita cor; lances humanos de `/chute`, `/passe` etc. em competição ainda usam a cor padrão do RP.
-- **Carreira** (`/ficha` → Carreira; `src/competitions/career.ts`, `src/rp/careerUi.ts`): só jogos oficiais de competição concluídos e escalados (`lineup.sheets`); W.O. e disputa de pênaltis não contam; NPC nunca. Total + bloco por edição/temporada (até 10). Números: jogos, V/E/D, gols, assistências, participações por jogo, precisão de passe, conversão (gols/chutes), dribles vencidos, desarmes certos, defesas do goleiro (só goleiro), jogos sem sofrer gol (goleiro e zagueiro). Porcentagem sempre com total, ex. `75% (3/4)`, vazio `— (0/0)`. Seletor de usuário abre a carreira de outro jogador; opção visível mesmo sem ficha.
+- **Carreira** (`/ficha` → Carreira; `src/competitions/career.ts`, `src/rp/careerUi.ts`): só jogos oficiais de competição concluídos e escalados (`lineup.sheets`); W.O. e disputa de pênaltis não contam; NPC nunca. Abre na temporada mais recente, com navegação por ano e Total. Números: jogos, V/E/D, gols, assistências, participações por jogo, precisão de passe, conversão (gols/chutes), dribles vencidos, desarmes certos, defesas do goleiro (só goleiro), jogos sem sofrer gol (goleiro e zagueiro). Porcentagem sempre com total, ex. `75% (3/4)`, vazio `— (0/0)`. Seletor de usuário abre a carreira de outro jogador; opção disponível após configurar a ficha.
 - **Coleta por jogador**: `recordAction` (`src/rp/matchOverview.ts`) grava `overview.players[discordId]` (passes, completedPasses, shots, dribbles, wonDribbles, tackles, wonTackles, shotsFaced, saves). Desarme tentado = qualquer lance não-chute/não-domínio em que o humano é o defensor; certo = `resolution.recovered`. `settleFixture` congela `playerActions` (somente escalados) no JSON do resultado; correção da staff sem estado preserva o `playerActions` anterior. Sem mudança de schema.
-- **Prévia de carreira**: `scripts/career-preview.ts seed <guildId> <discordId>` cria edições fechadas "Prévia de carreira (teste)" (2025 e 2026, 10 jogos, `createdBy = "career-preview"`); `remove <guildId>` apaga só elas. Em 03/11/2026 foi semeado no guild `1553889922467897386` para o usuário `851423710350409759`; lembrar de remover após a conferência.
+- **Prévia de carreira**: `scripts/career-preview.ts seed <guildId> <discordId>` cria edições fechadas "Prévia de carreira (teste)" (2025 e 2026, 10 jogos, `createdBy = "career-preview"`); `remove <guildId>` apaga só elas. Em 03/11/2026 foi semeado no guild `1553889922467897386` para o usuário `851423710350409759`; a prévia foi removida em 04/11/2026.
 - Ativação: build + reinício; não exige deploy de slash commands nem `prisma:push`.
 
 
 ## Continuidade — nacionalidades e carreira (03/11/2026)
 
 - Leia `docs/continuidade-carreira-nacionalidades-2026-11-03.md` antes de continuar estas alterações. O arquivo reúne decisões, arquivos modificados, intervenção restrita na prévia de teste, validações e pendências.
-- Nacionalidades: 40 seleções/IDs reais em `src/config/nationalities.ts`; criação nome → nacionalidade → posição → habilidade, permanente, sem bônus, exibida com bandeira/nome. Entregar cargo e remover outros países individualmente; fichas antigas não são migradas.
+- Nacionalidades: 40 seleções/IDs reais em `src/config/nationalities.ts`; criação nome e gênero → nacionalidade → posição → habilidade, permanente, sem bônus, exibida com bandeira/nome. Entregar cargo e remover outros países individualmente; fichas antigas não são migradas.
 - Limite de 25 conta TODOS os membros com o cargo no Discord. Consulta REST paginada requer Server Members Intent no Portal, sem alterar Gateway intents do cliente. Falha na contagem bloqueia conclusão; falha na entrega preserva ficha e avisa cargo pendente.
 - Persistência em `sheets.stats`, sem schema novo. Concorrência protegida por lock transacional e reserva de entrega antes das chamadas de cargo; ficha deve estar confirmada antes de qualquer efeito Discord. Preservar identidade/reserva no reset e em edição de aparência.
-- Checkpoint desta nota: implementação em validação final; 556 testes/57 suítes passaram antes do refino de entrega em duas fases. Não confundir esse total com validação final da versão atual. Consulte o registro de continuidade.
+- A prévia de carreira de 2025/2026 foi removida do banco de teste. Consulte o registro de continuidade para o escopo da limpeza.
+
+
+## Ficha, cargos e prévia de contratação — 04/11/2026
+
+- `/ficha` pede nome e Homem/Mulher no mesmo modal. `stats.playerGender` é preservado pelo reset comum e volta pré-selecionado na reconfiguração. O campo ainda não concede cargo de gênero. Carreira exige ficha configurada.
+- O menu de nacionalidade usa o banner `assets/position-banners/ficha-nationality.png`, agrupa seleções por continente e oculta as lotadas, exceto para quem já tem o cargo. O aceite revalida o limite.
+- `/listar-ids-paises` lista todos os cargos por padrão, inclusive `@everyone`. A opção `apenas-paises:Sim` aplica o filtro anterior. A resposta e os arquivos TXT são privados.
+- `src/rp/playerRoles.ts` sincroniza 46 cargos de registro, posição, habilidade, fintas e clube no servidor configurado em `src/config/playerRoles.ts`. Enfileira na transação da criação, do reset ou da mudança de vínculo, tenta depois do commit e retoma pendências no ready e a cada 15 segundos. Abrir a ficha sem configuração também agenda a atualização. Não há sincronização retroativa. Nacionalidade usa a entrega separada em `src/rp/nationality.ts`.
+- A tabela `dreemyrp_role_sync` já foi aplicada ao banco de runtime usado nesta sessão após o erro P2021. Em outros bancos, use `npm run prisma:push` antes do build e reinício. Falhas de entrega preservam a pendência. A versão do registro protege contra a remoção de uma atualização posterior.
+- `/previa-contratacao` simula a contratação de jogador sem clube. Formulário e revisão privados. Proposta, contraproposta e desfecho usam uma mensagem pública no canal, com botões restritos a quem iniciou. Saldo, salário, duração de um ano, camisa e multa opcional são fictícios. O fluxo real de `/clube` continua com propostas privadas, contrato por temporada e sem contraproposta. Compra e empréstimo estão fora desta prévia.
+- A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.

@@ -11,14 +11,14 @@
 
 ### 2) Test Layout
 
-Tests live in `tests/*.test.ts` with a shared fixture module. As of 2026-11-03 there are 54 suites / 508 tests covering economy, formation, match simulation, player catalog, RP engine and street flows, competitions (panel, rankings, workflow, penalties), overview rendering, career statistics (`tests/career.test.ts`), authorization/security, and ficha hub choices. These are unit-level tests; no end-to-end Discord or live-database suite is configured.
+Tests live in `tests/*.test.ts` with a shared fixture module. The 2026-11-04 run of `npm run check` passed 61 suites / 585 tests covering economy, formation, match simulation, player catalog, RP engine and street flows, competitions (panel, rankings, workflow, penalties), overview rendering, career statistics (`tests/career.test.ts`), authorization/security, ficha identity and role synchronization, including retries and club transitions. Discord interactions in Jest use mocks.
 
 ### 3) Test Scope Matrix
 
 | Scope | Covered? | Targets |
 |---|---|---|
 | Unit | Yes | Economy, formation, match, player, RP, and security helpers |
-| Integration | No configured suite | No live DB/Discord integration suite found |
+| Integration | On demand | `npm run verify:economy` exercises PostgreSQL in a temporary schema |
 | E2E | No configured suite | No Discord user-flow runner found |
 
 ### 4) Mocking and Isolation Strategy
@@ -27,7 +27,7 @@ Rules engines inject `random` functions and test deterministic outcomes. Tests u
 
 ### 5) Coverage and Quality Signals
 
-Coverage thresholds and a coverage script are not configured (`jest.config.js`, `package.json`). Daily ficha XP adds a database write path; there is no store-level test for that path at present.
+Coverage thresholds and a coverage script are not configured (`jest.config.js`, `package.json`). Role tests cover partial delivery, replay and version supersession. Live Discord rendering and role hierarchy checks are separate from Jest.
 
 ### 6) Evidence
 

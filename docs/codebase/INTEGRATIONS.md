@@ -21,7 +21,7 @@ Prisma Client is a process singleton. The catalog is loaded from PostgreSQL into
 
 ### 4) Reliability and Failure Behavior
 
-Prisma errors are not retried by application-level wrappers. Redis errors fall back to process-local rate limits. No explicit application retry/backoff or timeout policy for general DB operations was found.
+Financial transactions retry selected Prisma conflicts in `src/economy/wallet.ts`. Redis errors fall back to process-local rate limits. Discord role delivery retries via `dreemyrp_role_sync`. Nationality capacity uses a paginated REST member lookup and requires Server Members Intent in the Developer Portal. The client still connects with the `Guilds` Gateway intent only.
 
 ### 5) Observability for Integrations
 

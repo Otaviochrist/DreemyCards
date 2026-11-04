@@ -9,15 +9,20 @@ import {
 } from "discord.js";
 import type DreemyClient from "../src/client";
 import CompetitionCommand from "../src/commands/rp/competicaoCommand";
-import { handlePlayerCompetitionPanel, PLAYER_PANEL_PREFIX } from "../src/competitions/playerPanel";
+import { handlePlayerCompetitionPanel, PLAYER_PANEL_PREFIX, preseasonRoundNotice } from "../src/competitions/playerPanel";
 import { snapshot } from "../src/competitions/service";
 import { tablePayload } from "../src/competitions/ui";
 import { setLineup } from "../src/competitions/live";
 import { penaltyOrder } from "../src/competitions/penalties";
 import { announceCompetitionPenaltyRoll } from "../src/rp/rollFlow";
+import { preseasonPoster } from "../src/ui/roundPoster";
 import { DEFAULT_CONFIG } from "../src/competitions/config";
 import { streetKickoffState } from "../src/rp/types";
 
+jest.mock("../src/ui/roundPoster", () => ({
+    ...jest.requireActual("../src/ui/roundPoster"),
+    preseasonPoster: jest.fn().mockResolvedValue(Buffer.from("preseason poster")),
+}));
 jest.mock("../src/competitions/service", () => ({ ...jest.requireActual("../src/competitions/service"), snapshot: jest.fn() }));
 jest.mock("../src/competitions/ui", () => ({ ...jest.requireActual("../src/competitions/ui"), tablePayload: jest.fn() }));
 jest.mock("../src/competitions/live", () => ({ ...jest.requireActual("../src/competitions/live"), setLineup: jest.fn() }));
@@ -155,7 +160,6 @@ it("opens publicly, asks for a competition, then renders the real classification
     const h = harness();
     const initial = await h.open();
     expect(initial.reply.mock.calls[0][0].flags).toBeUndefined();
-    await h.click("action", ["ver"]);
     expect(JSON.stringify(h.latest())).not.toContain("/campeonato");
     expect(
         h
@@ -169,21 +173,19 @@ it("opens publicly, asks for a competition, then renders the real classification
     expect(h.latest().embeds).toHaveLength(1);
     expect(h.latest().files).toHaveLength(0);
 });
-it("selects a match from the calendar and shows its actual clubs and lineup", async () => {
+it("shows the calendar without a fixture selector", async () => {
     const h = harness();
     await h.open();
-    await h.click("games");
     await h.click("edition-first");
-    expect(JSON.stringify(h.latest())).toContain("Flamengo");
-    await h.click("fixture", ["f"]);
-    expect(JSON.stringify(h.latest())).toContain("Flamengo × Palmeiras");
-    expect(JSON.stringify(h.latest())).not.toContain("/campeonato");
+    await h.click("action", ["jogos"]);
+    expect(h.latest().files).toHaveLength(1);
+    expect(JSON.stringify(h.latest())).not.toContain("Escolha a partida");
 });
 it("selects humans using Discord controls and submits a lineup only on confirmation", async () => {
     const h = harness();
     await h.open();
-    await h.click("lineup");
     await h.click("edition-first");
+    await h.click("action", ["escalar"]);
     await h.click("fixture", ["f"]);
     expect(setLineup).not.toHaveBeenCalled();
     await h.click("players", [captain, teammate]);
@@ -198,8 +200,8 @@ it("assembles penalty order one player at a time and preserves the chosen order"
     h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
-    await h.click("action", ["ordem-penaltis"]);
     await h.click("edition-first");
+    await h.click("action", ["ordem-penaltis"]);
     await h.click("fixture", ["f"]);
     await h.click("order-player", [teammate]);
     await h.click("order-player", [captain]);
@@ -207,24 +209,25 @@ it("assembles penalty order one player at a time and preserves the chosen order"
     await h.click("order-confirm");
     expect(penaltyOrder).toHaveBeenCalledWith(h.client.prisma, "g", captain, "f", [teammate, captain]);
 });
-it("hides shootout actions from the menu once a league edition is selected", async () => {
+it("shows the four public menu actions only after edition selection", async () => {
     const h = harness();
+    const options = () => h.jsonRows()[0].components[0].options as { value: string }[];
+    const visible = ["ver", "artilharia", "assistencias", "jogos"];
     await h.open();
-    expect(JSON.stringify(h.latest())).toContain("ordem-penaltis");
-    await h.click("table");
+    expect(JSON.stringify(h.latest())).not.toContain("Escolha uma ação da competição");
+    expect(JSON.stringify(h.latest())).not.toMatch(/Escalação|Vagas e destinos|Ordem dos pênaltis|Disputa de pênaltis|Detalhes da partida/);
     await h.click("edition-first");
-    const menu = JSON.stringify((h.latest().components as unknown[])[0]);
-    expect(menu).not.toContain("ordem-penaltis");
-    expect(menu).not.toContain('"penalti"');
-    expect(menu).toContain("artilharia");
+    expect(options().map((option) => option.value)).toEqual(visible);
+    await h.click("change-edition");
+    expect(h.custom("edition-first")).toBeDefined();
 });
 it("rejects a duplicate or opposing player in the penalty order", async () => {
     const h = harness();
     h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
-    await h.click("action", ["ordem-penaltis"]);
     await h.click("edition-first");
+    await h.click("action", ["ordem-penaltis"]);
     await h.click("fixture", ["f"]);
     await h.click("order-player", [teammate]);
     await h.click("order-player", [teammate]);
@@ -238,8 +241,8 @@ it("starts a shootout roll flow from the selected match rather than taking an au
     h.data.edition.format = "knockout";
     h.data.games[0].status = "live";
     await h.open();
-    await h.click("action", ["penalti"]);
     await h.click("edition-first");
+    await h.click("action", ["penalti"]);
     await h.click("fixture", ["f"]);
     expect(announceCompetitionPenaltyRoll).not.toHaveBeenCalled();
     await h.click("kick");
@@ -256,8 +259,8 @@ it("converts an old private guide interaction into a fresh public interactive pa
 it("lets another member open public navigation without reusing the captain's player selection", async () => {
     const h = harness();
     await h.open();
-    await h.click("lineup");
     await h.click("edition-first");
+    await h.click("action", ["escalar"]);
     await h.click("fixture", ["f"]);
     await h.click("players", [captain, teammate]);
     const i = await h.click("confirm", undefined, opponent);
@@ -268,7 +271,6 @@ it("lets another member open public navigation without reusing the captain's pla
 it("keeps drafts and cross-server selections out of the public panel", async () => {
     const h = harness();
     await h.open();
-    await h.click("table");
     h.data.edition.status = "draft";
     await h.click("edition", ["e"]);
     expect(JSON.stringify(h.latest())).toContain("ainda não foi publicada");
@@ -282,7 +284,6 @@ it("navigates more than 25 competition choices without truncating the available 
         Array.from({ length: 26 }, (_, i) => ({ ...h.data.edition, name: `Edição ${i}`, uuid: i === 25 ? "e" : `e${i}` })),
     );
     await h.open();
-    await h.click("table");
     await h.click("next");
     expect(JSON.stringify(h.latest())).toContain("Edição 25");
     await h.click("edition-first");
@@ -295,8 +296,8 @@ it("keeps a queued penalty bound to its original fixture while the parent panel 
     h.data.games[0].status = "live";
     h.data.games.push({ ...h.data.games[0], uuid: "f2" });
     await h.open();
-    await h.click("action", ["penalti"]);
     await h.click("edition-first");
+    await h.click("action", ["penalti"]);
     await h.click("fixture", ["f"]);
     await h.click("kick");
     const run = jest.mocked(announceCompetitionPenaltyRoll).mock.calls.at(-1)![4];
@@ -331,8 +332,8 @@ it("shows goals and assists publicly inside the selected edition with paging and
     try {
         const h = harness();
         await h.open();
-        await h.click("action", ["artilharia"]);
         await h.click("edition-first");
+        await h.click("action", ["artilharia"]);
         expect(spy).toHaveBeenCalledWith(h.client.prisma, "e", "g");
         expect(JSON.stringify(h.latest())).toContain("Artilharia · Brasileirão · 2026");
         expect(JSON.stringify(h.latest())).toContain("11 gol(s)");
@@ -348,4 +349,59 @@ it("shows goals and assists publicly inside the selected edition with paging and
     } finally {
         spy.mockRestore();
     }
+});
+
+it("paginates the preseason calendar and switches to finished results in the same panel", async () => {
+    const h = harness();
+    h.data.edition.name = "Pré-temporada Dreemy";
+    const fixture = h.data.games[0];
+    h.data.games = [
+        ...Array.from({ length: 5 }, (_, index) => ({ ...fixture, uuid: `pending-${index}` })),
+        { ...fixture, uuid: "finished", status: "done" },
+    ];
+    // The harness starts with null score fields; set the persisted score for the completed fixture.
+    Object.assign(h.data.games[5], { homeGoals: 2, awayGoals: 1 });
+    const matches = () => jest.mocked(preseasonPoster).mock.calls.at(-1)![1];
+    await h.open();
+    await h.click("edition-first");
+    await h.click("action", ["jogos"]);
+    expect(matches()).toHaveLength(4);
+    expect(JSON.stringify(h.latest())).not.toContain("Escolha a partida");
+    expect(h.latest().files).toHaveLength(1);
+    const next = await h.click("poster-next");
+    expect(next.editReply).toHaveBeenCalledTimes(1);
+    expect(matches()).toHaveLength(1);
+    expect(matches()[0].score).toBeUndefined();
+    await h.click("poster-mode");
+    expect(matches().map((match) => match.score)).toEqual([{ home: 2, away: 1 }]);
+    expect(h.latest().files).toHaveLength(1);
+    await h.click("poster-mode");
+    expect(matches()).toHaveLength(4);
+});
+
+it("renders the public preseason notice for its requested round and view", async () => {
+    const h = harness();
+    const fixture = h.data.games[0];
+    Object.assign(h.data.edition, { name: "Torneio de novembro", config: { preset: "preseason" } });
+    h.data.games.push({ ...fixture, uuid: "result", round: 2, status: "done" });
+    Object.assign(h.data.games[1], { homeGoals: 2, awayGoals: 1 });
+    const notice = await preseasonRoundNotice(h.client, { uuid: "e", guildId: "g" }, captain, 2, true);
+    expect(notice.files).toHaveLength(1);
+    expect(notice.embeds?.[0]).toEqual(
+        expect.objectContaining({ data: expect.objectContaining({ image: { url: "attachment://pre-temporada-resultados-2-1.png" } }) }),
+    );
+});
+
+it("shows only the four preseason menu actions and still lets users change editions", async () => {
+    const h = harness();
+    h.data.edition.name = "Pré-temporada";
+    await h.open();
+    await h.click("edition-first");
+    const actions = h
+        .jsonRows()
+        .flatMap((row) => row.components)
+        .find((control) => String(control.custom_id).startsWith(`${PLAYER_PANEL_PREFIX}action:`))?.options as { value: string }[];
+    expect(actions.map(({ value }) => value)).toEqual(["ver", "artilharia", "assistencias", "jogos"]);
+    await h.click("change-edition");
+    expect(h.custom("edition-first")).toBeDefined();
 });

@@ -16,3 +16,14 @@ export function withPlayerName(stats: unknown, playerName: string): Record<strin
     const previous = stats && typeof stats === "object" && !Array.isArray(stats) ? (stats as Record<string, unknown>) : {};
     return { ...previous, playerName };
 }
+
+export type PlayerGender = "homem" | "mulher";
+
+export function parsePlayerGender(value: unknown): PlayerGender | undefined {
+    return value === "homem" || value === "mulher" ? value : undefined;
+}
+
+export function sheetPlayerGender(stats: unknown): PlayerGender | undefined {
+    if (!stats || typeof stats !== "object" || Array.isArray(stats)) return undefined;
+    return parsePlayerGender((stats as Record<string, unknown>).playerGender);
+}

@@ -1,3 +1,4 @@
+import { queuePlayerRoles, ROLES_PENDING } from "../rp/playerRoles";
 import { activateSalaryAwards, expireSalaryAwards } from "./salaryAwards";
 import { SERIE_A_CLUBS } from "../config/serieA";
 import { SERIE_A_STRENGTH } from "../config/clubStrength";
@@ -55,7 +56,7 @@ async function checkWages(tx: Tx, clubId: string, playerId: string, salary: bigi
     validateWages(budget.weeklyWageCap, total._sum.weeklySalary ?? 0n, salary, club.ownerId === playerId);
 }
 
-export async function claimClub(db: PrismaClient, actorId: string, name: string) {
+export async function claimClub(db: PrismaClient, actorId: string, name: string, guildId?: string | null) {
     return financialTransaction(db, async (tx) => {
         const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: actorId } });
         if (!sheet) throw new Error("Crie sua ficha no menu de `/ficha`.");
@@ -69,6 +70,7 @@ export async function claimClub(db: PrismaClient, actorId: string, name: string)
         await ensureClubBudget(tx, name);
         await ensureWallet(tx, actorId);
         await ledger(tx, "club.claim", `club:${name}`, 0n, actorId);
+        await queuePlayerRoles(tx, guildId, actorId);
         return club;
     });
 }
@@ -119,8 +121,14 @@ export async function proposeContract(db: PrismaClient, actorId: string, playerI
     });
 }
 
-export async function acceptOffer(db: PrismaClient, actorId: string, offerId: string) {
-    return financialTransaction(db, async (tx) => {
+export async function acceptOffer(
+    db: PrismaClient,
+    actorId: string,
+    offerId: string,
+    guildId?: string | null,
+    syncRoles?: (discordId: string) => Promise<boolean>,
+) {
+    const result = await financialTransaction(db, async (tx) => {
         const offer = await tx.dreemyeconomy_offers.findUnique({ where: { uuid: offerId } });
         if (!offer || offer.status !== "pending" || offer.expiresAt <= new Date())
             throw new Error("Proposta inválida, encerrada ou expirada.");
@@ -138,7 +146,7 @@ export async function acceptOffer(db: PrismaClient, actorId: string, offerId: st
         if (offer.kind === "transfer" && !season.windowOpen) throw new Error("A janela de transferências está fechada.");
         if (!playerAccepted || (seller && !sellerAccepted)) {
             await tx.dreemyeconomy_offers.update({ where: { uuid: offerId }, data: { sellerAccepted, playerAccepted } });
-            return "Aceite registrado. Falta a confirmação da outra parte.";
+            return { message: "Aceite registrado. Falta a confirmação da outra parte." };
         }
         const now = new Date();
         const sheet = await tx.dreemyrp_sheets.findUniqueOrThrow({ where: { discordId: offer.discordId } });
@@ -179,9 +187,11 @@ export async function acceptOffer(db: PrismaClient, actorId: string, offerId: st
             await ledger(tx, "expense.reserve", `reserve:${seller.name}`, tax, actorId, { offerId }, `expense.reserve:${offerId}`);
         }
         await tx.dreemyeconomy_contracts.updateMany({ where: { discordId: offer.discordId, endedAt: null }, data: { endedAt: now } });
-        if (current?.clubId !== buyer.uuid) {
+        const changedClub = current?.clubId !== buyer.uuid;
+        if (changedClub) {
             await tx.dreemyrp_members.updateMany({ where: { discordId: offer.discordId, leftAt: null }, data: { leftAt: now } });
             await tx.dreemyrp_members.create({ data: { clubId: buyer.uuid, sheetId: sheet.uuid, discordId: offer.discordId } });
+            await queuePlayerRoles(tx, guildId, offer.discordId);
         }
         await tx.dreemyeconomy_contracts.create({
             data: {
@@ -205,8 +215,13 @@ export async function acceptOffer(db: PrismaClient, actorId: string, offerId: st
             `accepted:${offerId}`,
             `Contrato de <@${offer.discordId}> com **${buyer.name}** confirmado. Detalhes financeiros disponíveis às partes e à staff.`,
         );
-        return "Contrato aceito e vínculo atualizado. O primeiro pagamento vence na próxima segunda-feira da temporada.";
+        return {
+            message: "Contrato aceito e vínculo atualizado. O primeiro pagamento vence na próxima segunda-feira da temporada.",
+            roleTarget: changedClub ? offer.discordId : undefined,
+        };
     });
+    if (result.roleTarget && syncRoles && !(await syncRoles(result.roleTarget))) return `${result.message} ${ROLES_PENDING}`;
+    return result.message;
 }
 
 export async function rejectOffer(db: PrismaClient, actorId: string, offerId: string) {
@@ -226,7 +241,7 @@ export async function rejectOffer(db: PrismaClient, actorId: string, offerId: st
     });
 }
 
-export async function leaveClub(db: PrismaClient, actorId: string, releasedPlayer?: string) {
+export async function leaveClub(db: PrismaClient, actorId: string, releasedPlayer?: string, guildId?: string | null) {
     return financialTransaction(db, async (tx) => {
         const player = releasedPlayer ?? actorId;
         const member = await membership(tx, player);
@@ -240,6 +255,7 @@ export async function leaveClub(db: PrismaClient, actorId: string, releasedPlaye
         const now = new Date();
         await tx.dreemyeconomy_contracts.updateMany({ where: { discordId: player, endedAt: null }, data: { endedAt: now } });
         await tx.dreemyrp_members.update({ where: { uuid: member.uuid }, data: { leftAt: now } });
+        await queuePlayerRoles(tx, guildId, player);
         await ledger(tx, "club.leave", `club:${club.name}`, 0n, actorId, { player });
         await clubNotice(tx, [club.uuid], `leave:${member.uuid}`, `Vínculo de <@${player}> com **${club.name}** encerrado.`);
     });

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { preseasonClubs, preseasonGroupOptions, validatePreseason, type PreseasonSetup } from "../config/preseason";
+import { SERIE_A_CLUBS } from "../config/serieA";
 import {
     AttachmentBuilder,
     ActionRowBuilder,
@@ -19,7 +22,15 @@ import {
 import type DreemyClient from "../client";
 import { COMPETITION_PANEL_COLOR } from "./competitionHelpUi";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
-import { competitionError, configOf, statusLabel, type StaffActor, type Zone } from "../competitions/config";
+import {
+    competitionError,
+    configOf,
+    formatLabel,
+    statusLabel,
+    type CompetitionFormat,
+    type StaffActor,
+    type Zone,
+} from "../competitions/config";
 import {
     wizardData,
     saveSetup,
@@ -161,6 +172,12 @@ export async function renderWizard(
             "Esta edição foi criada antes do assistente. Ative as etapas para controlar novas rodadas sem apagar jogos, resultados ou pagamentos existentes.\n\nA rodada de controle será definida pelo último jogo iniciado ou concluído; pendências anteriores ficarão visíveis.",
             [buttons(btn("prepare", "Conferir ativação", id, "adopt", d.fingerprint, ButtonStyle.Primary)), home],
         );
+    const formatSummary = [
+        formatLabel(e.format),
+        ...(e.format === "knockout" ? [] : [c.turns === 2 ? "turno e returno" : "turno único"]),
+        ...(e.format === "groups" ? [`${c.groups} grupos · ${c.advancePerGroup} classificados por grupo`] : []),
+        ...(e.format === "league" ? [] : [c.legs === 2 ? "mata-mata de ida e volta" : "mata-mata em jogo único"]),
+    ].join(" · ");
     if (e.status === "draft") {
         const next = SETUP_STEPS.find((step) => !w.confirmed.includes(step)) ?? "revisao";
         const unlocked = [
@@ -192,8 +209,8 @@ export async function renderWizard(
         }
         if (step === "regras") {
             const names = { won: "vitórias", gd: "saldo de gols", gf: "gols marcados" };
-            description = `**Pontos corridos** · ${c.turns === 2 ? "turno e returno" : "turno único"}\nVitória: 3 pontos · empate: 1 · derrota: 0.\nDesempates: ${(c.tieCriteria ?? ["won", "gd", "gf"]).map((k) => names[k]).join(" → ")}. Persistindo igualdade, a staff confirma a ordem final antes de encerrar.\n\nDepois da publicação, as regras ficam fixas.`;
-            rows.push(buttons(btn("rules", "Ajustar regras", id, "-", d.fingerprint)));
+            description = `**${formatSummary}**\nDesempates: ${(c.tieCriteria ?? ["won", "gd", "gf"]).map((k) => names[k]).join(" → ")}. Persistindo igualdade, a staff confirma a ordem final antes de encerrar.\n\nDepois da publicação, as regras ficam fixas.`;
+            if (e.format !== "knockout") rows.push(buttons(btn("rules", "Ajustar turnos e desempates", id, "-", d.fingerprint)));
         }
         if (step === "vagas") {
             description = `${c.zones.map((z) => `${z.from}º–${z.to}º · **${z.name}** → ${z.destination?.name ?? "sem destino"}`).join("\n") || "Nenhuma vaga configurada."}\n\nAdicione faixas de classificação ou confirme explicitamente que esta edição não terá vagas.`;
@@ -237,7 +254,7 @@ export async function renderWizard(
         }
         if (step === "revisao") {
             const problems = publicationProblems(e, d.teams);
-            description = `**${e.name} · ${e.season}**\nCanal: <#${e.channelId}>\n${d.teams.length} clubes · ${c.turns === 2 ? "turno e returno" : "turno único"} · vitória 3 / empate 1\nDesempates: ${(c.tieCriteria ?? ["won", "gd", "gf"]).join(" → ")}\n\n**Clubes e forças**\n${d.teams.map((t) => `${t.name}: ${t.npcConst}`).join(" · ")}\n\n**Vagas**\n${c.zones.map((z) => `${z.from}º–${z.to}º ${z.name}: ${z.destination?.name}`).join("\n") || "Sem vagas (confirmado)."}\n\n**Prêmios**\n${c.prizes.map((p) => `${p.position}º: R$${p.amount} + R$${p.salary ?? "0"}/semana na próxima temporada`).join("\n") || "Sem premiação (confirmado)."}\n\n${problems.length ? problems.join("\n") : "Etapas conferidas. Publicar fixará a configuração; a staff liberará cada rodada."}`;
+            description = `**${e.name} · ${e.season}**\nCanal: <#${e.channelId}>\n${d.teams.length} clubes · ${formatSummary}\nDesempates: ${(c.tieCriteria ?? ["won", "gd", "gf"]).join(" → ")}\n\n**Clubes e forças**\n${d.teams.map((t) => `${t.name}: ${t.npcConst}`).join(" · ")}\n\n**Vagas**\n${c.zones.map((z) => `${z.from}º–${z.to}º ${z.name}: ${z.destination?.name}`).join("\n") || "Sem vagas (confirmado)."}\n\n**Prêmios**\n${c.prizes.map((p) => `${p.position}º: R$${p.amount} + R$${p.salary ?? "0"}/semana na próxima temporada`).join("\n") || "Sem premiação (confirmado)."}\n\n${problems.length ? problems.join("\n") : "Etapas conferidas. Publicar fixará a configuração; a staff liberará cada rodada."}`;
             rows.push(
                 buttons(
                     btn("prepare", "Conferir publicação", id, "publish", d.fingerprint, ButtonStyle.Success).setDisabled(
@@ -362,11 +379,195 @@ async function confirmation(client: DreemyClient, i: Interaction, id: string, ex
         ]),
     );
 }
+type PreseasonSession = {
+    owner: string;
+    guildId: string;
+    season: string;
+    channelId: string;
+    expires: number;
+    stage: "clubs" | "rules";
+    format?: CompetitionFormat;
+    setup: PreseasonSetup;
+};
+
+const preseasonSessions = new Map<string, PreseasonSession>();
+
+function preseasonScreen(id: string, session: PreseasonSession) {
+    const clubs = preseasonClubs(session.setup.removed);
+    const groups = preseasonGroupOptions(clubs.length);
+    const choices = (op: string, placeholder: string, options: { label: string; value: string; default?: boolean }[]) =>
+        menu(op, placeholder, options, id);
+    const description = `**Temporada ${session.season} · <#${session.channelId}>**\n${clubs.length} clubes: ${clubs.join(", ") || "nenhum"}`;
+    if (session.stage === "clubs") {
+        return payload(
+            "Pré-temporada · Clubes e formato",
+            description + "\n\nMarque os clubes que deseja remover. Desmarque para incluí-los novamente.",
+            [
+                new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+                    new StringSelectMenuBuilder()
+                        .setCustomId(custom("pre-clubs", id))
+                        .setPlaceholder("Remover clubes da Série A")
+                        .setMinValues(0)
+                        .setMaxValues(SERIE_A_CLUBS.length)
+                        .addOptions(
+                            SERIE_A_CLUBS.map((name) => ({ label: name, value: name, default: session.setup.removed.includes(name) })),
+                        ),
+                ),
+                choices(
+                    "pre-format",
+                    "Escolha o formato",
+                    (["league", "knockout", "groups"] as const).map((format) => ({
+                        label: formatLabel(format),
+                        value: format,
+                        default: session.format === format,
+                    })),
+                ),
+                buttons(
+                    btn("pre-rules", "Continuar", id, "-", "-", ButtonStyle.Primary).setDisabled(
+                        clubs.length < 2 || !session.format || (session.format === "groups" && !groups.length),
+                    ),
+                ),
+            ],
+        );
+    }
+    const rows: Row[] = [];
+    if (session.format !== "knockout")
+        rows.push(
+            choices("pre-turns", "Escolha os turnos", [
+                { label: "Turno único", value: "1", default: session.setup.turns === 1 },
+                { label: "Turno e returno", value: "2", default: session.setup.turns === 2 },
+            ]),
+        );
+    if (session.format !== "league")
+        rows.push(
+            choices("pre-legs", "Escolha os jogos do mata-mata", [
+                { label: "Jogo único", value: "1", default: session.setup.legs === 1 },
+                { label: "Ida e volta", value: "2", default: session.setup.legs === 2 },
+            ]),
+        );
+    if (session.format === "groups")
+        rows.push(
+            choices(
+                "pre-groups",
+                "Ajustar grupos e classificados",
+                groups.map((choice) => ({
+                    label: `${choice.groups} grupos de ${clubs.length / choice.groups} · ${choice.advancePerGroup} por grupo`,
+                    value: `${choice.groups}-${choice.advancePerGroup}`,
+                    default: session.setup.groups === choice.groups && session.setup.advancePerGroup === choice.advancePerGroup,
+                })),
+            ),
+        );
+    rows.push(
+        buttons(
+            btn("pre-back", "Voltar", id),
+            btn("pre-save", "Criar rascunho", id, "-", "-", ButtonStyle.Primary).setDisabled(
+                (session.format !== "knockout" && !session.setup.turns) || (session.format !== "league" && !session.setup.legs),
+            ),
+        ),
+    );
+    const groupSummary =
+        session.format === "groups"
+            ? `\nDivisão sugerida ou selecionada: ${session.setup.groups} grupos · ${session.setup.advancePerGroup} classificados por grupo.`
+            : "";
+    return payload(
+        "Pré-temporada · Regras",
+        `${description}\n\n**${formatLabel(session.format!)}**${groupSummary}\nPrêmios e vagas podem ser definidos no rascunho.`,
+        rows,
+    );
+}
+
+export function beginPreseason(i: Interaction, season: string, channelId: string) {
+    for (const [key, session] of preseasonSessions) if (session.expires <= Date.now()) preseasonSessions.delete(key);
+    while (preseasonSessions.size >= 200) preseasonSessions.delete(preseasonSessions.keys().next().value!);
+    const id = randomUUID();
+    const session: PreseasonSession = {
+        owner: i.user.id,
+        guildId: i.guildId!,
+        season,
+        channelId,
+        expires: Date.now() + 10 * 60_000,
+        stage: "clubs",
+        setup: { removed: [] },
+    };
+    preseasonSessions.set(id, session);
+    return preseasonScreen(id, session);
+}
+
+async function handlePreseason(client: DreemyClient, i: ButtonInteraction | StringSelectMenuInteraction, op: string, id: string) {
+    const session = preseasonSessions.get(id);
+    if (!session || session.expires <= Date.now() || session.owner !== i.user.id || session.guildId !== i.guildId) {
+        await i.reply({
+            content: "Abra Criar competição no /admin para iniciar sua própria pré-temporada.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+    await i.deferUpdate();
+    if (preseasonSessions.get(id) !== session) return;
+    const values = i.isStringSelectMenu() ? i.values : [];
+    const selected = values[0];
+    if (session.stage === "clubs") {
+        if (op === "pre-clubs") {
+            preseasonClubs(values);
+            session.setup = { removed: values };
+        }
+        if (op === "pre-format" && (selected === "league" || selected === "knockout" || selected === "groups")) {
+            session.format = selected;
+            session.setup = { removed: session.setup.removed };
+        }
+        const clubs = preseasonClubs(session.setup.removed);
+        const group = preseasonGroupOptions(clubs.length)[0];
+        if (session.format === "groups" && !group) {
+            const screen = preseasonScreen(id, session);
+            await i.editReply({
+                ...screen,
+                content: "Esse total não permite grupos de mesmo tamanho com pelo menos dois clubes. Ajuste os clubes ou mude o formato.",
+            });
+            return;
+        }
+        if (op === "pre-rules" && session.format && clubs.length >= 2) {
+            session.stage = "rules";
+            if (session.format === "groups" && group && !session.setup.groups) Object.assign(session.setup, group);
+        }
+    } else {
+        if (op === "pre-back") session.stage = "clubs";
+        if (op === "pre-turns" && (selected === "1" || selected === "2")) session.setup.turns = selected === "1" ? 1 : 2;
+        if (op === "pre-legs" && (selected === "1" || selected === "2")) session.setup.legs = selected === "1" ? 1 : 2;
+        if (op === "pre-groups") {
+            const choice = preseasonGroupOptions(preseasonClubs(session.setup.removed).length).find(
+                (option) => `${option.groups}-${option.advancePerGroup}` === selected,
+            );
+            if (choice) Object.assign(session.setup, choice);
+        }
+        if (op === "pre-save" && session.format) {
+            validatePreseason(session.format, session.setup);
+            preseasonSessions.delete(id);
+            let e;
+            try {
+                await validateCompetitionChannel(client, session.channelId, session.guildId);
+                const data = competitionTemplateData("preseason", session.season, session.channelId);
+                e = await createEdition(client.prisma, actor(i), { ...data, format: session.format, preseason: session.setup });
+            } catch (error) {
+                preseasonSessions.set(id, session);
+                await i.editReply({ ...preseasonScreen(id, session), content: competitionError(error) });
+                return;
+            }
+            await i.editReply(await renderWizard(client, actor(i), e.uuid));
+            return;
+        }
+    }
+    await i.editReply(preseasonScreen(id, session));
+}
+
 export async function handleCompetitionWizard(client: DreemyClient, i: Interaction) {
     try {
         if (!i.guildId || !isAdminInteraction(i) || (await isUserBlacklisted(client, i.user.id)))
             throw new Error("Acesso exclusivo da staff autorizada neste servidor.");
         const [op, id = "-", arg = "-", hash = "-"] = i.customId.slice(WIZARD_PREFIX.length).split(":");
+        if (op.startsWith("pre-") && !i.isModalSubmit()) {
+            await handlePreseason(client, i, op, id);
+            return;
+        }
         if (op === "create" && !i.isModalSubmit()) {
             await i.showModal(competitionCreateModal(custom("create")));
             return;
@@ -480,6 +681,10 @@ export async function handleCompetitionWizard(client: DreemyClient, i: Interacti
             const v = competitionCreateValues(i),
                 data = competitionTemplateData(v.modelo, v.temporada, v.canal);
             await validateCompetitionChannel(client, data.channelId, i.guildId!);
+            if (data.preset === "preseason") {
+                await i.editReply(beginPreseason(i, data.season, data.channelId));
+                return;
+            }
             const e = await createEdition(client.prisma, actor(i), data);
             await i.editReply(await renderWizard(client, actor(i), e.uuid));
             return;

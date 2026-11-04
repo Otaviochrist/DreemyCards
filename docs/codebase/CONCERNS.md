@@ -6,10 +6,11 @@
 
 | Severity | Concern | Evidence | Impact / action |
 |---|---|---|---|
-| High | Schema changes are pushed directly, without migrations; deployed DB may lag code | `package.json`, `prisma/schema.prisma` | Run `npm run prisma:push` against the target DB before publishing code that uses new columns; missing columns cause P2022. |
+| High | Schema changes are pushed directly, without migrations; deployed DB may lag code | `package.json`, `prisma/schema.prisma` | Run `npm run prisma:push` against the target DB before publishing code that uses new tables or columns. Missing tables cause P2021 and missing columns cause P2022. |
 | Medium | `.env.example` does not list supported `REDIS_URL` and refers to `/reloadplayers` | `.env.example`, `src/security/env.ts`, `src/commands/` | Refresh template/comment text. |
 | Low | Cooldown comment still says memory-only although interaction routing uses Redis wrapper | `src/config/economy.ts`, `src/events/interactionCreate.ts` | Update the stale comment when touching the cooldown config. |
 | Medium | Rate limits fall back to process-local memory if Redis is absent or unavailable | `src/security/rateLimit.redis.ts` | Limits do not coordinate across instances and reset on restart. |
+| Medium | Discord role delivery can be blocked by permissions or hierarchy | `src/rp/playerRoles.ts`, `src/rp/nationality.ts` | Check Manage Roles and the role order. The player-role queue retries pending deliveries. Nationality delivery is tracked separately. |
 | Medium | Timers for street-match reactions are in memory | `src/rp/streetPlay.ts` | Restart loses scheduled callbacks; overdue actions are settled on later interaction. |
 
 ### 2) Technical Debt

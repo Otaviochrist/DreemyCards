@@ -393,3 +393,11 @@ model dreemycompetitions_outbox {
 
   @@index([status, createdAt])
 }
+
+model dreemyrp_role_sync {
+  discordId String   @id
+  version   String
+  retryAt   DateTime @default(now())
+
+  @@index([retryAt])
+}

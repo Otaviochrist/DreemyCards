@@ -24,9 +24,10 @@ it("splits long lists without losing names or IDs and keeps messages under Disco
     for (const role of roles) expect(pages.join("\n")).toContain(`${role.name} — ${role.id}`);
 });
 
-function interactionFor(roles: { id: string; name: string }[]) {
+function interactionFor(roles: { id: string; name: string }[], onlyCountries: boolean | null = null) {
     return {
         guildId: "guild",
+        options: { getBoolean: jest.fn().mockReturnValue(onlyCountries) },
         guild: { roles: { fetch: jest.fn().mockResolvedValue(new Map(roles.map((role) => [role.id, role]))) } },
         deferReply: jest.fn().mockResolvedValue(undefined),
         editReply: jest.fn().mockResolvedValue(undefined),
@@ -39,7 +40,7 @@ it("fetches roles and sends every page privately with exact names and all IDs in
         id: `${100000000000000000n + BigInt(i)}`,
         name: `🇦🇹 ┊ ${"Áustria ".repeat(8)}${i}`,
     }));
-    const interaction = interactionFor([...roles, { id: "admin", name: "Administrador" }]);
+    const interaction = interactionFor([...roles, { id: "admin", name: "Administrador" }], true);
     await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
     expect(interaction.guild.roles.fetch).toHaveBeenCalledTimes(1);
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
@@ -59,8 +60,21 @@ it("fetches roles and sends every page privately with exact names and all IDs in
     }
 });
 
+it("lists all roles by default, including @everyone and staff roles", async () => {
+    const interaction = interactionFor([
+        { id: "guild", name: "@everyone" },
+        { id: "admin", name: "Administrador" },
+        { id: "country", name: "🇧🇷 Brasil" },
+    ]);
+    await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
+    const payload = interaction.editReply.mock.calls[0][0];
+    expect(payload.content).toContain("Cargos do servidor · 3 encontrados");
+    expect(payload.files[1].attachment.toString("utf8").split("\n")).toEqual(expect.arrayContaining(["guild", "admin", "country"]));
+    expect(payload.allowedMentions).toEqual({ parse: [] });
+});
+
 it("responds privately when no country roles exist", async () => {
-    const interaction = interactionFor([{ id: "admin", name: "Administrador" }]);
+    const interaction = interactionFor([{ id: "admin", name: "Administrador" }], true);
     await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     expect(interaction.editReply).toHaveBeenCalledWith({ content: expect.stringContaining("Nenhum cargo de país") });

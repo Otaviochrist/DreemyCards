@@ -8,7 +8,6 @@ import {
     type ModalSubmitInteraction,
 } from "discord.js";
 import type { dreemyrp_sheets as Sheet } from "@prisma/client";
-import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type DreemyClient from "../client";
 import { FICHA_DEFAULT_COLOR } from "../ui/fichaBanner";
 
@@ -97,11 +96,13 @@ export async function handleFichaLookButton(client: DreemyClient, interaction: B
 }
 
 export async function saveSheetLook(client: DreemyClient, sheet: Sheet, bannerUrl: string | null, embedColor: number): Promise<Sheet> {
-    const stats = { ...statsObject(sheet.stats), bannerUrl: bannerUrl ?? "", embedColor };
-    return client.prisma.dreemyrp_sheets.update({
-        where: { uuid: sheet.uuid },
-        data: { stats: stats as unknown as InputJsonValue },
-    });
+    const [updated] = await client.prisma.$queryRaw<Sheet[]>`UPDATE dreemyrp_sheets
+        SET stats = CASE WHEN jsonb_typeof(stats) = 'object' THEN stats ELSE '{}'::jsonb END
+            || jsonb_build_object('bannerUrl', ${bannerUrl ?? ""}::text, 'embedColor', ${embedColor}::integer)
+        WHERE uuid = ${sheet.uuid}
+        RETURNING *`;
+    if (!updated) throw new Error("Ficha não encontrada ao salvar o visual.");
+    return updated;
 }
 
 export async function handleFichaLookModal(client: DreemyClient, interaction: ModalSubmitInteraction): Promise<void> {

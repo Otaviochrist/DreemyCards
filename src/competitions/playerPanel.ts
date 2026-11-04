@@ -28,10 +28,10 @@ import { isUserBlacklisted } from "../security/authorization";
 import { announceCompetitionPenaltyRoll } from "../rp/rollFlow";
 import { activeHumans } from "../rp/streetRoster";
 import type { StreetMatchState } from "../rp/types";
-import { competitionError, statusLabel } from "./config";
+import { competitionError, isPreseason, statusLabel } from "./config";
 import { snapshot } from "./service";
 import { tablePayload } from "./ui";
-import { roundPoster } from "../ui/roundPoster";
+import { preseasonPoster, roundPoster } from "../ui/roundPoster";
 
 export const PLAYER_PANEL_PREFIX = "competicao:hub:";
 const LEGACY_PREFIX = "competicao:help:";
@@ -54,7 +54,7 @@ export const PLAYER_ACTIONS = {
     },
 } as const;
 type Action = keyof typeof PLAYER_ACTIONS;
-type Stage = "home" | "editions" | "fixtures" | "table" | "match" | "rights" | "lineup" | "order" | "penalties" | "rankings";
+type Stage = "editions" | "fixtures" | "table" | "match" | "rights" | "lineup" | "order" | "penalties" | "rankings";
 type Session = {
     token: string;
     actorId: string;
@@ -70,7 +70,12 @@ type Session = {
     players: string[];
     notice?: string;
     leagueOnly?: boolean;
+    preseason?: boolean;
+    posterPage?: number;
+    posterResults?: boolean;
+    requestedRound?: number;
 };
+const VISIBLE_ACTIONS = new Set<string>(["ver", "artilharia", "assistencias", "jogos"]);
 const SHOOTOUT_ACTIONS: readonly string[] = ["ordem-penaltis", "penalti"];
 type Component = ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction;
 type PanelPayload = Pick<InteractionEditReplyOptions, "attachments" | "embeds" | "files" | "components" | "allowedMentions"> & {
@@ -88,7 +93,7 @@ function create(actorId: string, guildId: string): Session {
         expires: Date.now() + TTL,
         busy: false,
         action: "listar",
-        stage: "home",
+        stage: "editions",
         page: 0,
         group: 0,
         players: [],
@@ -106,21 +111,21 @@ function menu(s: Session) {
             .setPlaceholder("Escolha uma ação da competição")
             .addOptions(
                 Object.entries(PLAYER_ACTIONS)
-                    .filter(([value]) => !(s.leagueOnly && SHOOTOUT_ACTIONS.includes(value)))
+                    .filter(([value]) => VISIBLE_ACTIONS.has(value))
                     .map(([value, item]) => ({
                         value,
                         label: item.label,
-                        default: value === s.action && s.stage !== "home",
+                        default: value === s.action,
                     })),
             ),
     );
 }
 function navigation(s: Session, more = false): Row {
     const row = new ActionRowBuilder<ButtonBuilder>();
-    if (s.stage !== "home") row.addComponents(button(s, "back", "Voltar"));
+    if (["match", "lineup", "order", "penalties"].includes(s.stage)) row.addComponents(button(s, "back", "Voltar"));
     if (s.stage === "editions" || s.stage === "fixtures" || s.stage === "rankings")
         row.addComponents(button(s, "prev", "Anterior").setDisabled(s.page === 0), button(s, "next", "Próxima").setDisabled(!more));
-    row.addComponents(button(s, "home", "Início"));
+    if (s.editionId && s.stage !== "editions") row.addComponents(button(s, "change-edition", "Trocar edição"));
     return row;
 }
 function payload(
@@ -148,7 +153,7 @@ function payload(
             }),
         ],
         files: [competitionHelpBanner(), ...(extra.files ?? [])],
-        components: [menu(s), ...rows, navigation(s, more)],
+        components: [...(s.stage === "editions" ? [] : [menu(s)]), ...rows, navigation(s, more)],
         allowedMentions: { parse: [] },
     };
 }
@@ -201,34 +206,6 @@ async function matchState(client: DreemyClient, s: Session): Promise<StreetMatch
 }
 async function render(client: DreemyClient, s: Session): Promise<PanelPayload> {
     const item = PLAYER_ACTIONS[s.action];
-    if (s.stage === "home")
-        return payload(
-            s,
-            "Escolha o que deseja fazer",
-            [
-                "Acompanhe e dispute competições por este painel:",
-                "",
-                "> - *Competições — veja as edições disponíveis.*",
-                "> - *Classificação — consulte a tabela e os pontos dos clubes.*",
-                "> - *Artilharia — veja os jogadores humanos com mais gols na edição.*",
-                "> - *Assistências — veja os jogadores humanos com mais passes para gol.*",
-                "> - *Calendário e rodadas — confira os confrontos da competição.*",
-                "> - *Detalhes da partida — veja placar, andamento e escalação.*",
-                "> - *Escalação — o capitão escolhe os jogadores e confirma o time.*",
-                "> - *Vagas e destinos — confira as vagas conquistadas pelos clubes.*",
-                "> - *Ordem dos pênaltis — o capitão organiza a sequência dos cobradores.*",
-                "> - *Disputa de pênaltis — escolha Cobrar ou Defender e use o botão Rolar.*",
-                "",
-                "Escolha uma opção no menu ou nos botões abaixo.",
-            ].join("\n"),
-            [
-                new ActionRowBuilder<ButtonBuilder>().addComponents(
-                    button(s, "table", "Classificação", ButtonStyle.Primary),
-                    button(s, "games", "Calendário"),
-                    button(s, "lineup", "Escalação"),
-                ),
-            ],
-        );
     if (s.stage === "editions") {
         const rows = await editions(client, s);
         s.page = Math.max(0, Math.min(s.page, Math.ceil(rows.length / 25) - 1));
@@ -257,8 +234,8 @@ async function render(client: DreemyClient, s: Session): Promise<PanelPayload> {
             );
         return payload(
             s,
-            item.label,
-            `${item.help}\n\n${rows.length ? `${rows.length} edição(ões) disponível(is). Escolha abaixo.` : "Nenhuma competição publicada neste servidor ainda."}`,
+            "Escolha a competição",
+            rows.length ? "Selecione uma edição para abrir a classificação." : "Nenhuma competição publicada neste servidor ainda.",
             choices,
             {},
             (s.page + 1) * 25 < rows.length,
@@ -296,7 +273,7 @@ async function render(client: DreemyClient, s: Session): Promise<PanelPayload> {
     if (s.stage === "table") {
         const table = await tablePayload(client, data.edition.uuid, s.guildId, s.group);
         const controls: Row[] = [];
-        if (data.edition.format === "groups")
+        if (data.edition.format === "groups" && data.edition.stage === 0)
             controls.push(new ActionRowBuilder<ButtonBuilder>().addComponents(button(s, "group", "Próximo grupo")));
         return {
             content: "",
@@ -336,50 +313,54 @@ async function render(client: DreemyClient, s: Session): Promise<PanelPayload> {
         if (s.page < 0) {
             const flow = workflowOf(data.edition.workflow);
             const pending = games.find((g) => !["done", "wo"].includes(g.status))?.round;
-            const current = flow.version === 1 && flow.activeRound > 0 ? flow.activeRound : (pending ?? rounds.at(-1));
+            const current =
+                s.requestedRound ?? (flow.version === 1 && flow.activeRound > 0 ? flow.activeRound : (pending ?? rounds.at(-1)));
+            s.requestedRound = undefined;
             s.page = Math.max(0, rounds.indexOf(current ?? rounds[0]));
         }
         s.page = rounds.length ? Math.max(0, Math.min(s.page, rounds.length - 1)) : 0;
         const round = rounds[s.page];
-        const page = round === undefined ? [] : games.filter((g) => g.round === round);
-        const choices: Row[] = [];
-        if (page.length)
-            choices.push(
-                new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-                    new StringSelectMenuBuilder()
-                        .setCustomId(`${PLAYER_PANEL_PREFIX}fixture:${s.token}`)
-                        .setPlaceholder("Escolha a partida")
-                        .addOptions(
-                            page.map((g) => ({
-                                label: `${name(g.homeId)} × ${name(g.awayId)}`.slice(0, 100),
-                                value: g.uuid,
-                                description: statusLabel(g.status).slice(0, 100),
-                            })),
-                        ),
-                ),
-            );
-        if (!page.length) return payload(s, `${item.label} · ${data.edition.name}`, "Nenhuma partida disponível para esta ação.", choices);
-        const image = await roundPoster(
-            round,
-            page.map((g) => {
-                const home = data.teams.find((t) => t.uuid === g.homeId);
-                const away = data.teams.find((t) => t.uuid === g.awayId);
-                return {
-                    home: home?.name ?? "Clube",
-                    away: away?.name ?? "Clube",
-                    homeCrest: home?.crestUrl,
-                    awayCrest: away?.crestUrl,
-                    score: g.homeGoals !== null && g.awayGoals !== null ? { home: g.homeGoals, away: g.awayGoals } : undefined,
-                };
-            }),
+        const preseason = isPreseason(data.edition);
+        const results = Boolean(s.posterResults);
+        const roundGames = games.filter((g) => g.round === round);
+        const eligible = preseason
+            ? roundGames.filter((g) => {
+                  const finished = ["done", "wo"].includes(g.status);
+                  return results ? finished && g.homeGoals !== null && g.awayGoals !== null : !finished;
+              })
+            : roundGames;
+        const totalPages = Math.max(1, Math.ceil(eligible.length / 4));
+        const posterPage = Math.min(s.posterPage ?? 0, totalPages - 1);
+        s.posterPage = posterPage;
+        const page = preseason ? eligible.slice(posterPage * 4, (posterPage + 1) * 4) : eligible;
+        if (round === undefined) return payload(s, `${item.label} · ${data.edition.name}`, "Nenhuma partida disponível para esta ação.");
+        const matches = page.map((g) => {
+            const home = data.teams.find((t) => t.uuid === g.homeId);
+            const away = data.teams.find((t) => t.uuid === g.awayId);
+            return {
+                home: home?.name ?? "Clube",
+                away: away?.name ?? "Clube",
+                homeCrest: home?.crestUrl,
+                awayCrest: away?.crestUrl,
+                score: g.homeGoals !== null && g.awayGoals !== null ? { home: g.homeGoals, away: g.awayGoals } : undefined,
+            };
+        });
+        const image = preseason
+            ? await preseasonPoster(round, matches, results, posterPage, totalPages)
+            : await roundPoster(round, matches);
+        const posterControls = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            button(s, "poster-prev", "←").setDisabled(posterPage === 0),
+            button(s, "poster-next", "→").setDisabled(posterPage + 1 >= totalPages),
+            button(s, "poster-mode", results ? "Calendário" : "Resultados"),
         );
-        const embed = new EmbedBuilder().setColor(COMPETITION_TABLE_COLOR).setImage("attachment://rodada.png");
+        const fileName = preseason ? `pre-temporada-${results ? "resultados" : "calendario"}-${round}-${posterPage + 1}.png` : "rodada.png";
+        const embed = new EmbedBuilder().setColor(preseason ? 0xe5a629 : COMPETITION_TABLE_COLOR).setImage(`attachment://${fileName}`);
         return {
             content: "",
             attachments: [],
             embeds: [embed],
-            files: [new AttachmentBuilder(image, { name: "rodada.png" })],
-            components: [menu(s), ...choices, navigation(s, s.page + 1 < rounds.length)],
+            files: [new AttachmentBuilder(image, { name: fileName })],
+            components: [menu(s), ...(preseason ? [posterControls] : []), navigation(s, s.page + 1 < rounds.length)],
             allowedMentions: { parse: [] },
         };
     }
@@ -494,8 +475,12 @@ async function selectEdition(client: DreemyClient, s: Session, id: string) {
     s.players = [];
     s.page = 0;
     s.group = 0;
+    s.posterPage = 0;
+    s.posterResults = false;
     const data = await editionData(client, s);
     s.leagueOnly = data.edition.format === "league";
+    s.preseason = isPreseason(data.edition);
+    if (s.preseason && !VISIBLE_ACTIONS.has(s.action)) s.action = s.action === "listar" ? "ver" : "jogos";
     if (s.leagueOnly && SHOOTOUT_ACTIONS.includes(s.action)) s.action = "jogos";
     if (s.action === "jogos") s.page = -1;
     s.stage =
@@ -515,7 +500,26 @@ async function openAction(client: DreemyClient, s: Session) {
     s.fixtureId = undefined;
     s.editionId = undefined;
     s.leagueOnly = false;
+    s.preseason = false;
 }
+export async function preseasonRoundNotice(
+    client: DreemyClient,
+    edition: { uuid: string; guildId: string },
+    actorId: string,
+    round: number,
+    results: boolean,
+) {
+    const session = create(actorId, edition.guildId);
+    session.editionId = edition.uuid;
+    session.action = "jogos";
+    session.stage = "fixtures";
+    session.page = -1;
+    session.requestedRound = round;
+    session.posterResults = results;
+    session.preseason = true;
+    return render(client, session);
+}
+
 export async function openCompetitionPanel(client: DreemyClient, interaction: ChatInputCommandInteraction): Promise<void> {
     if (!interaction.guildId) throw new Error("Abra o painel no servidor.");
     const s = create(interaction.user.id, interaction.guildId);
@@ -583,9 +587,9 @@ export async function handlePlayerCompetitionPanel(client: DreemyClient, i: Comp
         } else if (op === "action" && selected && Object.hasOwn(PLAYER_ACTIONS, selected)) {
             s.action = selected as Action;
             await openAction(client, s);
-        } else if (op === "home") {
-            s.stage = "home";
-            s.page = 0;
+        } else if (op === "change-edition" || op === "home") {
+            s.action = "listar";
+            await openAction(client, s);
         } else if (op === "table" || op === "games" || op === "lineup") {
             s.action = op === "table" ? "ver" : op === "games" ? "jogos" : "escalar";
             await openAction(client, s);
@@ -594,7 +598,7 @@ export async function handlePlayerCompetitionPanel(client: DreemyClient, i: Comp
             const list = await editions(client, s);
             const e = list[s.page * 25];
             if (e) await selectEdition(client, s, e.uuid);
-        } else if (op === "fixture" && selected) {
+        } else if (op === "fixture" && selected && s.action !== "jogos") {
             const data = await editionData(client, s);
             if (!data.games.some((g) => g.uuid === selected)) throw new Error("Partida inválida.");
             s.fixtureId = selected;
@@ -607,8 +611,17 @@ export async function handlePlayerCompetitionPanel(client: DreemyClient, i: Comp
                       : s.action === "penalti"
                         ? "penalties"
                         : "match";
-        } else if (op === "next" || op === "prev") s.page = Math.max(0, s.page + (op === "next" ? 1 : -1));
-        else if (op === "rank-refresh") s.stage = "rankings";
+        } else if (op === "next" || op === "prev") {
+            s.page = Math.max(0, s.page + (op === "next" ? 1 : -1));
+            s.posterPage = 0;
+        } else if (["poster-mode", "poster-next", "poster-prev"].includes(op) && s.stage === "fixtures" && s.action === "jogos") {
+            if (op === "poster-mode") {
+                s.posterResults = !s.posterResults;
+                s.posterPage = 0;
+            } else if (op === "poster-next" || op === "poster-prev") {
+                s.posterPage = Math.max(0, (s.posterPage ?? 0) + (op === "poster-next" ? 1 : -1));
+            }
+        } else if (op === "rank-refresh") s.stage = "rankings";
         else if (op === "group") {
             const data = await editionData(client, s);
             s.group = (s.group + 1) % data.config.groups;
@@ -648,11 +661,10 @@ export async function handlePlayerCompetitionPanel(client: DreemyClient, i: Comp
                 s.notice = result.text;
             }
         } else if (op === "back") {
-            s.stage =
-                s.stage === "editions" || s.stage === "fixtures" || s.stage === "table" || s.stage === "rights" || s.stage === "rankings"
-                    ? "home"
-                    : "fixtures";
-            if (s.stage !== "fixtures") s.page = 0;
+            if (["editions", "fixtures", "table", "rights", "rankings"].includes(s.stage)) {
+                s.action = "listar";
+                await openAction(client, s);
+            } else s.stage = "fixtures";
         }
         await i.editReply(await render(client, s));
     } catch (error) {

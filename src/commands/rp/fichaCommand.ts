@@ -1,6 +1,9 @@
+import { PLAYER_ROLE_GUILD } from "../../config/playerRoles";
+import { queuePlayerRoles, ROLES_PENDING, syncPlayerRoles } from "../../rp/playerRoles";
 import {
-    ActionRowBuilder,
     ModalBuilder,
+    LabelBuilder,
+    StringSelectMenuBuilder,
     TextInputBuilder,
     TextInputStyle,
     ChatInputCommandInteraction,
@@ -15,9 +18,9 @@ import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect, collectUserSelect } from "../../controllers/collectorController";
 import { clubCrestFor } from "../../ui/clubBanner";
-import { normalizePlayerName, sheetPlayerName } from "../../rp/sheetIdentity";
+import { normalizePlayerName, parsePlayerGender, sheetPlayerGender, sheetPlayerName, type PlayerGender } from "../../rp/sheetIdentity";
 import { NATIONALITIES, nationalityByCode, sheetNationality, type Nationality } from "../../config/nationalities";
-import { createNationalSheet, nationalityPayload, NationalityError } from "../../rp/nationality";
+import { availableNationalityPayload, createNationalSheet, nationalityMenuIds, NationalityError } from "../../rp/nationality";
 import { playerCareer } from "../../competitions/career";
 import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
 import { RESPEC_BASE_PRICE, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
@@ -85,6 +88,11 @@ export default class extends Command {
             interaction.deferred || interaction.replied
                 ? await interaction.editReply(body)
                 : (await interaction.reply({ ...body, withResponse: true })).resource?.message;
+        if (needsWelcome && interaction.guildId === PLAYER_ROLE_GUILD) {
+            await queuePlayerRoles(client.prisma, interaction.guildId, interaction.user.id);
+            if (!(await syncPlayerRoles(client, interaction.guildId, interaction.user.id)))
+                await interaction.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
+        }
         if (!message) return;
         this.bindHub(client, interaction, message, {
             hubId,
@@ -111,10 +119,11 @@ export default class extends Command {
             positionNext: string;
         },
     ) {
-        const nationalityIds: [string, string] = [randomUUID(), randomUUID()];
+        const nationalityIds = nationalityMenuIds();
         let pendingCountry: Nationality | null = null;
         let needsNationality = false;
         let pendingName: string | null = null;
+        let pendingGender: PlayerGender | undefined;
         let pendingPosition: RpPosition | null = null;
         let positionIndex = 0;
         let leftHub = false;
@@ -150,7 +159,6 @@ export default class extends Command {
                         const existing = await getSheet(client, interaction.user.id);
                         const input = new TextInputBuilder()
                             .setCustomId("playerName")
-                            .setLabel("Nome do jogador")
                             .setStyle(TextInputStyle.Short)
                             .setRequired(true)
                             .setMinLength(2)
@@ -158,11 +166,24 @@ export default class extends Command {
                             .setPlaceholder("Como seu jogador será chamado?");
                         const previousName = sheetPlayerName(existing?.stats);
                         if (previousName) input.setValue(previousName);
+                        const previousGender = sheetPlayerGender(existing?.stats);
                         await select.showModal(
                             new ModalBuilder()
                                 .setCustomId(modalId)
                                 .setTitle("Criar ficha")
-                                .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)),
+                                .addLabelComponents(
+                                    new LabelBuilder().setLabel("Nome do personagem").setTextInputComponent(input),
+                                    new LabelBuilder().setLabel("Seu personagem é").setStringSelectMenuComponent(
+                                        new StringSelectMenuBuilder()
+                                            .setCustomId("playerGender")
+                                            .setPlaceholder("Escolha uma opção")
+                                            .setRequired(true)
+                                            .addOptions(
+                                                { label: "Homem", value: "homem", default: previousGender === "homem" },
+                                                { label: "Mulher", value: "mulher", default: previousGender === "mulher" },
+                                            ),
+                                    ),
+                                ),
                         );
                         const submitted = await select
                             .awaitModalSubmit({
@@ -176,15 +197,24 @@ export default class extends Command {
                             await submitted.reply({ content: "Use um nome de 2 a 40 caracteres.", flags: MessageFlags.Ephemeral });
                             return;
                         }
+                        const gender = parsePlayerGender(submitted.fields.getStringSelectValues("playerGender")[0]);
+                        if (!gender) {
+                            await submitted.reply({
+                                content: "Escolha Homem ou Mulher para o seu personagem.",
+                                flags: MessageFlags.Ephemeral,
+                            });
+                            return;
+                        }
                         pendingName = name;
+                        pendingGender = gender;
                         await submitted.deferUpdate();
                         const guild = interaction.guild;
                         const roles = guild ? await guild.roles.fetch() : null;
                         needsNationality = Boolean(roles && NATIONALITIES.some((country) => roles.has(country.roleId)));
                         pendingCountry = sheetNationality(existing?.stats) ?? null;
-                        if (needsNationality && !pendingCountry) {
+                        if (guild && needsNationality && !pendingCountry) {
                             pendingPosition = null;
-                            await submitted.editReply(nationalityPayload(nationalityIds));
+                            await submitted.editReply(await availableNationalityPayload(guild, interaction.user.id, nationalityIds));
                             return;
                         }
                         positionIndex = 0;
@@ -205,6 +235,14 @@ export default class extends Command {
                         return this.replySheet(client, select, interaction.user.id, message);
                     }
                     if (action === "carreira") {
+                        const sheet = await getSheet(client, interaction.user.id);
+                        if (!sheet?.skillId) {
+                            await select.followUp({
+                                content: "Configure sua ficha para acessar a carreira.",
+                                flags: MessageFlags.Ephemeral,
+                            });
+                            return;
+                        }
                         leftHub = true;
                         return this.replyCareer(client, select, interaction.user.id, message);
                     }
@@ -259,7 +297,7 @@ export default class extends Command {
                 }
                 if (select.customId === ids.skillId) {
                     await select.deferUpdate();
-                    if (!pendingPosition || !pendingName || (needsNationality && !pendingCountry)) {
+                    if (!pendingPosition || !pendingName || !pendingGender || (needsNationality && !pendingCountry)) {
                         await select.followUp({
                             content: "Escolhe a posição de novo em `/ficha`.",
                             flags: MessageFlags.Ephemeral,
@@ -270,11 +308,14 @@ export default class extends Command {
                         const result = await createNationalSheet(client.prisma, interaction.guild, pendingCountry, {
                             discordId: interaction.user.id,
                             name: pendingName,
+                            gender: pendingGender,
                             position: pendingPosition,
                             skillId: select.values[0],
                         });
+                        const rolesSynced = await syncPlayerRoles(client, interaction.guildId, interaction.user.id);
                         leftHub = true;
                         await this.replySheet(client, select, interaction.user.id, message, true);
+                        if (!rolesSynced) await select.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
                         if (result.rolePending)
                             await select.followUp({
                                 content:
@@ -286,12 +327,15 @@ export default class extends Command {
                         await select.followUp({ content: error.message, flags: MessageFlags.Ephemeral });
                         if (
                             error.chooseAgain &&
+                            interaction.guild &&
                             needsNationality &&
                             !sheetNationality((await getSheet(client, interaction.user.id))?.stats)
                         ) {
                             pendingCountry = null;
                             pendingPosition = null;
-                            await select.editReply(nationalityPayload(nationalityIds));
+                            await select.editReply(
+                                await availableNationalityPayload(interaction.guild, interaction.user.id, nationalityIds),
+                            );
                         }
                     }
                 }

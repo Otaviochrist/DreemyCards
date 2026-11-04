@@ -78,7 +78,9 @@ export class CompetitionAdminCommand extends Command {
                             .setName("modelo")
                             .setDescription("Competição predefinida")
                             .setRequired(true)
-                            .addChoices(...COMPETITION_TEMPLATES.map((t) => ({ name: t.name, value: t.id }))),
+                            .addChoices(
+                                ...COMPETITION_TEMPLATES.filter((t) => t.id !== "preseason").map((t) => ({ name: t.name, value: t.id })),
+                            ),
                     )
                     .addStringOption((o) =>
                         o

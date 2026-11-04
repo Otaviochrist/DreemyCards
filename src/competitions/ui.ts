@@ -10,7 +10,7 @@ import {
 } from "discord.js";
 import type DreemyClient from "../client";
 import { competitionTable } from "../ui/competitionTable";
-import { competitionError, statusLabel } from "./config";
+import { competitionError, isPreseason, statusLabel } from "./config";
 import { COMPETITION_TABLE_COLOR } from "../controllers/competitionHelpUi";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
 import { snapshot } from "./service";
@@ -19,6 +19,8 @@ export const COMPETITION_PREFIX = "competition:";
 export async function tablePayload(client: DreemyClient, id: string, guildId: string, group = 0) {
     const data = await snapshot(client.prisma, id, guildId),
         e = data.edition;
+    const preseason = isPreseason(e);
+    const color = preseason ? 0xe5a629 : COMPETITION_TABLE_COLOR;
     const isBracket = e.format === "knockout" || (e.format === "groups" && e.stage > 0);
     const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`${COMPETITION_PREFIX}games:${id}:0`).setLabel("Rodadas e jogos").setStyle(ButtonStyle.Secondary),
@@ -38,7 +40,7 @@ export async function tablePayload(client: DreemyClient, id: string, guildId: st
             embeds: [
                 new EmbedBuilder()
                     .setTitle(`${e.name} · Mata-mata · Fase ${e.stage + 1}`)
-                    .setColor(COMPETITION_TABLE_COLOR)
+                    .setColor(color)
                     .setDescription(
                         games
                             .map((f) =>
@@ -64,15 +66,17 @@ export async function tablePayload(client: DreemyClient, id: string, guildId: st
             ...games.filter((f) => ["done", "wo", "live"].includes(f.status)).map((f) => f.round),
         );
     const image = await competitionTable({
-        title: `TABELA ${e.name}`,
-        subtitle: `${e.season}${e.format === "groups" ? ` · GRUPO ${group + 1}` : ""}`,
+        title: preseason ? "CLASSIFICAÇÃO" : `TABELA ${e.name}`,
+        subtitle: `${preseason ? "PRÉ-TEMPORADA · " : ""}${e.season}${e.format === "groups" ? ` · GRUPO ${group + 1}` : ""}`,
         round: `RODADA ${round}`,
         rows,
         zones: data.config.zones,
+        preseason,
     });
+    const file = preseason ? `pre-temporada-classificacao-${group + 1}.png` : "classificacao.png";
     return {
-        embeds: [new EmbedBuilder().setColor(COMPETITION_TABLE_COLOR).setImage("attachment://classificacao.png")],
-        files: [new AttachmentBuilder(image, { name: "classificacao.png" })],
+        embeds: [new EmbedBuilder().setColor(color).setImage(`attachment://${file}`)],
+        files: [new AttachmentBuilder(image, { name: file })],
         attachments: [],
         components: [buttons],
     };

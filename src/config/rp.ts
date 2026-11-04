@@ -94,7 +94,7 @@ export const NPC_DEFAULT_CONST = 0;
 export function starsFromCreationRoll(roll: number): number {
     if (roll <= 4) return 2;
     if (roll <= 8) return 3;
-    return 4;
+    return roll === 12 ? 5 : 4;
 }
 
 export const STARS_MAX = 8;

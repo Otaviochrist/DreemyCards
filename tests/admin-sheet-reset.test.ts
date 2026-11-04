@@ -52,7 +52,15 @@ async function resetSheet(stats: unknown) {
 }
 
 it("preserves permanent player identity when staff resets a sheet, while clearing appearance and progression", async () => {
-    const identity = { playerName: "Thiago Silva", nationality: "BR", nationalityGuildId: "guild", nationalityRolePending: true };
+    const identity = {
+        playerName: "Thiago Silva",
+        playerGender: "homem",
+        nationality: "BR",
+        nationalityGuildId: "guild",
+        nationalityRolePending: true,
+        nationalityRoleDeliveryId: "delivery",
+        nationalityRoleDeliveryState: "issuing",
+    };
     const reset = await resetSheet({ ...identity, bannerUrl: "https://example.com/banner.png", embedColor: 0x123456, otherStats: 5 });
     expect(reset.stats).toEqual(identity);
     expect(reset).toMatchObject({ skillId: null, trained: [], xp: 0, position: "mc" });

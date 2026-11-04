@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type DreemyClient from "../client";
 import { json } from "./config";
 import { advanceCompetition, recoverCompetitionDefense } from "./live";
+import { preseasonRoundNotice } from "./playerPanel";
 import { tablePayload } from "./ui";
 const started = new WeakSet<DreemyClient>();
 export function startCompetitions(client: DreemyClient) {
@@ -63,13 +64,25 @@ export function startCompetitions(client: DreemyClient) {
                 try {
                     const channel = await client.channels.fetch(item.channelId);
                     if (!channel?.isSendable()) throw new Error("Canal de competição indisponível.");
-                    const payload = item.payload as { type?: string; editionId?: string; content?: string; embeds?: APIEmbed[] };
+                    const payload = item.payload as {
+                        type?: string;
+                        editionId?: string;
+                        actorId?: string;
+                        round?: number;
+                        results?: boolean;
+                        content?: string;
+                        embeds?: APIEmbed[];
+                    };
+                    const nonce = createHash("sha256").update(item.sourceKey).digest("hex").slice(0, 24);
                     let messageId: string | null = null;
                     if (payload.type === "table" && payload.editionId) {
                         const newer = await client.prisma.dreemycompetitions_outbox.findFirst({
                             where: {
                                 status: "pending",
-                                payload: { path: ["editionId"], equals: payload.editionId },
+                                AND: [
+                                    { payload: { path: ["editionId"], equals: payload.editionId } },
+                                    { payload: { path: ["type"], equals: "table" } },
+                                ],
                                 createdAt: { gt: item.createdAt },
                             },
                             orderBy: { createdAt: "desc" },
@@ -99,12 +112,33 @@ export function startCompetitions(client: DreemyClient) {
                             messageId = message.id;
                             await client.prisma.dreemycompetitions_editions.update({ where: { uuid: e.uuid }, data: { messageId } });
                         }
+                    } else if (payload.type === "preseason-round" && payload.editionId && payload.actorId && payload.round) {
+                        const edition = await client.prisma.dreemycompetitions_editions.findUniqueOrThrow({
+                            where: { uuid: payload.editionId },
+                        });
+                        const banner = await preseasonRoundNotice(
+                            client,
+                            edition,
+                            payload.actorId,
+                            payload.round,
+                            Boolean(payload.results),
+                        );
+                        const message = await channel.send({
+                            embeds: banner.embeds,
+                            files: banner.files,
+                            components: banner.components,
+                            allowedMentions: banner.allowedMentions,
+                            content: payload.results ? payload.content?.slice(0, 1900) : payload.content?.split("\n")[0],
+                            nonce,
+                            enforceNonce: true,
+                        });
+                        messageId = message.id;
                     } else {
                         const message = await channel.send({
                             content: payload.embeds?.length ? undefined : payload.content?.slice(0, 1900) || "Atualização da competição.",
                             embeds: payload.embeds,
                             allowedMentions: { parse: [] },
-                            nonce: createHash("sha256").update(item.sourceKey).digest("hex").slice(0, 24),
+                            nonce,
                             enforceNonce: true,
                         });
                         messageId = message.id;

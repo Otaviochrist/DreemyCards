@@ -1,11 +1,13 @@
+import { queuePlayerRoles } from "./playerRoles";
 import { randomUUID } from "node:crypto";
-import { ActionRowBuilder, EmbedBuilder, StringSelectMenuBuilder, type Guild } from "discord.js";
+import path from "node:path";
+import { ActionRowBuilder, AttachmentBuilder, EmbedBuilder, StringSelectMenuBuilder, type Guild } from "discord.js";
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { NATIONALITIES, NATIONALITY_LIMIT, nationalityLabel, sheetNationality, type Nationality } from "../config/nationalities";
 import { RP_SKILLS, starsFromCreationRoll, type RpPosition } from "../config/rp";
 import { initialSheetProgress } from "./store";
 import { rollDie } from "./dice";
-import { withPlayerName } from "./sheetIdentity";
+import { withPlayerName, type PlayerGender } from "./sheetIdentity";
 
 export class NationalityError extends Error {
     constructor(
@@ -16,30 +18,53 @@ export class NationalityError extends Error {
     }
 }
 
-export function nationalityPayload(ids: [string, string]) {
+const NATIONALITY_BANNER_FILE = "ficha-nationality.png";
+
+const CONTINENTS = [
+    { label: "África", codes: ["CD", "CI", "CV", "EG", "GH", "MA", "SN", "ZA"] },
+    { label: "América", codes: ["AR", "BR", "CA", "CL", "CO", "EC", "MX", "PE", "US", "UY"] },
+    { label: "Ásia", codes: ["IR", "JP", "KR", "QA", "SA"] },
+    { label: "Europa", codes: ["AT", "BA", "BE", "CH", "DE", "ES", "FR", "HR", "IT", "NL", "NO", "PT", "RU", "SE", "GB-ENG", "GB-SCT"] },
+    { label: "Oceania", codes: ["AU"] },
+] as const satisfies readonly { label: string; codes: readonly Nationality["code"][] }[];
+
+export function nationalityMenuIds(): string[] {
+    return CONTINENTS.map(() => randomUUID());
+}
+
+export function nationalityPayload(ids: readonly string[], available: readonly Nationality[], error?: string) {
+    const components = CONTINENTS.flatMap(({ label, codes }, index) => {
+        const options = available
+            .filter((country) => codes.some((code) => code === country.code))
+            .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+            .map((country) => ({ label: nationalityLabel(country), value: country.code }));
+        if (!options.length) return [];
+        return [
+            new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+                new StringSelectMenuBuilder().setCustomId(ids[index]).setPlaceholder(label).addOptions(options),
+            ),
+        ];
+    });
+    const description =
+        error ??
+        (components.length
+            ? "Escolha uma seleção disponível no menu do continente. Sua nacionalidade será permanente."
+            : "Todas as seleções estão lotadas. Abra `/ficha` novamente quando houver vagas.");
+
     return {
         embeds: [
             new EmbedBuilder()
-                .setColor(0x3498db)
-                .setTitle("Escolha sua nacionalidade")
-                .setDescription(
-                    `Até ${NATIONALITY_LIMIT} membros com o cargo por seleção. A escolha é permanente e define sua seleção para futuras competições.`,
-                ),
+                .setColor(0x304625)
+                .setTitle("_〟◜﹕Escolha sua nacionalidade._")
+                .setDescription(`> _➤ ${description}_`)
+                .setImage(`attachment://${NATIONALITY_BANNER_FILE}`),
         ],
-        components: ids.map((id, page) =>
-            new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-                new StringSelectMenuBuilder()
-                    .setCustomId(id)
-                    .setPlaceholder(`Seleções · ${page + 1}/2`)
-                    .addOptions(
-                        NATIONALITIES.slice(page * 20, (page + 1) * 20).map((country) => ({
-                            label: nationalityLabel(country),
-                            value: country.code,
-                        })),
-                    ),
-            ),
-        ),
-        files: [],
+        components,
+        files: [
+            new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", NATIONALITY_BANNER_FILE), {
+                name: NATIONALITY_BANNER_FILE,
+            }),
+        ],
         attachments: [],
     };
 }
@@ -47,13 +72,17 @@ export function nationalityPayload(ids: [string, string]) {
 /** REST pagination: never count role.members, which may contain only a partial member cache.
  * Requires Server Members Intent enabled in the Developer Portal, but no new Gateway intents.
  */
-export async function countryRoleCount(guild: Guild, roleId: string): Promise<{ count: number; holders: Set<string> }> {
-    const holders = new Set<string>();
+async function countryRoleHolders(guild: Guild, roleIds: readonly string[]): Promise<Map<string, Set<string>>> {
+    const holders = new Map(roleIds.map((roleId) => [roleId, new Set<string>()]));
     let after: string | undefined;
     for (;;) {
         const members = await guild.members.list({ limit: 1000, after, cache: false });
-        for (const member of members.values()) if (member.roles.cache.has(roleId)) holders.add(member.id);
-        if (members.size < 1000) return { count: holders.size, holders };
+        for (const member of members.values()) {
+            for (const [roleId, users] of holders) {
+                if (member.roles.cache.has(roleId)) users.add(member.id);
+            }
+        }
+        if (members.size < 1000) return holders;
         const last = [...members.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b));
         if (after && BigInt(last) <= BigInt(after))
             throw new NationalityError("Não foi possível conferir todas as vagas. Tente novamente.");
@@ -61,7 +90,38 @@ export async function countryRoleCount(guild: Guild, roleId: string): Promise<{ 
     }
 }
 
-type Creation = { discordId: string; name: string; position: RpPosition; skillId: string };
+export async function countryRoleCount(guild: Guild, roleId: string): Promise<{ count: number; holders: Set<string> }> {
+    const holders = (await countryRoleHolders(guild, [roleId])).get(roleId)!;
+    return { count: holders.size, holders };
+}
+
+function vacancyError(error: unknown): string {
+    const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+    return status === 403
+        ? "O Discord bloqueou a consulta de vagas. Peça à staff para conferir o Server Members Intent no Discord Developer Portal."
+        : "Não foi possível conferir as vagas no Discord. Tente novamente em instantes.";
+}
+
+export async function availableNationalityPayload(guild: Guild, discordId: string, ids: readonly string[]) {
+    try {
+        const roles = await guild.roles.fetch();
+        const countries = NATIONALITIES.filter((country) => roles.has(country.roleId));
+        const holders = await countryRoleHolders(
+            guild,
+            countries.map((country) => country.roleId),
+        );
+        const available = countries.filter(({ roleId }) => {
+            const users = holders.get(roleId)!;
+            return users.size < NATIONALITY_LIMIT || users.has(discordId);
+        });
+        return nationalityPayload(ids, available);
+    } catch (error) {
+        console.error("[nationality] Falha ao consultar os membros:", error);
+        return nationalityPayload(ids, [], `${vacancyError(error)} Abra \`/ficha\` para tentar novamente.`);
+    }
+}
+
+type Creation = { discordId: string; name: string; gender: PlayerGender; position: RpPosition; skillId: string };
 
 export async function createNationalSheet(db: PrismaClient, guild: Guild | null, country: Nationality | null, input: Creation) {
     if (!Object.hasOwn(RP_SKILLS, input.skillId)) throw new NationalityError("Escolha uma habilidade válida.");
@@ -93,9 +153,7 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                     occupancy = await countryRoleCount(guild, country.roleId);
                 } catch (error) {
                     console.error("[nationality] Falha ao consultar os membros:", error);
-                    throw new NationalityError(
-                        "Não foi possível conferir as vagas. A staff precisa habilitar Server Members Intent no Discord Developer Portal. Tente novamente depois.",
-                    );
+                    throw new NationalityError(vacancyError(error));
                 }
                 if (!occupancy.holders.has(input.discordId)) {
                     if (occupancy.count >= NATIONALITY_LIMIT)
@@ -127,7 +185,7 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                         );
                 }
             }
-            const stats = withPlayerName(existing?.stats, input.name);
+            const stats = { ...withPlayerName(existing?.stats, input.name), playerGender: input.gender };
             if (country)
                 Object.assign(stats, {
                     nationality: country.code,
@@ -148,6 +206,7 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                 : await tx.dreemyrp_sheets.create({
                       data: { ...data, discordId: input.discordId, fintas: starsFromCreationRoll(rollDie(12)) },
                   });
+            await queuePlayerRoles(tx, guild?.id, input.discordId);
             return sheet;
         },
         { timeout: 60_000, maxWait: 5_000 },

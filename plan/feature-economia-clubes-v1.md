@@ -171,8 +171,8 @@ Documento de continuidade da implementação autorizada por Otavio. Deve ser atu
 2. Registrar a nova assinatura de `/clube` e a descrição de `/obter` com `npm run deploy`, no ambiente com `DISCORD_CLIENT_ID`, token e guild corretos.
 3. Reiniciar o bot com o processo/hosting habitual, usando esse build. Não iniciar uma segunda instância sem encerrar a anterior.
 4. Staff abre a temporada pelo `/admin` → Temporada financeira → ação `abrir` e nome. Não há temporada aberta automaticamente, portanto não há emissão salarial até essa ação.
-5. Jogador cria ficha e assume clube; dono propõe contrato com `/clube convidar usuario:<id> salario:<reais>`. Jogador aceita o ID em `/clube aceitar`; dono aceita seu próprio contrato para receber salário.
-6. Para transferências, staff abre a janela; comprador propõe `/clube propor-transferencia`, vendedor e jogador aceitam o ID. Monitorar relatório e encerrar temporada pela staff quando necessário.
+5. Jogador cria ficha e assume clube. O dono usa `/clube` → **Contratar ou renovar**, e o jogador responde em **Propostas**. O dono aceita o próprio contrato por esse mesmo painel para receber salário.
+6. Para transferências, staff abre a janela; comprador usa `/clube` → **Propor transferência**, e vendedor e jogador aceitam pelo painel **Propostas**. Monitorar relatório e encerrar temporada pela staff quando necessário.
 
 **Limites e decisões preservadas:** máximo teórico R$685.000 de salários/semana se os vinte clubes ocuparem todo o teto. Temporada não tem limite automático de duração: controle de emissão é responsabilidade da staff, conforme decisão aprovada. Campeonatos, tabela, bilheteria e prêmios continuam fora desta versão.
 

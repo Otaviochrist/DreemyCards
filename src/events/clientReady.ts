@@ -1,3 +1,4 @@
+import { startPlayerRoleSync } from "../rp/playerRoles";
 import { startGoalPublisher } from "../rp/goalPublisher";
 import { startStreetBots } from "../rp/streetRuntime";
 import { startOverviewPublisher } from "../rp/overviewPublisher";
@@ -12,6 +13,7 @@ export default class ClientReadyEvent {
     constructor(private readonly client: DreemyClient) {}
 
     async execute(): Promise<void> {
+        startPlayerRoleSync(this.client);
         startPayroll(this.client.prisma);
         startCompetitions(this.client);
         startStreetBots(this.client);

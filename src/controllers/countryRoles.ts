@@ -70,7 +70,7 @@ export function isCountryRole(name: string, id?: string): boolean {
 
 export type CountryRole = { id: string; name: string };
 
-export function countryRolePages(roles: CountryRole[]): string[] {
+export function countryRolePages(roles: CountryRole[], title = "Cargos de países"): string[] {
     const pages: string[] = [];
     let page = "";
     for (const role of roles) {
@@ -84,6 +84,6 @@ export function countryRolePages(roles: CountryRole[]): string[] {
     }
     if (page) pages.push(page);
     return pages.map(
-        (body, index) => `**Cargos de países · ${roles.length} encontrados · ${index + 1}/${pages.length}**\n\`\`\`text\n${body}\n\`\`\``,
+        (body, index) => `**${title} · ${roles.length} encontrados · ${index + 1}/${pages.length}**\n\`\`\`text\n${body}\n\`\`\``,
     );
 }

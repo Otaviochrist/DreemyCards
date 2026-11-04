@@ -16,9 +16,20 @@ O botão **Ver participantes, jogos e vagas** lista os nomes e IDs da edição s
 
 O painel e o comando reutilizam `executeCompetitionAdmin`, mantendo validações, auditoria e idempotência. Não houve alteração de schema ou definição dos slash commands neste complemento; build e reinício ativam o submenu.
 
+## Criar uma pré-temporada
+
+1. Em **/admin → Criar competição**, selecione **Pré-temporada**, a temporada e o canal.
+2. Marque no seletor múltiplo os clubes da Série A que deseja remover. Os 20 começam incluídos e devem restar pelo menos dois.
+3. Escolha **Liga**, **Mata-mata** ou **Grupos e mata-mata**. Escolha turno único ou turno e returno nas fases de pontos corridos e jogo único ou ida e volta no mata-mata. Em grupos, o assistente sugere uma divisão válida e permite ajustar o número de grupos e classificados.
+4. Crie o rascunho. Prêmios e vagas começam vazios e podem ser editados antes da publicação. **Conferir publicação** mostra o calendário inicial e só a confirmação torna a edição pública.
+
+Em mata-mata, ou após os grupos, use `/campeonato-admin fase-previa` e `fase-abrir` para avançar a fase quando houver classificados. A numeração das rodadas da pré-temporada continua da fase anterior.
+
+O modelo fica gravado na configuração da edição e ativa os banners de Pré-temporada no painel público. O assistente não precisa de alteração de schema nem de novo registro do slash command.
+
 ## Criar e publicar
 
-1. `/admin` → Criar competição (Gerenciar competições abre o painel completo), ou `/campeonato-admin criar`. Informe nome, temporada, formato e canal. O canal separado de negociações recebe avisos sem valores financeiros; detalhes continuam privados no painel `/clube`, em **Propostas** e **Financeiro**.
+1. `/admin` → Criar competição (Gerenciar competições abre o painel completo), ou `/campeonato-admin criar`. Escolha o modelo, a temporada e o canal. O canal separado de negociações recebe avisos sem valores financeiros; detalhes dos negócios reais continuam privados no painel `/clube`, em **Propostas** e **Financeiro**. A mensagem pública de `/previa-contratacao` pertence à simulação com dados fictícios.
 2. Guarde o ID do rascunho. `/campeonato-admin participante` adiciona brasileiro pelo nome do catálogo ou `npc:ID`; informe força 0–5. Mesmo comando atualiza força/escudo no rascunho sem duplicar o participante. Limite total 2–20.
 3. Estrangeiros: `/campeonato-admin npc-cadastrar` com nome/escudo https; `/campeonato-admin npcs` lista IDs. Eles não têm clube RP administrável, carteira, orçamento ou prêmio.
 4. `/campeonato-admin regras`: turnos da liga/grupos, pernas do mata-mata, prorrogação, grupos e vagas por grupo. Grupos têm mesmo tamanho e pelo menos dois clubes; quantidade inicial precisa ser divisível pelo número de grupos.

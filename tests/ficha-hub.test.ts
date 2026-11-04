@@ -1,8 +1,12 @@
 import { FICHA_HUB_OPTIONS, fichaHubChoices } from "../src/rp/fichaHub";
 
 describe("ficha hub", () => {
-    it("iniciante vê criar e pode consultar carreiras", () => {
-        expect(fichaHubChoices(false).map((o) => o.value)).toEqual(["criar", "carreira"]);
+    it("iniciante vê apenas criar", () => {
+        expect(fichaHubChoices(false).map((o) => o.value)).toEqual(["criar"]);
+    });
+
+    it("ficha resetada vê apenas configurar", () => {
+        expect(fichaHubChoices(true, true).map(({ label }) => label)).toEqual(["Configurar ficha"]);
     });
 
     it("com ficha não oferece criar", () => {

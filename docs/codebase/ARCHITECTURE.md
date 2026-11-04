@@ -35,7 +35,9 @@ Discord interaction → interactionCreate → command/component handler
 - Pure RP/economy calculations accept injectable randomness for deterministic tests (`src/rp/engine.ts`, `src/controllers/matchController.ts`).
 - Economy buy/sell uses serializable transactions (`src/controllers/economyManager.ts`).
 - Street-match timers and fallback rate-limit state are process-local; a restart loses those timers/state markers (`src/rp/streetPlay.ts`, `src/security/rateLimit.redis.ts`).
-- Schema changes use `prisma db push`; deploying code before syncing the DB can produce P2022 (for example, missing `dailyTrainingDay`).
+- Schema changes use `prisma db push`; deploying code before syncing the DB can produce P2022 for a missing column or P2021 for a missing table such as `dreemyrp_role_sync`.
+
+- Player role sync stores versioned jobs with the state-changing transaction and updates Discord after commit. The ready worker retries due jobs. Nationality delivery separately reserves capacity before granting a role.
 
 ### 5) Known Architectural Risks
 

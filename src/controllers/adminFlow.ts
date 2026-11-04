@@ -1,4 +1,5 @@
-import { WIZARD_PREFIX } from "./competitionWizard";
+import { queuePlayerRoles, ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
+import { beginPreseason, WIZARD_PREFIX } from "./competitionWizard";
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
 import { validateCompetitionChannel } from "../competitions/channels";
 import { createEdition, registerNpc } from "../competitions/service";
@@ -165,6 +166,10 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const values = competitionCreateValues(interaction);
             const data = competitionTemplateData(values.modelo, values.temporada, values.canal);
             await validateCompetitionChannel(client, data.channelId, interaction.guildId!);
+            if (data.preset === "preseason") {
+                await interaction.editReply(beginPreseason(interaction, data.season, data.channelId));
+                return;
+            }
             const e = await createEdition(client.prisma, { id: actorId, guildId: interaction.guildId!, staff: true }, data);
             await interaction.editReply({
                 content: okText(`**${data.name} ${data.season}** criado. Continue a configuração por etapas.`),
@@ -634,7 +639,15 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
                 const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
                 // Reset clears progression and appearance, while the chosen identity remains permanent.
-                const identityKeys = new Set(["playerName", "nationality", "nationalityGuildId", "nationalityRolePending"]);
+                const identityKeys = new Set([
+                    "playerName",
+                    "playerGender",
+                    "nationality",
+                    "nationalityGuildId",
+                    "nationalityRolePending",
+                    "nationalityRoleDeliveryId",
+                    "nationalityRoleDeliveryState",
+                ]);
                 const identity =
                     sheet.stats && typeof sheet.stats === "object" && !Array.isArray(sheet.stats)
                         ? Object.fromEntries(Object.entries(sheet.stats).filter(([key]) => identityKeys.has(key)))
@@ -657,6 +670,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         stats: identity as InputJsonValue,
                     },
                 });
+                await queuePlayerRoles(tx, interaction.guildId, action.targetId);
                 return { before, next, sheet, clubEffect, successorContractEnded };
             });
             if (!reset) {
@@ -686,6 +700,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                     successorContractEnded: reset.successorContractEnded,
                 },
             });
+            const rolesSynced = await syncPlayerRoles(client, interaction.guildId, action.targetId);
             const clubMessage = {
                 none: "sem clube associado",
                 left: "removido do clube",
@@ -702,6 +717,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
                         "> *Use `/ficha` para escolher posição e habilidade novamente.*",
                         `> *Clube: ${clubMessage}.*`,
+                        ...(rolesSynced ? [] : [ROLES_PENDING]),
                         ...(reset.successorContractEnded
                             ? [
                                   `> *O contrato de <@${reset.successorContractEnded}> foi encerrado por ultrapassar o limite salarial do novo dono (40%). Use \`/clube\` → *Contratar ou renovar* para propor um salário dentro do limite.*`,

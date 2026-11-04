@@ -1,12 +1,25 @@
+import { PLAYER_ROLE_GUILD } from "../src/config/playerRoles";
 import { Collection, type Guild } from "discord.js";
 import type { PrismaClient } from "@prisma/client";
 import { NATIONALITIES, nationalityByCode, sheetNationality } from "../src/config/nationalities";
 import { RP_SKILLS } from "../src/config/rp";
-import { countryRoleCount, createNationalSheet, nationalityPayload } from "../src/rp/nationality";
+import {
+    availableNationalityPayload,
+    countryRoleCount,
+    createNationalSheet,
+    nationalityMenuIds,
+    nationalityPayload,
+} from "../src/rp/nationality";
 
 const brazil = nationalityByCode("BR")!;
 const argentina = nationalityByCode("AR")!;
-const input = { discordId: "player", name: "Jogador", position: "gk" as const, skillId: Object.keys(RP_SKILLS)[0] };
+const input = {
+    discordId: "player",
+    name: "Jogador",
+    gender: "homem" as const,
+    position: "gk" as const,
+    skillId: Object.keys(RP_SKILLS)[0],
+};
 
 function scenario(count: number, alreadyHasRole = false) {
     const selected = new Map([[argentina.roleId as string, {}]]);
@@ -30,6 +43,7 @@ function scenario(count: number, alreadyHasRole = false) {
         members: { list: jest.fn().mockResolvedValue(members), fetch: jest.fn().mockResolvedValue(member) },
     };
     const tx = {
+        dreemyrp_role_sync: { upsert: jest.fn() },
         $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
         dreemyrp_sheets: {
             findUnique: jest.fn().mockResolvedValue(null),
@@ -47,14 +61,30 @@ function scenario(count: number, alreadyHasRole = false) {
 
 afterEach(() => jest.restoreAllMocks());
 
-it("offers exactly the 40 approved nationalities in two Discord menus of 20", () => {
+it("offers exactly the 40 approved nationalities grouped by continent", () => {
     expect(NATIONALITIES).toHaveLength(40);
     expect(new Set(NATIONALITIES.map((country) => country.roleId)).size).toBe(40);
     expect(NATIONALITIES.map((country) => country.name)).not.toContain("Internacional");
-    const menus = nationalityPayload(["first", "second"]).components;
-    expect(menus.map((row) => row.components[0].options.length)).toEqual([20, 20]);
+    const menus = nationalityPayload(nationalityMenuIds(), NATIONALITIES).components.map((row) => row.components[0].toJSON());
+    expect(menus.map((menu) => menu.placeholder)).toEqual(["África", "América", "Ásia", "Europa", "Oceania"]);
+    expect(menus.map((menu) => menu.options.length)).toEqual([8, 10, 5, 16, 1]);
+    expect(menus.flatMap((menu) => menu.options.map((option) => option.value)).sort()).toEqual(
+        NATIONALITIES.map((country) => country.code).sort(),
+    );
     expect(sheetNationality({ nationality: "BR" })).toBe(brazil);
     expect(sheetNationality({ nationality: "invalid" })).toBeUndefined();
+});
+
+it("hides full countries and empty continents but keeps a player's existing role available", async () => {
+    const ids = nationalityMenuIds();
+    const s = scenario(25, true);
+    s.rawGuild.roles.fetch.mockResolvedValue(new Map([[brazil.roleId, {}]]));
+    const full = await availableNationalityPayload(s.guild, "other", ids);
+    expect(full.components).toHaveLength(0);
+    expect(full.embeds[0].data.description).toContain("lotadas");
+    const available = await availableNationalityPayload(s.guild, "player", ids);
+    expect(available.components.map((row) => row.components[0].toJSON().placeholder)).toEqual(["América"]);
+    expect(s.rawGuild.members.list).toHaveBeenCalledTimes(2);
 });
 
 it("counts all REST pages rather than a partial cached list", async () => {
@@ -93,6 +123,18 @@ it("allows the 25th holder and removes only previous nationality roles", async (
     expect(s.member.roles.remove).toHaveBeenCalledWith(argentina.roleId, expect.any(String));
 });
 
+it("queues sheet role delivery before the creation transaction commits", async () => {
+    const s = scenario(0);
+    s.rawGuild.id = PLAYER_ROLE_GUILD;
+    s.rawDb.$transaction.mockImplementationOnce(async (run) => {
+        const sheet = await run(s.tx);
+        expect(s.tx.dreemyrp_role_sync.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { discordId: input.discordId } }));
+        expect(s.member.roles.add).not.toHaveBeenCalled();
+        return sheet;
+    });
+    await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: false });
+});
+
 it("does not count the applicant twice when they already hold the selected role", async () => {
     const s = scenario(25, true);
     await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: false });
@@ -114,6 +156,14 @@ it("does not create a sheet if a full member count cannot be fetched", async () 
     const s = scenario(0);
     s.rawGuild.members.list.mockRejectedValueOnce(new Error("Missing privileged intent"));
     await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("conferir as vagas");
+    expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
+});
+
+it("explains the Portal setting when Discord forbids member listing", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const s = scenario(0);
+    s.rawGuild.members.list.mockRejectedValueOnce(Object.assign(new Error("Missing Access"), { status: 403 }));
+    await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("Server Members Intent");
     expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
 });
 

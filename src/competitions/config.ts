@@ -4,7 +4,7 @@ export type CompetitionFormat = "league" | "knockout" | "groups";
 export type Destination = { kind: "competition" | "division" | "phase"; name: string; editionId?: string; phase?: string };
 export type Zone = { id: string; name: string; color: string; from: number; to: number; destination?: Destination };
 export type CompetitionConfig = {
-    preset?: "brasileirao";
+    preset?: "brasileirao" | "preseason";
     turns: 1 | 2;
     legs: 1 | 2;
     extraTime: boolean;
@@ -30,6 +30,12 @@ export const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.I
 export function configOf(value: unknown): CompetitionConfig {
     return { ...DEFAULT_CONFIG, ...(value as Partial<CompetitionConfig>) };
 }
+export function isPreseason(edition: { name: string; config: unknown }): boolean {
+    return (
+        configOf(edition.config).preset === "preseason" ||
+        /^pre[ -]+temporada\b/i.test(edition.name.normalize("NFD").replace(/\p{M}/gu, "").trim())
+    );
+}
 export function requireStaff(actor: StaffActor, guildId = actor.guildId): void {
     if (!actor.staff || actor.guildId !== guildId) throw new Error("Ação exclusiva da staff deste servidor.");
 }
@@ -39,7 +45,7 @@ export function httpsUrl(value: string): string {
     return parsed.toString();
 }
 export function validateConfig(c: CompetitionConfig): void {
-    if (c.preset !== undefined && c.preset !== "brasileirao") throw new Error("Modelo de competição inválido.");
+    if (c.preset !== undefined && c.preset !== "brasileirao" && c.preset !== "preseason") throw new Error("Modelo de competição inválido.");
     if (![1, 2].includes(c.turns) || ![1, 2].includes(c.legs) || typeof c.extraTime !== "boolean")
         throw new Error("Turnos/pernas: 1 ou 2; prorrogação: true ou false.");
     if (
