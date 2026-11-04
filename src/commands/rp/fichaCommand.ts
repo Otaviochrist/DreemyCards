@@ -1,12 +1,23 @@
-import { ChatInputCommandInteraction, MessageFlags, type Message, type MessageComponentInteraction } from "discord.js";
+import {
+    ActionRowBuilder,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    ChatInputCommandInteraction,
+    MessageFlags,
+    type Message,
+    type MessageComponentInteraction,
+} from "discord.js";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { randomUUID } from "node:crypto";
 import { ensureWallet, financialTransaction, moveWallet } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect, collectUserSelect } from "../../controllers/collectorController";
+import { clubCrestFor } from "../../ui/clubBanner";
+import { normalizePlayerName, sheetPlayerName, withPlayerName } from "../../rp/sheetIdentity";
 import { playerCareer } from "../../competitions/career";
-import { careerEmbed, careerUserSelect } from "../../rp/careerUi";
+import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
 import { RESPEC_BASE_PRICE, RP_POSITIONS, starsFromCreationRoll, type RpAttr, type RpPosition, type RpSkillId } from "../../config/rp";
 import { rollDie } from "../../rp/dice";
 import {
@@ -99,6 +110,7 @@ export default class extends Command {
             positionNext: string;
         },
     ) {
+        let pendingName: string | null = null;
         let pendingPosition: RpPosition | null = null;
         let positionIndex = 0;
         let leftHub = false;
@@ -108,15 +120,48 @@ export default class extends Command {
             message,
             allowedUserIds: [interaction.user.id],
             customIds: [ids.hubId, ids.skillId],
+            skipDefer: true,
             time: 180_000,
             multiple: true,
             onCollect: async (select) => {
                 if (select.customId === ids.hubId) {
                     const action = select.values[0] as FichaHubAction;
                     if (action === "criar") {
+                        const modalId = randomUUID();
+                        const existing = await getSheet(client, interaction.user.id);
+                        const input = new TextInputBuilder()
+                            .setCustomId("playerName")
+                            .setLabel("Nome do jogador")
+                            .setStyle(TextInputStyle.Short)
+                            .setRequired(true)
+                            .setMinLength(2)
+                            .setMaxLength(40)
+                            .setPlaceholder("Como seu jogador será chamado?");
+                        const previousName = sheetPlayerName(existing?.stats);
+                        if (previousName) input.setValue(previousName);
+                        await select.showModal(
+                            new ModalBuilder()
+                                .setCustomId(modalId)
+                                .setTitle("Criar ficha")
+                                .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)),
+                        );
+                        const submitted = await select
+                            .awaitModalSubmit({
+                                time: 60_000,
+                                filter: (modal) => modal.customId === modalId && modal.user.id === interaction.user.id,
+                            })
+                            .catch(() => null);
+                        if (!submitted) return;
+                        const name = normalizePlayerName(submitted.fields.getTextInputValue("playerName"));
+                        if (!name) {
+                            await submitted.reply({ content: "Use um nome de 2 a 40 caracteres.", flags: MessageFlags.Ephemeral });
+                            return;
+                        }
+                        pendingName = name;
+                        await submitted.deferUpdate();
                         positionIndex = 0;
                         pendingPosition = RP_POSITIONS[positionIndex];
-                        await select.editReply({
+                        await submitted.editReply({
                             embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
                             components: [
                                 positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex),
@@ -126,6 +171,7 @@ export default class extends Command {
                         });
                         return;
                     }
+                    await select.deferUpdate();
                     if (action === "ver") {
                         leftHub = true;
                         return this.replySheet(client, select, interaction.user.id, message);
@@ -184,7 +230,8 @@ export default class extends Command {
                     return;
                 }
                 if (select.customId === ids.skillId) {
-                    if (!pendingPosition) {
+                    await select.deferUpdate();
+                    if (!pendingPosition || !pendingName) {
                         await select.followUp({
                             content: "Escolhe a posição de novo em `/ficha`.",
                             flags: MessageFlags.Ephemeral,
@@ -205,6 +252,7 @@ export default class extends Command {
                             where: { uuid: existing.uuid },
                             data: {
                                 position: pendingPosition,
+                                stats: withPlayerName(existing.stats, pendingName) as unknown as InputJsonValue,
                                 skillId: select.values[0] as RpSkillId,
                                 dice: progress.dice as unknown as InputJsonValue,
                                 trained: progress.trained,
@@ -214,6 +262,7 @@ export default class extends Command {
                         await client.prisma.dreemyrp_sheets.create({
                             data: {
                                 discordId: interaction.user.id,
+                                stats: withPlayerName(null, pendingName) as unknown as InputJsonValue,
                                 position: pendingPosition,
                                 dice: progress.dice as unknown as InputJsonValue,
                                 fintas: starsFromCreationRoll(rollDie(12)),
@@ -359,17 +408,58 @@ export default class extends Command {
 
     private async replyCareer(client: DreemyClient, select: MessageComponentInteraction, discordId: string, message: Message) {
         const selectId = randomUUID();
-        const render = async (target: { editReply: (data: object) => Promise<unknown> }, id: string) => {
-            const user = id === select.user.id ? select.user : await client.users.fetch(id);
-            const career = await playerCareer(client.prisma, select.guildId!, id);
+        const navigationIds = { newer: randomUUID(), total: randomUUID(), older: randomUUID() };
+        let user = discordId === select.user.id ? select.user : await client.users.fetch(discordId);
+        let career = await playerCareer(client.prisma, select.guildId!, discordId);
+        let page: CareerPage = careerYears(career)[0] ?? null;
+        let busy = false;
+        const render = async (target: { editReply: (data: object) => Promise<unknown> }) => {
+            const embed = careerEmbed(user, career, page, (name) => {
+                const normalize = (value: string) =>
+                    value
+                        .normalize("NFD")
+                        .replace(/[\u0300-\u036f]/g, "")
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]/g, "");
+                return client.emojis.cache.find((emoji) => normalize(emoji.name ?? "") === normalize(name))?.toString() ?? name;
+            });
+            const currentPage = page === null || page === careerYears(career)[0];
+            const club = currentPage ? career.identity?.club : career.seasons.find((season) => season.season === page)?.clubs?.[0];
+            const crest = club ? clubCrestFor(club) : null;
+            if (crest) embed.setThumbnail(crest.url);
             await target.editReply({
-                embeds: [careerEmbed(user, career)],
-                components: [careerUserSelect(selectId)],
-                files: [],
+                embeds: [embed],
+                components: [
+                    careerUserSelect(selectId),
+                    careerNavigation(career, page, navigationIds, user.id === select.user.id && Boolean(career.identity?.look)),
+                ],
+                files: crest ? [crest.file] : [],
                 attachments: [],
             });
         };
-        await render(select, discordId);
+        await render(select);
+        const buttons = collectButtons({
+            client,
+            message,
+            allowedUserIds: [select.user.id],
+            customIds: Object.values(navigationIds),
+            time: 180_000,
+            multiple: true,
+            onCollect: async (button) => {
+                if (busy) return;
+                busy = true;
+                try {
+                    const years = careerYears(career);
+                    const index = page === null ? -1 : years.indexOf(page);
+                    if (button.customId === navigationIds.total) page = page === null ? (years[0] ?? null) : null;
+                    else if (button.customId === navigationIds.newer && index > 0) page = years[index - 1];
+                    else if (button.customId === navigationIds.older && index >= 0 && index < years.length - 1) page = years[index + 1];
+                    await render(button);
+                } finally {
+                    busy = false;
+                }
+            },
+        });
         collectUserSelect({
             client,
             message,
@@ -377,8 +467,23 @@ export default class extends Command {
             customIds: [selectId],
             time: 180_000,
             multiple: true,
-            onCollect: async (picker) => render(picker, picker.values[0]),
+            onCollect: async (picker) => {
+                if (busy) return;
+                busy = true;
+                try {
+                    const id = picker.values[0];
+                    const nextUser = id === select.user.id ? select.user : await client.users.fetch(id);
+                    const nextCareer = await playerCareer(client.prisma, select.guildId!, id);
+                    user = nextUser;
+                    career = nextCareer;
+                    page = careerYears(career)[0] ?? null;
+                    await render(picker);
+                } finally {
+                    busy = false;
+                }
+            },
             onEnd: async () => {
+                buttons.stop();
                 await message.edit({ components: [] }).catch(() => undefined);
             },
         });

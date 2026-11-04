@@ -1,8 +1,9 @@
+import type { PrismaClient } from "@prisma/client";
 import { applyDribble, applyPass, applyShot } from "../src/rp/engine";
 import { newOverview } from "../src/rp/matchOverview";
 import { emptyDice, streetKickoffState, type MatchState, type SheetView } from "../src/rp/types";
-import { aggregateCareer, freezePlayerActions } from "../src/competitions/career";
-import { careerEmbed, careerPercent } from "../src/rp/careerUi";
+import { aggregateCareer, playerCareer, emptyCareerLine, freezePlayerActions, type Career } from "../src/competitions/career";
+import { careerEmbed, careerNavigation, careerPercent, careerYears } from "../src/rp/careerUi";
 import type { FixtureLineup } from "../src/competitions/settlement";
 
 const a: SheetView = { id: "a", discordId: "a", position: "mc", dice: emptyDice(20), fintas: 5, skillId: null, trained: [] };
@@ -120,4 +121,171 @@ it("formats percentages with the raw totals and an empty state", () => {
     const user = { username: "Christ", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
     const empty = careerEmbed(user, aggregateCareer("a", [], [], []));
     expect(empty.data.description).toContain("Nenhum jogo oficial");
+});
+
+it("opens the newest year and keeps other years and lifetime totals on separate pages", () => {
+    const user = { username: "Christ", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
+    const line = (games: number, goals: number) => ({ ...emptyCareerLine(), games, goals });
+    const career: Career = {
+        total: line(10, 8),
+        seasons: [
+            { editionId: "old", name: "Liga antiga", season: "2025", line: line(4, 5) },
+            { editionId: "cup", name: "Copa", season: "2026", line: line(2, 1) },
+            { editionId: "league", name: "Liga", season: "2026", line: line(4, 2) },
+        ],
+    };
+    expect(careerYears(career)).toEqual(["2026", "2025"]);
+    const current = careerEmbed(user, career).toJSON();
+    expect(current.description).toContain("Temporada 2026");
+    expect(current.description).toContain("**Jogos:** 6");
+    expect(current.description).toContain("**Gols:** 3");
+    expect(current.description).not.toContain("2025");
+    expect(current.fields?.[0].name).toBe("Títulos");
+    expect(careerEmbed(user, career, "2025").data.description).toContain("**Jogos:** 4");
+    const total = careerEmbed(user, career, null).data.description;
+    expect(total).toContain("Total da carreira");
+    expect(total).toContain("**Jogos:** 10");
+    expect(total).not.toContain("Temporada 2026");
+});
+
+it("only shows arrows when a newer or older season exists, including histories over ten years", () => {
+    const career: Career = {
+        total: emptyCareerLine(),
+        seasons: Array.from({ length: 12 }, (_, i) => ({
+            editionId: `${i}`,
+            name: "Liga",
+            season: `${2026 - i}`,
+            line: emptyCareerLine(),
+        })),
+    };
+    const ids = { newer: "newer", total: "total", older: "older" };
+    const labels = (page: string | null) =>
+        careerNavigation(career, page, ids).components.map((button) => ("label" in button.data ? button.data.label : undefined));
+    expect(labels("2026")).toEqual(["Total", "→"]);
+    expect(labels("2025")).toEqual(["Total", "←", "→"]);
+    expect(labels("2015")).toEqual(["Total", "←"]);
+    expect(labels(null)).toEqual(["Temporada atual"]);
+    expect(careerNavigation({ total: emptyCareerLine(), seasons: [] }, null, ids).components[0].data.disabled).toBe(true);
+});
+
+it("personalizes the viewed player and separates historical clubs and titles by season", () => {
+    const user = { username: "Jogador", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
+    const line = { ...emptyCareerLine(), games: 2, saves: 8, wonTackles: 4 };
+    const career: Career = {
+        total: line,
+        identity: { position: "gk", club: "Atual", look: { embedColor: 0x123456, bannerUrl: "https://example.com/banner.png" } },
+        seasons: [
+            { editionId: "new", name: "Copa nova", season: "2026", line, clubs: ["Atual"], positions: ["gk"] },
+            {
+                editionId: "old",
+                name: "Liga antiga",
+                season: "2025",
+                line,
+                clubs: ["Anterior", "Campeão"],
+                positions: ["zag"],
+                champion: "Campeão",
+            },
+        ],
+    };
+    const label = (name: string) => `:${name}:`;
+    const old = careerEmbed(user, career, "2025", label).toJSON();
+    expect(old.color).toBe(0x123456);
+    expect(old.image?.url).toBe("https://example.com/banner.png");
+    expect(old.title).toContain("Jogador · Zagueiro · Anterior/Campeão");
+    expect(old.description).toContain(":Anterior:/:Campeão:");
+    expect(old.description).not.toContain(":Atual:");
+    expect(old.description).not.toContain("Destaque");
+    expect(old.fields?.[0].value).toContain("Liga antiga");
+    const current = careerEmbed(user, career, "2026", label).toJSON();
+    expect(current.title).toBe("Jogador · Goleiro · Atual");
+    expect(current.description).not.toContain("Seu clube");
+    expect(current.description).not.toContain("Destaque");
+    expect(current.fields?.[0].value).not.toContain("Liga antiga");
+    expect(careerEmbed(user, career, null, label).toJSON().fields?.[0].value).toContain("2025");
+});
+
+it.each(["closed", "open", "review"])("awards only confirmed titles to players who represented the champion (%s)", async (status) => {
+    const game = {
+        uuid: "f",
+        editionId: "e",
+        homeId: "h",
+        awayId: "w",
+        homeGoals: 2,
+        awayGoals: 0,
+        revision: 1,
+        stage: 1,
+        tieId: "final",
+        leg: 1,
+        status: "done",
+        winnerId: "h",
+        lineup: { home: { sheets: [a] }, away: { sheets: [b] } },
+    };
+    const db = {
+        dreemycompetitions_editions: {
+            findMany: jest
+                .fn()
+                .mockResolvedValue([{ uuid: "e", name: "Copa", season: "2026", status, format: "cup", stage: 1, config: {} }]),
+        },
+        dreemycompetitions_fixtures: { findMany: jest.fn().mockResolvedValue([game]) },
+        dreemycompetitions_results: { findMany: jest.fn().mockResolvedValue([]) },
+        dreemycompetitions_participants: {
+            findMany: jest.fn().mockResolvedValue([
+                { uuid: "h", editionId: "e", name: "Campeão", seed: 1 },
+                { uuid: "w", editionId: "e", name: "Vice", seed: 2 },
+            ]),
+        },
+        dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null) },
+        dreemyrp_members: { findFirst: jest.fn().mockResolvedValue(null) },
+    } as unknown as PrismaClient;
+    const winner = await playerCareer(db, "guild", "a");
+    expect(winner.seasons[0].clubs).toEqual(["Campeão"]);
+    expect(winner.seasons[0].champion).toBe(status === "closed" ? "Campeão" : undefined);
+    const runner = await playerCareer(db, "guild", "b");
+    expect(runner.seasons[0].champion).toBeUndefined();
+});
+
+it("uses the registered player name instead of the Discord username in the hero", () => {
+    const user = { username: "conta_discord", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
+    const career: Career = {
+        total: emptyCareerLine(),
+        seasons: [],
+        identity: { name: "Thiago Silva", position: "gk", club: "Fluminense" },
+    };
+    const embed = careerEmbed(user, career).toJSON();
+    expect(embed.title).toBe("Thiago Silva · Goleiro · Fluminense");
+    expect(embed.author).toBeUndefined();
+    expect(embed.description).toBe("Nenhum jogo oficial disputado.");
+});
+
+it.each([
+    ["gk", ["Defesas (goleiro)", "Jogos sem sofrer gol"], ["Conversão", "Dribles vencidos", "Precisão de passe", "Desarmes certos"]],
+    ["zag", ["Desarmes certos", "Jogos sem sofrer gol"], ["Defesas (goleiro)", "Conversão", "Dribles vencidos", "Precisão de passe"]],
+    ["mc", ["Precisão de passe"], ["Defesas (goleiro)", "Conversão", "Jogos sem sofrer gol", "Desarmes certos"]],
+    [
+        "p",
+        ["Precisão de passe", "Conversão", "Dribles vencidos", "Gols por jogo"],
+        ["Defesas (goleiro)", "Desarmes certos", "Jogos sem sofrer gol"],
+    ],
+    [
+        "ca",
+        ["Precisão de passe", "Conversão", "Dribles vencidos", "Gols por jogo"],
+        ["Defesas (goleiro)", "Desarmes certos", "Jogos sem sofrer gol"],
+    ],
+] as const)("keeps goals and assists while showing relevant statistics for %s", (position, visible, hidden) => {
+    const user = { username: "Jogador", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
+    const line = { ...emptyCareerLine(), games: 3, goals: 1, assists: 2 };
+    const career: Career = { total: line, seasons: [{ editionId: "e", name: "Liga", season: "2026", line, positions: [position] }] };
+    const description = careerEmbed(user, career).data.description!;
+    expect(description).toContain("**Gols:** 1 · **Assistências:** 2");
+    for (const label of visible) expect(description).toContain(label);
+    for (const label of hidden) expect(description).not.toContain(label);
+});
+
+it("shows identical metrics for wings and centre-forwards", () => {
+    const user = { username: "Jogador", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png" };
+    const line = { ...emptyCareerLine(), games: 1 };
+    const render = (position: string) =>
+        careerEmbed(user, { total: line, seasons: [{ editionId: "e", name: "Liga", season: "2026", line, positions: [position] }] }).data
+            .description;
+    expect(render("p")).toBe(render("ca"));
 });

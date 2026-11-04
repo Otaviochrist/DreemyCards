@@ -3,6 +3,7 @@
  * Usage: npx tsx scripts/career-preview.ts seed <guildId> <discordId>
  *        npx tsx scripts/career-preview.ts remove <guildId>
  */
+import "dotenv/config";
 import { PrismaClient, type Prisma } from "@prisma/client";
 
 const MARK = "career-preview";
@@ -140,12 +141,39 @@ async function seed(guildId: string, discordId: string) {
     console.log(`Prévia criada: ${SEASONS.length} edições, ${SEASONS.reduce((n, s) => n + s.games.length, 0)} jogos.`);
 }
 
+async function updateClubs() {
+    const editions = await db.dreemycompetitions_editions.findMany({ where: { createdBy: MARK, season: "2025" } });
+    if (editions.length !== 1) throw new Error(`Esperava uma prévia de 2025, encontrei ${editions.length}. Nenhum dado alterado.`);
+    const edition = editions[0];
+    const fixtures = await db.dreemycompetitions_fixtures.findMany({ where: { editionId: edition.uuid }, orderBy: { round: "asc" } });
+    const ids = new Set(fixtures.flatMap((f) => (f.lineup as { home?: { players?: string[] } })?.home?.players ?? []));
+    if (ids.size !== 1 || fixtures.length !== 4) throw new Error("Prévia não corresponde ao cenário esperado. Nenhum dado alterado.");
+    await db.$transaction(async (tx) => {
+        const inter = await tx.dreemycompetitions_participants.findUniqueOrThrow({ where: { uuid: fixtures[0].homeId } });
+        await tx.dreemycompetitions_participants.update({ where: { uuid: inter.uuid }, data: { name: "Internacional" } });
+        const flu = await tx.dreemycompetitions_participants.upsert({
+            where: { editionId_teamKey: { editionId: edition.uuid, teamKey: "preview:fluminense" } },
+            create: { editionId: edition.uuid, teamKey: "preview:fluminense", name: "Fluminense", seed: 10 },
+            update: { name: "Fluminense" },
+        });
+        for (const [index, fixture] of fixtures.entries()) {
+            await tx.dreemycompetitions_fixtures.update({
+                where: { uuid: fixture.uuid },
+                data: { homeId: index < 2 ? inter.uuid : flu.uuid },
+            });
+        }
+    });
+    console.log("Prévia 2025 atualizada: 2 jogos pelo Internacional e 2 pelo Fluminense. Estatísticas preservadas.");
+}
+
 const [mode, guildId, discordId] = process.argv.slice(2);
-(mode === "seed" && guildId && discordId
-    ? seed(guildId, discordId)
-    : mode === "remove" && guildId
-      ? remove(guildId)
-      : Promise.reject(new Error("Uso: seed <guildId> <discordId> | remove <guildId>"))
+(mode === "update-clubs"
+    ? updateClubs()
+    : mode === "seed" && guildId && discordId
+      ? seed(guildId, discordId)
+      : mode === "remove" && guildId
+        ? remove(guildId)
+        : Promise.reject(new Error("Uso: seed <guildId> <discordId> | remove <guildId>"))
 )
     .catch((error) => {
         console.error(error instanceof Error ? error.message : error);

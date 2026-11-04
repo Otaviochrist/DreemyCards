@@ -1,9 +1,11 @@
+import { sheetPlayerName } from "./sheetIdentity";
 import {
     ActionRowBuilder,
     AttachmentBuilder,
     ButtonBuilder,
     ButtonStyle,
     EmbedBuilder,
+    escapeMarkdown,
     StringSelectMenuBuilder,
     type User,
 } from "discord.js";
@@ -154,7 +156,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
     const skill = sheet.skillId ? skillCaption(sheet.skillId as RpSkillId) : "Sem habilidade";
     const look = parseSheetLook(sheet);
     const head = [
-        user.displayName,
+        escapeMarkdown(sheetPlayerName(sheet.stats) ?? user.displayName),
         `${sheet.fintas}★`,
         skill,
         `treináveis **${parseTrained(sheet.trained).length}/${TRAINABLE_SLOTS}**`,

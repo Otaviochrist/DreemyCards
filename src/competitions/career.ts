@@ -1,4 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
+import { sheetPlayerName } from "../rp/sheetIdentity";
+import { finalPositions } from "./service";
+import { parseSheetLook, type SheetLook } from "../rp/sheetLook";
 import { emptyPlayerActions } from "../rp/matchOverview";
 import type { MatchState, PlayerActionStatistics, StreetSide } from "../rp/types";
 import { readPlayerStatistics } from "./playerRankings";
@@ -17,8 +20,20 @@ export type CareerLine = PlayerActionStatistics & {
     defensive: boolean;
     goalkeeper: boolean;
 };
-export type CareerSeason = { editionId: string; name: string; season: string; line: CareerLine };
-export type Career = { total: CareerLine; seasons: CareerSeason[] };
+export type CareerSeason = {
+    editionId: string;
+    name: string;
+    season: string;
+    line: CareerLine;
+    clubs?: string[];
+    positions?: string[];
+    champion?: string;
+};
+export type Career = {
+    total: CareerLine;
+    seasons: CareerSeason[];
+    identity?: { name?: string; position?: string; club?: string; look?: SheetLook };
+};
 
 const ACTION_KEYS = Object.keys(emptyPlayerActions()) as (keyof PlayerActionStatistics)[];
 const CLEAN_SHEET_POSITIONS = new Set(["gk", "zag"]);
@@ -86,6 +101,8 @@ export function aggregateCareer(
 ): Career {
     const byRevision = new Map(results.map((r) => [`${r.fixtureId}:${r.revision}`, r.result]));
     const seasons = new Map<string, CareerLine>();
+    const clubs = new Map<string, Set<string>>();
+    const positions = new Map<string, Set<string>>();
     for (const fixture of fixtures) {
         if (fixture.homeId === fixture.awayId || fixture.homeGoals === null || fixture.awayGoals === null) continue;
         const lineup = fixture.lineup as FixtureLineup | null;
@@ -96,6 +113,9 @@ export function aggregateCareer(
               : null;
         if (!side) continue;
         const sheet = lineup![side]!.sheets.find((s) => s.discordId === discordId)!;
+        const teamId = side === "home" ? fixture.homeId : fixture.awayId;
+        clubs.set(fixture.editionId, (clubs.get(fixture.editionId) ?? new Set()).add(teamId));
+        positions.set(fixture.editionId, (positions.get(fixture.editionId) ?? new Set()).add(sheet.position));
         const scored = side === "home" ? fixture.homeGoals : fixture.awayGoals;
         const conceded = side === "home" ? fixture.awayGoals : fixture.homeGoals;
         const line = emptyCareerLine();
@@ -130,7 +150,14 @@ export function aggregateCareer(
         const line = seasons.get(edition.uuid);
         if (!line) continue;
         add(total, line);
-        list.push({ editionId: edition.uuid, name: edition.name, season: edition.season, line });
+        list.push({
+            editionId: edition.uuid,
+            name: edition.name,
+            season: edition.season,
+            line,
+            clubs: [...(clubs.get(edition.uuid) ?? [])],
+            positions: [...(positions.get(edition.uuid) ?? [])],
+        });
     }
     return { total, seasons: list };
 }
@@ -139,9 +166,8 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
     const editions = await db.dreemycompetitions_editions.findMany({
         where: { guildId, status: { notIn: ["draft", "cancelled"] } },
         orderBy: { createdAt: "desc" },
-        select: { uuid: true, name: true, season: true },
     });
-    if (!editions.length) return { total: emptyCareerLine(), seasons: [] };
+
     const fixtures = (
         await db.dreemycompetitions_fixtures.findMany({
             where: { editionId: { in: editions.map((e) => e.uuid) }, status: "done" },
@@ -163,5 +189,33 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
               select: { fixtureId: true, revision: true, result: true },
           })
         : [];
-    return aggregateCareer(discordId, editions, fixtures, results);
+    const career = aggregateCareer(discordId, editions, fixtures, results);
+    const participants = await db.dreemycompetitions_participants.findMany({ where: { editionId: { in: editions.map((e) => e.uuid) } } });
+    const closed = editions.filter((e) => e.status === "closed");
+    const games = closed.length
+        ? await db.dreemycompetitions_fixtures.findMany({ where: { editionId: { in: closed.map((e) => e.uuid) } } })
+        : [];
+    for (const season of career.seasons) {
+        const playedFor = season.clubs ?? [];
+        const e = closed.find((e) => e.uuid === season.editionId);
+        if (e) {
+            const champion = finalPositions(
+                e,
+                participants.filter((t) => t.editionId === e.uuid),
+                games.filter((f) => f.editionId === e.uuid),
+            )[0];
+            if (champion && playedFor.includes(champion.uuid)) season.champion = champion.name;
+        }
+        season.clubs = playedFor.map((id) => participants.find((t) => t.uuid === id)?.name).filter((name): name is string => Boolean(name));
+    }
+    const sheet = await db.dreemyrp_sheets.findUnique({ where: { discordId } });
+    const member = await db.dreemyrp_members.findFirst({ where: { discordId, leftAt: null }, orderBy: { joinedAt: "desc" } });
+    const club = member ? await db.dreemyrp_clubs.findUnique({ where: { uuid: member.clubId } }) : null;
+    career.identity = {
+        name: sheet ? (sheetPlayerName(sheet.stats) ?? undefined) : undefined,
+        position: sheet?.position,
+        club: club?.name,
+        look: sheet ? parseSheetLook(sheet) : undefined,
+    };
+    return career;
 }
