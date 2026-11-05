@@ -12,26 +12,24 @@ import {
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { isAdminInteraction } from "../../security/authorization";
-import { DEFAULT_CONFIG, competitionError, formatLabel, type Destination, type StaffActor, type Zone } from "../../competitions/config";
+import { DEFAULT_CONFIG, competitionError, formatLabel, type StaffActor } from "../../competitions/config";
 import {
     addParticipant,
     bindEntitlement,
-    cancelLater,
-    closeEdition,
     configure,
-    confirmZones,
     createEdition,
-    nextPhase,
+    listNpcs,
     preview,
     publish,
     registerNpc,
     removeParticipant,
     reviewEntitlement,
-    restartFixture,
-    scheduleDate,
-    snapshot,
-} from "../../competitions/service";
-import { adjustPrize, staffResult } from "../../competitions/settlement";
+    saveZone,
+    setPrize,
+    setTieBreakOrder,
+} from "../../competitions/editionService";
+import { cancelLater, nextPhase, restartFixture, scheduleDate } from "../../competitions/calendarService";
+import { adjustPrizeFromText, closeEdition, staffResult } from "../../competitions/resultService";
 import { tablePayload } from "../../competitions/ui";
 const string = (s: SlashCommandSubcommandBuilder, name: string, description: string, required = true) =>
     s.addStringOption((o) =>
@@ -365,7 +363,7 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
             return i.editReply(`NPC cadastrado, sem orçamento: **${npc.name}** · \`npc:${npc.uuid}\`.`);
         }
         if (sub === "npcs") {
-            const npcs = await client.prisma.dreemycompetitions_npcs.findMany({ take: 30, orderBy: { name: "asc" } });
+            const npcs = await listNpcs(client.prisma);
             return i.editReply(
                 npcs
                     .map((n) => `${n.name} · \`npc:${n.uuid}\``)
@@ -405,58 +403,39 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
             return i.editReply("Regras atualizadas no rascunho. Confira a prévia em /admin → Gerenciar competições.");
         }
         if (sub === "faixa" || sub === "faixa-remover") {
-            const data = await snapshot(client.prisma, idValue, actor.guildId),
-                zoneId = str("faixa"),
-                zones = data.config.zones.filter((z) => z.id !== zoneId);
-            if (sub === "faixa") {
-                const old = data.config.zones.find((z) => z.id === zoneId)?.destination;
-                const dest = str("destino", false),
-                    kind = str("tipo", false) || old?.kind;
-                if (dest && !kind) throw new Error("Escolha o tipo do destino.");
-                const destination: Destination | undefined = i.options.getBoolean("sem-destino")
-                    ? undefined
-                    : dest || old
-                      ? {
-                            name: dest || old!.name,
-                            kind: kind as Destination["kind"],
-                            editionId: str("edicao-destino", false) || old?.editionId,
-                            phase:
-                                i.options.getInteger("fase-destino") === null ? old?.phase : String(i.options.getInteger("fase-destino")),
-                        }
-                      : undefined;
-                const z: Zone = {
-                    id: zoneId,
-                    name: str("nome"),
-                    color: str("cor"),
-                    from: i.options.getInteger("inicio", true),
-                    to: i.options.getInteger("fim", true),
-                    ...(destination ? { destination } : {}),
-                };
-                zones.push(z);
-            }
-            zones.sort((a, b) => a.from - b.from);
-            if (data.edition.status !== "draft" && i.options.getBoolean("confirmar"))
-                await confirmZones(client.prisma, actor, idValue, zones, str("motivo", false));
-            else await configure(client.prisma, actor, idValue, { zones });
+            const zoneId = str("faixa");
+            const phaseOption = i.options.getInteger("fase-destino");
+            const zone =
+                sub === "faixa"
+                    ? {
+                          name: str("nome"),
+                          color: str("cor"),
+                          from: i.options.getInteger("inicio", true),
+                          to: i.options.getInteger("fim", true),
+                          destination: {
+                              name: str("destino", false) || undefined,
+                              kind: str("tipo", false) || undefined,
+                              editionId: str("edicao-destino", false) || undefined,
+                              phase: phaseOption === null ? undefined : String(phaseOption),
+                          },
+                          clearDestination: i.options.getBoolean("sem-destino") === true,
+                      }
+                    : null;
+            await saveZone(client.prisma, actor, idValue, zoneId, zone, {
+                confirmed: i.options.getBoolean("confirmar") === true,
+                reason: str("motivo", false),
+            });
             return i.editReply("Faixas atualizadas. A tabela e a legenda usam os nomes/cores definidos.");
         }
         if (sub === "premio") {
-            const data = await snapshot(client.prisma, idValue, actor.guildId),
-                position = i.options.getInteger("posicao", true);
-            await configure(client.prisma, actor, idValue, {
-                prizes: [...data.config.prizes.filter((p) => p.position !== position), { position, amount: str("valor") }].sort(
-                    (a, b) => a.position - b.position,
-                ),
-            });
+            await setPrize(client.prisma, actor, idValue, i.options.getInteger("posicao", true), str("valor"));
             return i.editReply("Prêmio configurado. Confira o total antes de publicar/encerrar.");
         }
         if (sub === "desempate") {
             const order = str("ordem")
-                    .split(/[,\s]+/)
-                    .filter(Boolean),
-                data = await snapshot(client.prisma, idValue, actor.guildId);
-            if (order.some((id) => !data.teams.some((t) => t.uuid === id))) throw new Error("Use IDs dos participantes desta edição.");
-            await configure(client.prisma, actor, idValue, { tieBreakOrder: order });
+                .split(/[,\s]+/)
+                .filter(Boolean);
+            await setTieBreakOrder(client.prisma, actor, idValue, order);
             return i.editReply("Ordem da staff registrada para igualdade de todos os critérios.");
         }
         if (sub === "previa") {
@@ -559,8 +538,7 @@ export async function executeCompetitionAdmin(client: DreemyClient, i: Competiti
         }
         if (sub === "ajuste-premio") {
             confirmed();
-            if (!/^-?\d{1,15}$/.test(str("valor"))) throw new Error("Valor assinado inválido.");
-            await adjustPrize(client.prisma, actor, idValue, str("clube"), BigInt(str("valor")), str("motivo"), str("referencia"));
+            await adjustPrizeFromText(client.prisma, actor, idValue, str("clube"), str("valor"), str("motivo"), str("referencia"));
             return i.editReply("Ajuste especial registrado com referência única.");
         }
         throw new Error("Ação desconhecida.");

@@ -14,7 +14,8 @@ export async function liveForUser(
     if (!member) return null;
     const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: member.clubId }, orderBy: { updatedAt: "desc" } });
     if (!live) return null;
-    const state = parseState(live.state) as MatchState & { bridgeStreetId?: string };
+    const state = parseState(live.state);
+    if (!state) return null;
     if (state.bridgeStreetId) {
         const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
         const saved = row ? streetStateOf(row) : null;

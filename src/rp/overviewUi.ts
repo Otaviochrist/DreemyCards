@@ -22,6 +22,7 @@ import {
 } from "../ui/overviewPresentation";
 import { OVERVIEW_THEME } from "../ui/overviewTheme";
 import type { MatchEvent, MatchState } from "./types";
+import { readMatchState } from "./stateJson";
 
 export function overviewReference(kind: OverviewKind, id: string): string {
     return `Ref. ${createHash("sha256").update(`resumo:${kind}:${id}:v2`).digest("hex").slice(0, 12).toUpperCase()}`;
@@ -155,7 +156,7 @@ export async function handleOverview(client: DreemyClient, i: ButtonInteraction)
             kind === "street"
                 ? await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: id } })
                 : await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: id } });
-        const state = row?.state as MatchState | undefined;
+        const state = readMatchState(row?.state);
         if (!state || state.phase !== "ended" || !state.overview?.ready) throw new Error("Overview indisponível para esta partida.");
         const channelId = kind === "street" && row && "channelId" in row ? row.channelId : state.overviewContext?.channelId;
         const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;

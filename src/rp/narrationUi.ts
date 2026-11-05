@@ -15,7 +15,8 @@ import type DreemyClient from "../client";
 import { isAdminInteraction, isUserBlacklisted } from "../security/authorization";
 import { acceptNarrator, characterLabel, invitationNpcs, inviteNarrator, newNarration, replacePendingController } from "./narration";
 import { lobbyExpired, mutateStreetMatch, streetMatchById, type StreetMatchRow } from "./streetMatch";
-import type { NarrationState, StreetLobbyState, StreetMatchState, StreetSide } from "./types";
+import { readStreetRecord } from "./stateJson";
+import type { NarrationState, StreetMatchState, StreetSide } from "./types";
 
 export const NARRATION_PREFIX = "rp:narrate:";
 export function narrationButtons(uuid: string) {
@@ -29,7 +30,7 @@ export function narrationButtons(uuid: string) {
     );
 }
 function npcIds(row: StreetMatchRow, side: StreetSide): string[] {
-    const state = row.state as StreetMatchState | null;
+    const state = readStreetRecord(row.state, `street:${row.uuid}`);
     return (
         state?.npcRosters?.[side]?.map((s) => s.discordId) ??
         Array.from(
@@ -39,10 +40,10 @@ function npcIds(row: StreetMatchRow, side: StreetSide): string[] {
     );
 }
 function getNarration(row: StreetMatchRow): NarrationState {
-    return (row.state as StreetLobbyState | null)?.narration ?? newNarration(row.homePlayers, row.awayPlayers);
+    return readStreetRecord(row.state, `street:${row.uuid}`)?.narration ?? newNarration(row.homePlayers, row.awayPlayers);
 }
 function patch(row: StreetMatchRow, narration: NarrationState, sheets: SheetView[]) {
-    let state: object = { ...((row.state as object) ?? {}), narration };
+    let state: object = { ...(readStreetRecord(row.state, `street:${row.uuid}`) ?? {}), narration };
     if (row.status === "live") state = replacePendingController(withStreetBots(state as StreetMatchState, sheets));
     return { state: state as unknown as Prisma.InputJsonValue };
 }
@@ -53,7 +54,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
         const [op, uuid, sideValue, indexValue] = i.customId.slice(NARRATION_PREFIX.length).split(":");
         const row = await streetMatchById(client, uuid);
         if (!row || !["lobby", "live"].includes(row.status) || lobbyExpired(row)) throw new Error("Partida indisponível.");
-        const state = row.state as StreetMatchState | null;
+        const state = readStreetRecord(row.state, `street:${row.uuid}`);
         if (state?.phase === "ended") throw new Error("Esta partida já foi encerrada.");
         const sheets = state?.competition
             ? Object.values(state.competition.sheets)

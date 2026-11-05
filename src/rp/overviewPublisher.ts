@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
 import { overviewPayload, fillOverviewLabels, overviewReference, type OverviewKind } from "./overviewUi";
 import type { MatchState } from "./types";
+import { readMatchState } from "./stateJson";
 
 const json = (state: MatchState) => state as unknown as Prisma.InputJsonValue;
 const claimTtl = 5 * 60_000;
@@ -11,7 +12,7 @@ export async function publishOverview(client: DreemyClient, kind: OverviewKind, 
         kind === "street"
             ? await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: id } })
             : await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: id } });
-    const original = row?.state as MatchState | undefined;
+    const original = readMatchState(row?.state);
     if (!row || !original?.overview?.ready || original.phase !== "ended" || original.overview.publication === "sent") return false;
     if (original.overview.publicationFailed || (original.overview.publicationNextAt ?? 0) > Date.now()) return false;
     if (original.overview.publicationClaim && Date.now() - original.overview.publicationClaim.at < claimTtl) return false;
@@ -42,7 +43,7 @@ export async function publishOverview(client: DreemyClient, kind: OverviewKind, 
             kind === "street"
                 ? await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: id } })
                 : await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: id } });
-        const latest = current?.state as MatchState | undefined;
+        const latest = readMatchState(current?.state);
         if (!current || latest?.phase !== "ended" || latest.overview?.publicationClaim?.token !== token) return false;
         // Reconcile a prior successful send when the process died before saving its ID.
         let previous: { id: string } | undefined;
@@ -82,7 +83,7 @@ export async function publishOverview(client: DreemyClient, kind: OverviewKind, 
             kind === "street"
                 ? await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid: id } })
                 : await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: id } });
-        const latest = current?.state as MatchState | undefined;
+        const latest = readMatchState(current?.state);
         if (current && latest?.overview?.publicationClaim?.token === token) {
             const attempts = latest.overview.publicationAttempts ?? 1;
             latest.overview.publicationError = (error instanceof Error ? error.message : "Falha na publicação").slice(0, 300);

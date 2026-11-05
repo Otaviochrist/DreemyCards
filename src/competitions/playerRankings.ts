@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
 import type { MatchState, StreetMatchState, StreetSide } from "../rp/types";
 import { snapshot } from "./service";
+import { readMatchResult } from "./json";
+import { readStreetState } from "../rp/stateJson";
 
 export type PlayerStatistics = {
     version: 1;
@@ -120,7 +122,7 @@ export function aggregatePlayerRankings(
             continue;
         seen.add(game.uuid);
         const row = liveMap.get(game.uuid),
-            state = row?.state as StreetMatchState | undefined;
+            state = readStreetState(row?.state, `fixture:${game.uuid}`) ?? undefined;
         let stats: PlayerStatistics | undefined;
         if (game.status === "live") {
             if (
@@ -133,7 +135,7 @@ export function aggregatePlayerRankings(
             inProgress++;
         } else {
             const result = revisions.get(`${game.uuid}:${game.revision}`);
-            const raw = result?.result as { playerStatistics?: unknown; homeGoals?: number; awayGoals?: number } | undefined;
+            const raw = readMatchResult(result?.result, `fixture:${game.uuid}`);
             const score = { homeGoals: game.homeGoals ?? 0, awayGoals: game.awayGoals ?? 0 };
             if (raw?.homeGoals === game.homeGoals && raw?.awayGoals === game.awayGoals) {
                 if (Object.hasOwn(raw, "playerStatistics")) stats = readPlayerStatistics(raw.playerStatistics, score);
@@ -200,7 +202,7 @@ export async function competitionPlayerRankings(db: PrismaClient, editionId: str
                 (r) =>
                     r.actorId === "system" &&
                     r.reason === "Partida oficial disputada." &&
-                    !Object.hasOwn(r.result as object, "playerStatistics"),
+                    !Object.hasOwn(readMatchResult(r.result, `fixture:${r.fixtureId}`) ?? {}, "playerStatistics"),
             )
             .map((r) => r.fixtureId),
     );

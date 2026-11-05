@@ -4,7 +4,8 @@ import { financialTransaction, ledger, type Tx } from "../economy/wallet";
 import { XP_PER_MATCH, type RpSkillId } from "../config/rp";
 import { rollInjury } from "./engine";
 import { recordInjury } from "./matchOverview";
-import type { MatchState, StreetMatchState } from "./types";
+import { readMatchState, readStreetState } from "./stateJson";
+import type { MatchState } from "./types";
 
 const json = (state: MatchState) => state as unknown as Prisma.InputJsonValue;
 async function rewardPlayers(tx: Tx, fixtureId: string, players: string[], resting: string[], state: MatchState): Promise<void> {
@@ -42,7 +43,7 @@ async function rewardPlayers(tx: Tx, fixtureId: string, players: string[], resti
 export async function settleScheduledStreet(client: DreemyClient, uuid: string): Promise<void> {
     await financialTransaction(client.prisma, async (tx) => {
         const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid } });
-        const state = row?.state as StreetMatchState | undefined;
+        const state = readStreetState(row?.state, `street:${uuid}`);
         if (!row || !state?.clubFixture || state.phase !== "ended" || state.legacySettlement?.completed) return;
         const meta = state.clubFixture;
         const fixture = await tx.dreemyrp_fixtures.findUnique({ where: { uuid: meta.fixtureId } });
@@ -67,7 +68,7 @@ export async function settleScheduledStreet(client: DreemyClient, uuid: string):
 export async function settleLegacyMatch(client: DreemyClient, liveId: string): Promise<void> {
     await financialTransaction(client.prisma, async (tx) => {
         const live = await tx.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
-        const state = live?.state as MatchState | undefined;
+        const state = readMatchState(live?.state, `lives:${liveId}`);
         if (!live || !state || state.phase !== "ended" || state.legacySettlement?.completed || "clubFixture" in state) return;
         const fixture = await tx.dreemyrp_fixtures.findUnique({ where: { uuid: live.fixtureId } });
         if (!fixture) return;
@@ -108,7 +109,8 @@ export async function recoverMatchEffects(client: DreemyClient): Promise<void> {
     });
     for (const row of rows) {
         try {
-            const state = row.state as MatchState & { bridgeStreetId?: string };
+            const state = readMatchState(row.state, `lives:${row.uuid}`);
+            if (!state) continue;
             if (state.bridgeStreetId) await settleScheduledStreet(client, state.bridgeStreetId);
             else await settleLegacyMatch(client, row.uuid);
         } catch (error) {

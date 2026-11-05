@@ -7,7 +7,8 @@ import { XP_PER_MATCH, type RpSkillId } from "../config/rp";
 import { financialTransaction, ledger, type Tx } from "../economy/wallet";
 import { rollInjury } from "../rp/engine";
 import type { SheetView } from "../rp/types";
-import { json, requireStaff, type StaffActor } from "./config";
+import { configOf, json, requireStaff, type StaffActor } from "./config";
+import { readLineup, readMatchResult } from "./json";
 import { edition, queue } from "./service";
 
 export type LineupSide = {
@@ -39,8 +40,7 @@ export async function winnerFor(tx: Tx, f: Fixture, result: FixtureResult): Prom
         if (result.homePenalties !== undefined) throw new Error("Liga/grupos não usam pênaltis para resultado empatado.");
         return result.homeGoals > result.awayGoals ? f.homeId : result.awayGoals > result.homeGoals ? f.awayId : null;
     }
-    const cfg = e.config as { legs?: number };
-    if ((cfg.legs ?? 1) === 2 && f.leg === 1) {
+    if (configOf(e.config).legs === 2 && f.leg === 1) {
         if (result.homePenalties !== undefined) throw new Error("Primeiro jogo não tem disputa decisiva.");
         return null;
     }
@@ -73,7 +73,7 @@ export async function settleFixture(
 ) {
     validateResult(result);
     const winnerId = await winnerFor(tx, f, result),
-        lineup = f.lineup as FixtureLineup;
+        lineup = readLineup(f.lineup, `fixture:${f.uuid}`);
     const revision = f.revision + 1;
     let playerStatistics = result.wo ? unavailableStatistics() : freezePlayerStatistics(matchState, f.uuid, result);
     let playerActions = result.wo ? undefined : freezePlayerActions(matchState, f.uuid, lineup);
@@ -81,7 +81,7 @@ export async function settleFixture(
         const previous = await tx.dreemycompetitions_results.findUnique({
             where: { fixtureId_revision: { fixtureId: f.uuid, revision: f.revision } },
         });
-        const stored = previous?.result as { playerStatistics?: unknown; playerActions?: unknown } | undefined;
+        const stored = readMatchResult(previous?.result, `fixture:${f.uuid}:${f.revision}`);
         if (f.homeGoals === result.homeGoals && f.awayGoals === result.awayGoals)
             playerStatistics = readPlayerStatistics(stored?.playerStatistics, result) ?? playerStatistics;
         playerActions = readPlayerActions(stored?.playerActions) ?? playerActions;

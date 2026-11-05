@@ -6,7 +6,7 @@ import { WIZARD_PREFIX, handleCompetitionWizard } from "../controllers/competiti
 import { handlePlayerCompetitionPanel, PLAYER_PANEL_PREFIX } from "../competitions/playerPanel";
 import { announceRpRoll, handleRpRoll, RP_ROLL_PREFIX } from "../rp/rollFlow";
 import { COMPETITION_ADMIN_PREFIX, handleCompetitionAdminPanel } from "../controllers/competitionAdminPanel";
-import { Interaction } from "discord.js";
+import { Interaction, MessageFlags } from "discord.js";
 import DreemyClient from "../client";
 import { handleRegisterButton, handleRegisterModal } from "../components/registerComponents";
 import { MONEY_LOOK_BUTTON, MONEY_LOOK_MODAL, handleMoneyLookButton, handleMoneyLookModal } from "../controllers/moneyUi";
@@ -16,7 +16,7 @@ import { handleAdminButton, handleAdminModal } from "../controllers/adminFlow";
 import { ADMIN_MODAL_PREFIX } from "../controllers/adminUi";
 import { isUserBlacklisted } from "../security/authorization";
 import { checkRateLimit } from "../security/rateLimit.redis";
-import { MESSAGES, replyError } from "../ui/theme";
+import { MESSAGES, denyText, replyError } from "../ui/theme";
 import { handleStreetComponent } from "../commands/rp/amistosoCommand";
 import { COMPETITION_PREFIX, handleCompetitionButton } from "../competitions/ui";
 
@@ -24,13 +24,36 @@ function isExpiredInteractionError(error: unknown): boolean {
     return error instanceof Error && "code" in error && (error as { code?: number }).code === 10062;
 }
 
+/**
+ * Envia um aviso privado de erro respeitando o estado da interação.
+ * Em componentes/modais, após `deferUpdate`/`reply` o aviso vai por `followUp` efêmero, para não
+ * sobrescrever a mensagem pública do painel. Em slash commands mantém `replyError` (edita o reply adiado).
+ */
 async function safeReplyError(interaction: Interaction, message: string): Promise<void> {
-    if (!interaction.isRepliable() || (interaction.replied && !interaction.deferred)) return;
+    if (!interaction.isRepliable()) return;
     try {
+        if (interaction.isMessageComponent() || interaction.isModalSubmit()) {
+            const payload = { content: denyText(message), embeds: [], components: [], flags: MessageFlags.Ephemeral } as const;
+            if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
+            else await interaction.reply(payload);
+            return;
+        }
         await replyError(interaction, message);
     } catch (error) {
         if (!isExpiredInteractionError(error)) console.error("Erro ao enviar resposta de erro:", error);
     }
+}
+
+/** Identificação curta da interação para os logs de diagnóstico. */
+function describe(interaction: Interaction): Record<string, unknown> {
+    const customId = "customId" in interaction ? interaction.customId : undefined;
+    return {
+        type: interaction.type,
+        customId,
+        userId: interaction.user.id,
+        guildId: interaction.guildId,
+        channelId: interaction.channelId,
+    };
 }
 
 export default class InteractionCreateEvent {
@@ -99,6 +122,20 @@ export default class InteractionCreateEvent {
             return;
         }
 
+        try {
+            await this.routeComponent(interaction);
+        } catch (error) {
+            if (isExpiredInteractionError(error)) {
+                console.warn("[router] interação de componente expirada:", describe(interaction));
+                return;
+            }
+            console.error("[router] erro ao processar componente:", describe(interaction), error);
+            await safeReplyError(interaction, error instanceof MatchParticipationError ? error.message : MESSAGES.generic);
+        }
+    }
+
+    /** Roteamento de botões, menus e modais. Qualquer exceção é tratada por `execute`. */
+    private async routeComponent(interaction: Interaction): Promise<void> {
         if (interaction.isButton() && interaction.customId.startsWith(OVERVIEW_PREFIX)) {
             await handleOverview(this.client, interaction);
             return;
@@ -121,7 +158,8 @@ export default class InteractionCreateEvent {
             try {
                 await handleCompetitionButton(this.client, interaction);
             } catch (error) {
-                if (!isExpiredInteractionError(error)) console.error("Erro no painel de competição:", error);
+                if (isExpiredInteractionError(error)) return;
+                console.error("[router] erro no painel de competição:", describe(interaction), error);
                 await safeReplyError(interaction, MESSAGES.generic);
             }
             return;
@@ -160,7 +198,7 @@ export default class InteractionCreateEvent {
             if (await handleStreetComponent(this.client, interaction)) return;
         } catch (error) {
             if (isExpiredInteractionError(error)) return;
-            console.error("Erro no amistoso:", error);
+            console.error("[router] erro no amistoso:", describe(interaction), error);
             await safeReplyError(interaction, "Ocorreu um erro no amistoso.");
             return;
         }

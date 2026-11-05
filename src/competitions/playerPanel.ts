@@ -27,6 +27,7 @@ import { executeCompetitionPlayer } from "../commands/rp/campeonatoCommand";
 import { isUserBlacklisted } from "../security/authorization";
 import { announceCompetitionPenaltyRoll } from "../rp/rollFlow";
 import { activeHumans } from "../rp/streetRoster";
+import { readStreetState } from "../rp/stateJson";
 import type { StreetMatchState } from "../rp/types";
 import { competitionError, isPreseason, statusLabel } from "./config";
 import { snapshot } from "./service";
@@ -199,7 +200,7 @@ async function matchState(client: DreemyClient, s: Session): Promise<StreetMatch
     const data = await editionData(client, s);
     if (!data.games.some((g) => g.uuid === s.fixtureId)) throw new Error("Partida não encontrada nesta competição.");
     const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { competitionFixtureId: s.fixtureId! } });
-    const state = row?.state as StreetMatchState | null;
+    const state = readStreetState(row?.state, `fixture:${s.fixtureId}`);
     if (!state || state.competition?.guildId !== s.guildId || state.phase !== "penalties")
         throw new Error("A partida ainda não está em disputa de pênaltis.");
     return state;

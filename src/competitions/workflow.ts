@@ -8,6 +8,7 @@ import { simulateScore } from "./simulation";
 import { standings } from "./standings";
 import { SETUP_STEPS, isComplete, publicationProblems, roundBlockers, signature, workflowOf, type SetupStep } from "./workflowState";
 import { ensureClubBudget } from "../economy/clubs";
+import { readStreetRecord } from "../rp/stateJson";
 
 export type WizardAction =
     | { type: "adopt" | "publish" | "open" | "finish" | "close" | "reconcile" }
@@ -172,9 +173,10 @@ function validateAction(d: WizardData, action: WizardAction): string[] {
         if (!action.interrupt && !["scheduled", "lobby", "done", "wo"].includes(f.status)) throw new Error("Jogo indisponível.");
         if (!(action.type === "result" && action.special) && f.round > w.activeRound)
             throw new Error("Essa rodada ainda não foi liberada.");
+        const liveScore = readStreetRecord(d.lives.find((l) => l.competitionFixtureId === f.uuid)?.state, `fixture:${f.uuid}`);
         return [
             gameName(d, f.uuid),
-            `Placar anterior: ${f.status === "live" ? ((d.lives.find((l) => l.competitionFixtureId === f.uuid)?.state as { humanGoals?: number } | undefined)?.humanGoals ?? "—") : (f.homeGoals ?? "—")}–${f.status === "live" ? ((d.lives.find((l) => l.competitionFixtureId === f.uuid)?.state as { npcGoals?: number } | undefined)?.npcGoals ?? "—") : (f.awayGoals ?? "—")}.`,
+            `Placar anterior: ${f.status === "live" ? (liveScore?.humanGoals ?? "—") : (f.homeGoals ?? "—")}–${f.status === "live" ? (liveScore?.npcGoals ?? "—") : (f.awayGoals ?? "—")}.`,
             ...(action.type === "result"
                 ? [`Novo placar: ${action.result.homeGoals}–${action.result.awayGoals}${action.result.wo ? " · W.O." : ""}.`]
                 : []),

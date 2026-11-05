@@ -1,7 +1,7 @@
 import { financialTransaction } from "../economy/wallet";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { canControl, npcSide } from "./narration";
-import type { StreetLobbyState, StreetMatchState } from "./types";
+import { readStreetRecord, readStreetState } from "./stateJson";
 import type { StreetMatchRow } from "./streetMatch";
 
 export class MatchParticipationError extends Error {
@@ -15,14 +15,15 @@ export class MatchParticipationError extends Error {
 export const PARTICIPATION_LOBBY_MS = 10 * 60_000;
 /** A live match reserves its participants until it is explicitly ended, even after inactivity. */
 export function reservesPlayer(row: StreetMatchRow, userId: string, now = Date.now()): boolean {
-    const state = row.state as Partial<StreetMatchState & StreetLobbyState> | null;
+    const state = readStreetRecord(row.state, `street:${row.uuid}`);
     if (row.status === "live" && state?.phase === "ended") return false;
     if (row.status !== "live" && !(row.status === "lobby" && row.createdAt.getTime() > now - PARTICIPATION_LOBBY_MS)) return false;
     if (row.homePlayers.includes(userId) || row.awayPlayers.includes(userId)) return true;
     if (row.status === "lobby" && (row.challengedId === userId || userId in (state?.invited ?? {}))) return true;
+    const live = readStreetState(row.state, `street:${row.uuid}`);
     return Object.entries(state?.narration?.assignments ?? {}).some(([id, controller]) => {
         if (controller !== userId) return false;
-        if (state?.matchType === "street") return canControl(state as StreetMatchState, userId, id);
+        if (live) return canControl(live, userId, id);
         const side = npcSide(id);
         return (
             !!side &&
@@ -54,7 +55,7 @@ export async function blockingParticipation(
     const clubs = [...new Set(members.map((m) => m.clubId))];
     if (!clubs.length) return null;
     const ownMatch = excludeUuid ? await db.dreemyrp_street_matches.findUnique({ where: { uuid: excludeUuid } }) : null;
-    const ownFixture = excludeFixture ?? (ownMatch?.state as Partial<StreetMatchState> | null)?.clubFixture?.fixtureId;
+    const ownFixture = excludeFixture ?? readStreetRecord(ownMatch?.state)?.clubFixture?.fixtureId;
     const fixture = await db.dreemyrp_fixtures.findFirst({
         where: { clubId: { in: clubs }, status: "live", ...(ownFixture ? { uuid: { not: ownFixture } } : {}) },
     });

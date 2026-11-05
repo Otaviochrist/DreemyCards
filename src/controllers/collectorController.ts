@@ -43,10 +43,21 @@ function collect<T extends ComponentInteraction>(
     const handle: CollectorHandle = { stop: (reason) => collector.stop(reason) };
     let busy = false;
 
+    const context = (interaction: T) => ({
+        customId: interaction.customId,
+        userId: interaction.user.id,
+        messageId: options.message.id,
+        channelId: options.message.channelId,
+    });
+
     collector.on("collect", async (raw) => {
         const interaction = raw as T;
         if (!options.allowedUserIds.includes(interaction.user.id)) {
-            await interaction.reply({ content: denyText(MESSAGES.notYourButton), flags: MessageFlags.Ephemeral });
+            await interaction
+                .reply({ content: denyText(MESSAGES.notYourButton), flags: MessageFlags.Ephemeral })
+                .catch((error: unknown) =>
+                    console.error("[collector] falha ao avisar usuário não autorizado:", context(interaction), error),
+                );
             return;
         }
         try {
@@ -64,14 +75,16 @@ function collect<T extends ComponentInteraction>(
             if (!options.skipDefer) await interaction.deferUpdate();
             if (!options.multiple) collector.stop("collected");
             await options.onCollect(interaction, handle);
-        } catch {
-            console.error("[collector] falha ao processar componente");
+        } catch (error) {
+            console.error("[collector] falha ao processar componente:", context(interaction), error);
             try {
+                // Após deferUpdate a mensagem original é o painel público; o aviso vai por followUp efêmero.
                 const payload = { content: denyText(MESSAGES.generic), flags: MessageFlags.Ephemeral } as const;
                 if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
                 else await interaction.reply(payload);
-            } catch {
-                // A interação pode ter expirado; o erro original já foi registrado.
+            } catch (replyFailure) {
+                // A interação pode ter expirado; o erro original já foi registrado acima.
+                console.error("[collector] falha ao enviar aviso de erro:", context(interaction), replyFailure);
             }
         } finally {
             busy = false;
@@ -80,8 +93,12 @@ function collect<T extends ComponentInteraction>(
 
     collector.on("end", (collected, reason) => {
         if (!options.onEnd) return;
-        void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch(() => {
-            console.error("[collector] falha no onEnd");
+        void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch((error: unknown) => {
+            console.error(
+                "[collector] falha no onEnd:",
+                { reason, messageId: options.message.id, channelId: options.message.channelId },
+                error,
+            );
         });
     });
 

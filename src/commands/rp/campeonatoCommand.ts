@@ -2,7 +2,8 @@ import { MINIMA } from "../../config/rp";
 import { formatRpAction, rpActionEmbed } from "../../rp/actionUi";
 import { COMPETITION_TABLE_COLOR } from "../../controllers/competitionHelpUi";
 import { matchSheet } from "../../competitions/live";
-import type { StreetMatchState } from "../../rp/types";
+import { streetStateOf } from "../../rp/streetMatch";
+import { readLineup } from "../../competitions/json";
 import { competitionError, statusLabel, phaseLabel } from "../../competitions/config";
 import type { InteractionEditReplyOptions } from "discord.js";
 import DreemyClient from "../../client";
@@ -70,14 +71,14 @@ export async function executeCompetitionPlayer(client: DreemyClient, i: Competit
             const id = i.options.getString("jogo", true),
                 defend = i.options.getString("acao", true) === "save";
             const previous = await client.prisma.dreemyrp_street_matches.findUniqueOrThrow({ where: { competitionFixtureId: id } });
-            const before = previous.state as StreetMatchState;
+            const before = streetStateOf(previous);
             const text = await takePenalty(client.prisma, guild, i.user.id, id, defend);
             const row = await client.prisma.dreemyrp_street_matches.findUniqueOrThrow({ where: { competitionFixtureId: id } });
-            const after = row.state as StreetMatchState,
-                sheet = matchSheet(before, i.user.id);
+            const after = streetStateOf(row),
+                sheet = before ? matchSheet(before, i.user.id) : null;
             await advanceCompetition(client, row.uuid);
-            if (!sheet) return i.editReply(text);
-            const shootout = after.competition!.shootout!;
+            const shootout = after?.competition?.shootout;
+            if (!sheet || !before || !after || !shootout) return i.editReply(text);
             const pendingKeeper = shootout.pending ? keeper(after, shootout.pending.side === "home" ? "away" : "home") : null;
             const nextSide = shootout.kicks.length % 2 === 0 ? "home" : "away";
             const nextKicker =
@@ -116,8 +117,8 @@ export async function executeCompetitionPlayer(client: DreemyClient, i: Competit
                 data = await snapshot(client.prisma, f.editionId, guild);
             if (data.edition.status === "draft") throw new Error("Rascunho exclusivo da staff.");
             const match = await client.prisma.dreemyrp_street_matches.findUnique({ where: { competitionFixtureId: id } }),
-                state = match?.state as import("../../rp/types").StreetMatchState | null,
-                lineup = f.lineup as import("../../competitions/settlement").FixtureLineup;
+                state = match ? streetStateOf(match) : null,
+                lineup = readLineup(f.lineup, `fixture:${f.uuid}`);
             const shootout = state?.competition?.shootout,
                 side = shootout ? (shootout.kicks.length % 2 === 0 ? "home" : "away") : null,
                 next =

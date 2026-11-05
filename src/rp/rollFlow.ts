@@ -312,7 +312,7 @@ export async function announceCompetitionPenaltyRoll(
 ): Promise<void> {
     if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
     const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { competitionFixtureId: fixtureId } });
-    const state = row?.state as StreetMatchState | null;
+    const state = row ? streetStateOf(row) : null;
     if (!row || !state || state.competition?.guildId !== interaction.guildId || state.phase !== "penalties")
         throw new Error("Esta partida não está em disputa de pênaltis neste servidor.");
 

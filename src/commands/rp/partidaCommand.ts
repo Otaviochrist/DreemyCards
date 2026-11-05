@@ -15,6 +15,7 @@ import { liveForUser } from "../../rp/live";
 import { activeClubFor, clubRoster, getSheet } from "../../rp/store";
 import { sideInPossession, streetCanRepeatRotation } from "../../rp/streetEngine";
 import { sideOf, streetMatchById } from "../../rp/streetMatch";
+import { isStreetState, readMatchState } from "../../rp/stateJson";
 import { type MatchState, type StreetMatchState } from "../../rp/types";
 import { narrate, LINES } from "../../rp/templates";
 import { COLORS, replyError } from "../../ui/theme";
@@ -182,13 +183,13 @@ export default class extends Command {
             if (!row || !(await streetInGuild(client, row, interaction.guildId)))
                 return replyError(interaction, "A partida pertence a outro servidor.");
         }
-        if (current?.street) return this.streetStatus(client, interaction, current.liveId, current.state as StreetMatchState);
+        if (current?.street && isStreetState(current.state)) return this.streetStatus(client, interaction, current.liveId, current.state);
 
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Sem clube.");
         const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: pack.club.uuid } });
-        if (!live) return replyError(interaction, "Nenhum jogo ao vivo.");
-        const state = live.state as MatchState;
+        const state = readMatchState(live?.state, live ? `lives:${live.uuid}` : undefined);
+        if (!live || !state) return replyError(interaction, "Nenhum jogo ao vivo.");
         const roster = await clubRoster(client, pack.club.uuid);
         const sheets = await Promise.all(roster.map((member) => getSheet(client, member.discordId)));
         const injured = sheets

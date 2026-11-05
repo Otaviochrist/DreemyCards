@@ -2,7 +2,7 @@
 
 > Bot de Discord com **dois sistemas entrelaçados**: (1) economia de cartas de futebol (DreemyCards) e (2) roleplay de futebol ao vivo (DreemyChampions).
 > Idioma de usuário: **português (pt-BR)**. Este arquivo é o ponto de partida para qualquer IA trabalhar no repositório.
-> Última revisão: 2026-11-04 — identidade da ficha, sincronização de cargos e prévia de contratação. As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3, 6 e 12.
+> Última revisão: 2026-11-05 — refatoração em camadas (serviços de ficha, clube e competição), resiliência do router e blindagem dos JSON do Prisma (seção "Refatoração de arquitetura"). As seções de histórico abaixo registram checkpoints antigos; o inventário atual está nas seções 3, 6 e 12.
 
 ---
 
@@ -187,7 +187,8 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **⚠️ CRLF local × CI**: com `core.autocrlf=true` (Windows), o `npm run format:check` local acusa ~80 arquivos só por fim de linha (Prettier quer LF; o checkout do Windows escreve CRLF). No CI (Linux, LF) passa. **Não "corrija" o repositório rodando `prettier --write` por causa disso** — não há mudança de conteúdo (git enxerga o conteúdo idêntico após normalização).
 - **Textos**: todas as mensagens de usuário em pt-BR; erros de cena usam `replySceneError` (embed vermelho com "comando: `/...`") ou `replyError` (efêmero com ❌).
 - **Dinheiro**: sempre `BigInt` em banco/cálculo; `formatMoney` só para exibição.
-- **JSON do Prisma**: casts `as unknown as InputJsonValue`.
+- **JSON do Prisma — escrita**: casts `as unknown as InputJsonValue` (ou `json()` em `competitions/config.ts`).
+- **JSON do Prisma — leitura (obrigatório)**: proibido `as` direto em campo `Json` lido do banco (`row.state as MatchState`, `f.lineup as FixtureLineup`, `r.result as {...}` etc.). Use sempre um leitor de `src/competitions/json.ts` ou `src/rp/stateJson.ts`; campo novo ganha leitor próprio e teste em `tests/json-readers.test.ts`. Detalhes na seção "Refatoração de arquitetura".
 - **Imports** relativos (sem alias); comandos em `commands/<grupo>/<nome>Command.ts` (PascalCase + sufixo `Command`); eventos como classe com `execute()`; arquivos/pastas com `_` prefixo são ignorados pelos loaders.
 - **`replyError`/`replySuccess`/`replySceneError`** tratam deferred/replied — use-os em vez de `interaction.reply` manual para erros.
 - Cores de embed: `COLORS` (`theme.ts`); raridades: `RARITY_COLORS`.
@@ -203,7 +204,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 12. Testes e CI
 
-- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. Em 04/11/2026 `npm run check` aprovou 585 testes em 61 suítes. Em 03/11/2026 `npm test` aprovou 508 testes em 54 suítes (inclui `tests/career.test.ts`). A validação de 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
+- Jest 30 com ts-jest (`tsconfig.test.json`); o resultado de `npm run check` da entrega é a fonte do total de suítes e testes. Em 05/11/2026 (Node 24) typecheck, lint e `npm test` aprovaram 627 testes em 63 suítes, incluindo `tests/interaction-resilience.test.ts` e `tests/json-readers.test.ts`. Em 04/11/2026 `npm run check` aprovou 585 testes em 61 suítes. Em 03/11/2026 `npm test` aprovou 508 testes em 54 suítes (inclui `tests/career.test.ts`). A validação de 29/10/2026 aprovou 432 testes em 48 suítes. A auditoria inicial aprovava 408 testes em 43 suítes; foram acrescentadas regressões de PvE, entrega, concorrência legada, fila de gols e configuração de deploy.
 - Motor é **puro**: funções recebem `random: () => number` para testes determinísticos.
 - CI (`.github/workflows/ci.yml`): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `test`.
 
@@ -353,3 +354,52 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - A tabela `dreemyrp_role_sync` já foi aplicada ao banco de runtime usado nesta sessão após o erro P2021. Em outros bancos, use `npm run prisma:push` antes do build e reinício. Falhas de entrega preservam a pendência. A versão do registro protege contra a remoção de uma atualização posterior.
 - `/previa-contratacao` simula a contratação de jogador sem clube. Formulário e revisão privados. Proposta, contraproposta e desfecho usam uma mensagem pública no canal, com botões restritos a quem iniciou. Saldo, salário, duração de um ano, camisa e multa opcional são fictícios. O fluxo real de `/clube` continua com propostas privadas, contrato por temporada e sem contraproposta. Compra e empréstimo estão fora desta prévia.
 - A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.
+
+
+## Refatoração de arquitetura — 05/11/2026
+
+Regras que valem para qualquer mudança daqui em diante. Ativação: build e reinício; sem schema, sem `prisma:push`, sem `npm run deploy`, sem mudança visual no Discord.
+
+### Histórico dos passos
+
+1. **Ficha** — `src/rp/sheetService.ts`: `respecPrice`, `respecSheet` (débito da carteira e update da ficha na mesma `financialTransaction`). `fichaCommand.ts` não chama mais métodos Prisma.
+2. **Clube** — `src/rp/clubService.ts`: leituras do painel (`clubByName`, `vacantClubs`, `clubFinance`, `pendingOffersFor`) e mutações embrulhadas em `ServiceResult<T>` (`{ ok: true; data } | { ok: false; cause }`) sobre `src/economy/clubs.ts`. A regra financeira continua em `economy/clubs.ts`.
+3. **Competições** — fachadas `src/competitions/editionService.ts` (edição, faixas, prêmio, desempate; `resolveZoneDestination` puro), `calendarService.ts` (reexporta `service.ts`) e `resultService.ts` (`adjustPrizeFromText` valida o valor assinado). `campeonatoAdminCommand.ts` só despacha para elas.
+4. **Router** — `interactionCreate.ts` envolve todo o roteamento de componentes/modais num único `try/catch`; `safeReplyError` usa `followUp` efêmero quando o componente já foi adiado/respondido (não sobrescreve o painel público) e `replyError` em slash. Logs com `describe()` (`type`, `customId`, `userId`, `guildId`, `channelId`). `collectorController.ts` loga o erro real com `customId`, `userId`, `messageId`, `channelId`. Testes em `tests/interaction-resilience.test.ts`.
+5. **Blindagem de JSON** — leitores tipados em tempo de execução para todo campo `Json` lido do Prisma em `src/competitions/`, `src/rp/` e `src/commands/`; cerca de 45 casts substituídos. Testes em `tests/json-readers.test.ts`.
+
+### Camadas
+
+- `src/commands/*` adapta Discord: lê opções, chama serviço, monta embed/menu. Não chama `client.prisma.<modelo>.<método>` diretamente em comandos já refatorados (ficha, clube, campeonato-admin); passa `client.prisma` ao serviço.
+- Serviços (`rp/sheetService.ts`, `rp/clubService.ts`, `competitions/*Service.ts`, `economy/*`) recebem `PrismaClient | Tx`, nunca `Interaction`, e devolvem dado ou `ServiceResult`; textos de erro de regra ficam no serviço.
+- Movimento de dinheiro sempre dentro de `financialTransaction` (`Serializable`, retry de P2034/P2002), sem efeito Discord dentro da transação.
+- Handler de componente pode lançar: o router responde e registra. Não engolir exceção com `catch {}`; logue o erro e o contexto da interação.
+
+### Leitores de JSON (obrigatório)
+
+| Leitor | Local | Assinatura | Ausente / vazio | Corrompido ou legado |
+| --- | --- | --- | --- | --- |
+| `readWorkflow` | `src/competitions/json.ts` | `(value: unknown, context?) => Workflow` | `{}`/`null` → padrão (`confirmed: []`, contadores 0), sem aviso | campo inválido volta ao padrão com aviso; chaves desconhecidas preservadas |
+| `readLineup` | `src/competitions/json.ts` | `(value, context?) => FixtureLineup` | `{}`/`null` → `{}` sem aviso | lado sem `sheets` válidas descartado; lado só com fichas completado (`ready: false`, `captain: ""`, `players` das fichas) com aviso |
+| `readMatchResult` | `src/competitions/json.ts` | `(value, context?) => StoredFixtureResult \| null` | `null` | número/booleano inválido omitido com aviso; chaves `playerStatistics`/`playerActions` só existem se estavam no JSON (preserva `Object.hasOwn`) |
+| `readMatchState` | `src/rp/stateJson.ts` | `(value, context?) => MatchState \| null` | `null` sem aviso | campos centrais (`sector`, `humanGoals`, `npcGoals`, `half`, `possession`, `phase`) inválidos → `null` com aviso; `overview` corrompido é descartado e o resto preservado |
+| `readStreetState` | `src/rp/stateJson.ts` | `(value, context?) => StreetMatchState \| null` | lobby (sem `matchType`) → `null` sem aviso | elenco/capitães inválidos → `null` com aviso |
+| `readStreetRecord` | `src/rp/stateJson.ts` | `(value, context?) => StreetRecord \| null` | `null` | não-objeto → `null` com aviso; uso só para campos opcionais lidos com `?.` (lobby, convites, narração, guild) |
+| `readDiceState` | `src/rp/stateJson.ts` | `(value, context?) => DiceMap` | `undefined` → padrão d12 | atributo inválido volta ao padrão com aviso; `chuteColocado` legado fundido em `chute` |
+
+Aliases mantidos: `parseDice` e `parseState` (`rp/store.ts`), `workflowOf` (`competitions/workflowState.ts`), `streetStateOf(row)` (`rp/streetMatch.ts`, delega a `readStreetState`). `isStreetState(state)` é o type guard para estreitar `MatchState` em memória.
+
+### Contrato de resiliência para um leitor novo
+
+- Recebe `unknown` e um `context` opcional (`"fixture:<uuid>"`, `"street:<uuid>"`, `"lives:<uuid>"`); nunca lança.
+- Estado vazio normal do schema (`@default("{}")` ou coluna nullable) devolve o fallback sem aviso. Dado não-objeto, corrompido ou legado incompleto emite `warnJson(reader, motivo, context)` → `console.warn("[jsonReader] <leitor>: <motivo> (<context>)")`, deduplicado por processo (`src/functions/jsonGuards.ts`; `resetJsonWarnings()` nos testes).
+- Fallback: valor neutro que não libera efeito (rodada 0, `ready: false`, lado/estado ausente). Se não existe fallback seguro para o agregado inteiro (estado de partida), devolva `null` e trate no chamador com a mensagem de erro já existente.
+- Devolva a mesma referência quando o JSON é válido: chamadores mutam o estado e regravam com CAS (`updatedAt`/revisão).
+- `as` só dentro do leitor, depois do guard. Exceção aceita: estreitar em memória um valor já tipado (`ctx.state as StreetMatchState` em `rp/rollFlow.ts`, protegido por `"npcRosters" in`/`"homePlayers" in`).
+- Teste o leitor em `tests/json-readers.test.ts` com JSON válido, legado/parcial, corrompido e `null`/`undefined`.
+
+### Fora do escopo desta etapa
+
+- `configOf` (`competitions/config.ts`) ainda mescla com spread e cast; `validateConfig` só roda nas ações de staff.
+- `sheets.stats` (lido por `parseSheetLook` e pelos leitores de nacionalidade), `vantages`, `jogadores` e `functionalities` não foram revisados nesta etapa.
+- `src/config/economy.ts` já falhava em `prettier --check` no `HEAD`; não foi tocado.

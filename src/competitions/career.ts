@@ -7,6 +7,7 @@ import { emptyPlayerActions } from "../rp/matchOverview";
 import type { MatchState, PlayerActionStatistics, StreetSide } from "../rp/types";
 import { readPlayerStatistics } from "./playerRankings";
 import type { FixtureLineup } from "./settlement";
+import { readLineup, readMatchResult } from "./json";
 
 export type PlayerActions = { version: 1; players: Record<string, PlayerActionStatistics> };
 export type CareerLine = PlayerActionStatistics & {
@@ -106,14 +107,14 @@ export function aggregateCareer(
     const positions = new Map<string, Set<string>>();
     for (const fixture of fixtures) {
         if (fixture.homeId === fixture.awayId || fixture.homeGoals === null || fixture.awayGoals === null) continue;
-        const lineup = fixture.lineup as FixtureLineup | null;
-        const side: StreetSide | null = lineup?.home?.sheets.some((s) => s.discordId === discordId)
+        const lineup = readLineup(fixture.lineup, `fixture:${fixture.uuid}`);
+        const side: StreetSide | null = lineup.home?.sheets.some((s) => s.discordId === discordId)
             ? "home"
-            : lineup?.away?.sheets.some((s) => s.discordId === discordId)
+            : lineup.away?.sheets.some((s) => s.discordId === discordId)
               ? "away"
               : null;
-        if (!side) continue;
-        const sheet = lineup![side]!.sheets.find((s) => s.discordId === discordId)!;
+        const sheet = side ? lineup[side]?.sheets.find((s) => s.discordId === discordId) : undefined;
+        if (!side || !sheet) continue;
         const teamId = side === "home" ? fixture.homeId : fixture.awayId;
         clubs.set(fixture.editionId, (clubs.get(fixture.editionId) ?? new Set()).add(teamId));
         positions.set(fixture.editionId, (positions.get(fixture.editionId) ?? new Set()).add(sheet.position));
@@ -129,8 +130,7 @@ export function aggregateCareer(
             if (conceded === 0) line.cleanSheets = 1;
         }
         line.goalkeeper = sheet.position === "gk";
-        const raw = byRevision.get(`${fixture.uuid}:${fixture.revision}`) as
-            { homeGoals?: number; awayGoals?: number; playerStatistics?: unknown; playerActions?: unknown } | undefined;
+        const raw = readMatchResult(byRevision.get(`${fixture.uuid}:${fixture.revision}`), `fixture:${fixture.uuid}`);
         if (raw && raw.homeGoals === fixture.homeGoals && raw.awayGoals === fixture.awayGoals) {
             const goals = readPlayerStatistics(raw.playerStatistics, { homeGoals: fixture.homeGoals, awayGoals: fixture.awayGoals });
             const mine = goals?.players.find((p) => p.discordId === discordId);
@@ -183,7 +183,7 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
                 lineup: true,
             },
         })
-    ).filter((f) => lineupIds(f.lineup as FixtureLineup).has(discordId));
+    ).filter((f) => lineupIds(readLineup(f.lineup, `fixture:${f.uuid}`)).has(discordId));
     const results = fixtures.length
         ? await db.dreemycompetitions_results.findMany({
               where: { OR: fixtures.map((f) => ({ fixtureId: f.uuid, revision: f.revision })) },

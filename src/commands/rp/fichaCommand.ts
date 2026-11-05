@@ -11,9 +11,7 @@ import {
     type Message,
     type MessageComponentInteraction,
 } from "discord.js";
-import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { randomUUID } from "node:crypto";
-import { ensureWallet, financialTransaction, moveWallet } from "../../economy/wallet";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { collectButtons, collectSelect, collectUserSelect } from "../../controllers/collectorController";
@@ -23,7 +21,7 @@ import { NATIONALITIES, nationalityByCode, sheetNationality, type Nationality } 
 import { availableNationalityPayload, createNationalSheet, nationalityMenuIds, NationalityError } from "../../rp/nationality";
 import { playerCareer } from "../../competitions/career";
 import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
-import { RESPEC_BASE_PRICE, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
+import { RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
 import {
     FICHA_PAGE_COUNT,
     confirmRow,
@@ -47,7 +45,8 @@ import {
     trainingResultEmbed,
     type FichaHubAction,
 } from "../../rp/sheetUi";
-import { applyTrainPoint, getSheet, initialSheetProgress, resolveTraining } from "../../rp/store";
+import { applyTrainPoint, getSheet, resolveTraining } from "../../rp/store";
+import { respecSheet } from "../../rp/sheetService";
 import { replySceneError } from "../../ui/theme";
 
 type SheetIds = {
@@ -385,7 +384,7 @@ export default class extends Command {
                     });
                     return;
                 }
-                const done = await this.applyRespec(client, interaction.user.id);
+                const done = await respecSheet(client.prisma, interaction.user.id);
                 if (!done.ok) {
                     await button.followUp({
                         embeds: [trainErrorEmbed(done.cause)],
@@ -407,30 +406,6 @@ export default class extends Command {
             confirm: randomUUID(),
             cancel: randomUUID(),
         };
-    }
-
-    private async applyRespec(client: DreemyClient, discordId: string): Promise<{ ok: true } | { ok: false; cause: string }> {
-        return financialTransaction(client.prisma, async (tx) => {
-            const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId } });
-            if (!sheet) return { ok: false, cause: "Não há ficha neste Discord." } as const;
-            const progress = initialSheetProgress(sheet.position as RpPosition);
-            if (sheet.respecs >= 1) {
-                const price = RESPEC_BASE_PRICE * 2n ** BigInt(sheet.respecs - 1);
-                if ((await ensureWallet(tx, discordId)).balance < price) {
-                    return { ok: false, cause: "Saldo pessoal insuficiente para redistribuir." } as const;
-                }
-                await moveWallet(tx, discordId, -price, "sheet.respec", discordId);
-            }
-            await tx.dreemyrp_sheets.update({
-                where: { uuid: sheet.uuid },
-                data: {
-                    dice: progress.dice as unknown as InputJsonValue,
-                    trained: progress.trained,
-                    respecs: sheet.respecs + 1,
-                },
-            });
-            return { ok: true } as const;
-        });
     }
 
     private async replySheet(

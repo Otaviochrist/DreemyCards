@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
 import { goalPayload, goalReference, goalAttachmentName } from "./goalUi";
 import type { MatchEvent, MatchState } from "./types";
+import { readMatchState } from "./stateJson";
 
 type Kind = "street" | "legacy";
 const claimMs = 5 * 60_000;
@@ -30,7 +31,7 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
     let event: MatchEvent | undefined, token: string | undefined;
     try {
         const row = await read();
-        const state = row?.state as MatchState | undefined;
+        const state = readMatchState(row?.state);
         if (!row || !state?.overview || state.endedReason === "cancelled") return false;
         // Preserve goal order; later goals wait for the earliest pending notification.
         event = state.overview.events.find((e) => e.goalNotification?.status === "pending");
@@ -59,7 +60,7 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
             }
         }
         const current = await read(),
-            latest = current?.state as MatchState | undefined;
+            latest = readMatchState(current?.state);
         if (
             !current ||
             !latest?.overview?.events.find((e) => sameGoal(e, event!))?.goalNotification?.claim ||
@@ -76,7 +77,7 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
         // Other actions may have happened while uploading. Merge only publication metadata.
         for (let attempt = 0; attempt < 5; attempt++) {
             const current = await read(),
-                latest = current?.state as MatchState | undefined;
+                latest = readMatchState(current?.state);
             const currentEvent = latest?.overview?.events.find((e) => sameGoal(e, event!));
             if (!current || !latest?.overview || !currentEvent?.goalNotification) return true;
             if (currentEvent.goalNotification.status === "sent") return true;
@@ -92,7 +93,7 @@ export async function publishGoal(client: DreemyClient, kind: Kind, id: string):
         if (event && token)
             for (let attempt = 0; attempt < 3; attempt++) {
                 const current = await read(),
-                    latest = current?.state as MatchState | undefined;
+                    latest = readMatchState(current?.state);
                 const note = latest?.overview?.events.find((e) => sameGoal(e, event!))?.goalNotification;
                 if (!current || !latest?.overview || note?.claim?.token !== token) break;
                 note.error = (error instanceof Error ? error.message : "Falha na comemoração").slice(0, 250);
@@ -134,7 +135,8 @@ export async function processGoalQueue(client: DreemyClient, kind: Kind, budget 
                 : await client.prisma.dreemyrp_lives.findMany(args);
         if (!rows.length) return;
         for (const row of rows) {
-            if (!goalPublicationReady(row.state as MatchState)) continue;
+            const state = readMatchState(row.state, `${kind}:${row.uuid}`);
+            if (!state || !goalPublicationReady(state)) continue;
             await publishGoal(client, kind, row.uuid);
             if (++attempted >= budget) return;
         }

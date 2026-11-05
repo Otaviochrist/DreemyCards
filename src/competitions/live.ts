@@ -17,8 +17,10 @@ import { streetText } from "../rp/streetEngine";
 import { emptyDice, streetKickoffState, type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
 import { configOf, json } from "./config";
 import { edition, queue } from "./service";
-import { settleFixture, type FixtureLineup, type LineupSide } from "./settlement";
+import { settleFixture, type LineupSide } from "./settlement";
 import { progressShootout } from "./penalties";
+import { readLineup } from "./json";
+import { readStreetState } from "../rp/stateJson";
 
 export function npcSheet(side: StreetSide, index: number, strength: number): SheetView {
     return {
@@ -114,7 +116,7 @@ export async function setLineup(
                         ? "away"
                         : null;
             if (!side) throw new Error("Só o capitão atual ou a staff autorizada pode escalar.");
-            const lineup = f.lineup as FixtureLineup;
+            const lineup = readLineup(f.lineup, `fixture:${f.uuid}`);
             const selectedClub = participants.find((p) => p.uuid === (side === "home" ? f.homeId : f.awayId))?.clubId;
             if (
                 override?.staff &&
@@ -236,8 +238,8 @@ export async function advanceCompetition(client: DreemyClient, streetId: string)
             const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: streetId } });
             if (!row?.competitionFixtureId || row.status === "cancelled") return;
             const f = await tx.dreemycompetitions_fixtures.findUnique({ where: { uuid: row.competitionFixtureId } }),
-                state = row.state as StreetMatchState;
-            if (!f || ["done", "wo", "cancelled"].includes(f.status) || !state.competition) return;
+                state = readStreetState(row.state, `street:${row.uuid}`);
+            if (!f || ["done", "wo", "cancelled"].includes(f.status) || !state?.competition) return;
             Object.assign(state, withStreetBots(state, Object.values(state.competition.sheets)));
             let changed = false;
             const messages: string[] = [];

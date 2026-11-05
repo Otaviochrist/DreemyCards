@@ -3,6 +3,7 @@ import { selectedActor } from "./actorContext";
 import { canControl } from "./narration";
 import { characterSheet } from "./streetRoster";
 import { streetMatchById, streetStateOf, streetLiveId, streetInGuild } from "./streetMatch";
+import { isStreetState } from "./stateJson";
 import { isSentOff } from "./discipline";
 import { currentActionSample } from "./rollRandom";
 import { actionFromInteraction, formatRpAction, rpActionMessage, sampledActionTotal } from "./actionUi";
@@ -124,7 +125,7 @@ export async function requireLive(
     if (isSentOff(live.state, _interaction.user.id)) return { error: "Você foi expulso e não pode atuar nesta partida." };
     const row = await getSheet(client, _interaction.user.id);
     if (!live.street && row && row.injuryGames > 0) return { error: `Você está lesionado por mais ${row.injuryGames} jogo(s).` };
-    const frozen = live.street ? characterSheet(live.state as import("./types").StreetMatchState, _interaction.user.id) : null;
+    const frozen = live.street && isStreetState(live.state) ? characterSheet(live.state, _interaction.user.id) : null;
     return { sheet: frozen ?? sheet, ...live };
 }
 

@@ -4,9 +4,7 @@ import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { dreemyrp_sheets } from "@prisma/client";
 import type DreemyClient from "../client";
 import {
-    ATTR_DEFAULT,
     DIE_MAX_TRAINED,
-    DIE_MIN,
     POSITION_STARTING_TRAINING,
     RP_ATTRS,
     TRAINING_OUTCOME_CHANCES,
@@ -18,21 +16,10 @@ import {
 import type { DiceMap, MatchState, StreetMatchState } from "./types";
 import { emptyDice } from "./types";
 import { isStreetLiveId, rawStreetId, saveStreetState } from "./streetMatch";
+import { readDiceState, readMatchState } from "./stateJson";
 
 export function parseDice(json: unknown): DiceMap {
-    const base = emptyDice(ATTR_DEFAULT);
-    if (!json || typeof json !== "object") return base;
-    const raw = json as Record<string, unknown>;
-    for (const attr of RP_ATTRS) {
-        const value = Number(raw[attr]);
-        if (Number.isFinite(value)) base[attr] = Math.min(DIE_MAX_TRAINED, Math.max(DIE_MIN - 1, Math.floor(value)));
-    }
-    const legacyPlacedShot = Number(raw.chuteColocado);
-    if (Number.isFinite(legacyPlacedShot)) {
-        const normalizedLegacy = Math.min(DIE_MAX_TRAINED, Math.max(DIE_MIN - 1, Math.floor(legacyPlacedShot)));
-        base.chute = Math.max(base.chute, normalizedLegacy);
-    }
-    return base;
+    return readDiceState(json);
 }
 
 export function parseTrained(value: unknown): RpAttr[] {
@@ -119,9 +106,10 @@ export async function saveMatch(client: DreemyClient, liveId: string, state: Mat
     }
     for (let attempt = 0; attempt < 4; attempt++) {
         const current = await client.prisma.dreemyrp_lives.findUnique({ where: { uuid: liveId } });
-        if (!current || gameFingerprint(current.state as MatchState) !== gameFingerprint(before))
+        const stored = current ? readMatchState(current.state, `lives:${liveId}`) : null;
+        if (!current || !stored || gameFingerprint(stored) !== gameFingerprint(before))
             throw new Error("O jogo mudou enquanto o lance era preparado. Confira o status e envie o comando novamente.");
-        const merged = preservePublication(state, current.state as MatchState);
+        const merged = preservePublication(state, stored);
         const saved = await client.prisma.dreemyrp_lives.updateMany({
             where: { uuid: liveId, updatedAt: current.updatedAt },
             data: { state: merged as unknown as InputJsonValue },
@@ -131,8 +119,8 @@ export async function saveMatch(client: DreemyClient, liveId: string, state: Mat
     throw new Error("Muitas atualizações ao mesmo tempo. Confira o status e envie o comando novamente.");
 }
 
-export function parseState(json: unknown): MatchState {
-    return json as MatchState;
+export function parseState(json: unknown): MatchState | null {
+    return readMatchState(json);
 }
 
 export function isTrained(trained: string[], attr: RpAttr): boolean {

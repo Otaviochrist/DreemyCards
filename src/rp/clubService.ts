@@ -1,0 +1,131 @@
+import type { PrismaClient } from "@prisma/client";
+import { SERIE_A_CLUBS } from "../config/serieA";
+import { acceptOffer, changeOwner, claimClub, ensureClubBudget, leaveClub, proposeContract, rejectOffer } from "../economy/clubs";
+import { financialTransaction } from "../economy/wallet";
+
+export type ClubRef = { uuid: string; name: string; ownerId: string };
+export type ServiceResult<T = void> = { ok: true; data: T } | { ok: false; cause: string };
+
+export type ClubFinance = {
+    budget: Awaited<ReturnType<typeof ensureClubBudget>>;
+    contracts: Awaited<ReturnType<PrismaClient["dreemyeconomy_contracts"]["findMany"]>>;
+    committed: bigint;
+    season: Awaited<ReturnType<PrismaClient["dreemyeconomy_seasons"]["findUnique"]>>;
+    activeBonus: bigint;
+    pendingBonus: bigint;
+    /** Últimos 8 lançamentos do clube; só preenchido quando `details` é verdadeiro. */
+    ledger: Awaited<ReturnType<PrismaClient["dreemyeconomy_ledger"]["findMany"]>>;
+};
+
+export type PendingOffer = Awaited<ReturnType<typeof pendingOffersFor>>[number];
+
+function causeOf(error: unknown): string {
+    return error instanceof Error ? error.message : "Não foi possível concluir a ação.";
+}
+
+async function attempt<T>(task: () => Promise<T>): Promise<ServiceResult<T>> {
+    try {
+        return { ok: true, data: await task() };
+    } catch (error) {
+        return { ok: false, cause: causeOf(error) };
+    }
+}
+
+// ---------- leitura ----------
+
+export async function clubByName(db: PrismaClient, name: string): Promise<ClubRef | null> {
+    return db.dreemyrp_clubs.findUnique({ where: { name }, select: { uuid: true, name: true, ownerId: true } });
+}
+
+/** Clubes da Série A ainda sem dono, na ordem da configuração. */
+export async function vacantClubs(db: PrismaClient): Promise<string[]> {
+    const taken = await db.dreemyrp_clubs.findMany({ where: { ownerId: { not: "" } }, select: { name: true } });
+    const busy = new Set(taken.map((c) => c.name));
+    return SERIE_A_CLUBS.filter((name) => !busy.has(name));
+}
+
+/** Dados financeiros do clube para o painel. Garante a existência do orçamento. */
+export async function clubFinance(db: PrismaClient, club: ClubRef, details: boolean): Promise<ClubFinance> {
+    const budget = await financialTransaction(db, (tx) => ensureClubBudget(tx, club.name));
+    const contracts = await db.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, endedAt: null } });
+    const committed = contracts.reduce((sum, c) => sum + c.weeklySalary, 0n);
+    const season = await db.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } });
+    const awards = await db.dreemyeconomy_salary_awards.findMany({
+        where: { clubName: club.name, status: { in: ["active", "pending"] } },
+    });
+    const activeBonus = awards.filter((a) => a.status === "active").reduce((sum, a) => sum + a.amount, 0n);
+    const pendingBonus = awards.filter((a) => a.status === "pending").reduce((sum, a) => sum + a.amount, 0n);
+    const ledger = details
+        ? await db.dreemyeconomy_ledger.findMany({
+              where: { account: `club:${club.name}` },
+              orderBy: { createdAt: "desc" },
+              take: 8,
+          })
+        : [];
+    return { budget, contracts, committed, season, activeBonus, pendingBonus, ledger };
+}
+
+/** Propostas pendentes em que o usuário é jogador, proponente ou dono do clube vendedor. */
+export async function pendingOffersFor(db: PrismaClient, userId: string) {
+    const owned = await db.dreemyrp_clubs.findMany({ where: { ownerId: userId }, select: { uuid: true } });
+    return db.dreemyeconomy_offers.findMany({
+        where: {
+            status: "pending",
+            expiresAt: { gt: new Date() },
+            OR: [{ discordId: userId }, { proposedBy: userId }, { sellerClubId: { in: owned.map((c) => c.uuid) } }],
+        },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+    });
+}
+
+// ---------- mutação ----------
+
+/** Assume um clube vago e devolve o registro atualizado. */
+export function claimVacantClub(db: PrismaClient, userId: string, name: string, guildId?: string | null): Promise<ServiceResult<ClubRef>> {
+    return attempt(async () => {
+        await claimClub(db, userId, name, guildId);
+        return db.dreemyrp_clubs.findUniqueOrThrow({ where: { name }, select: { uuid: true, name: true, ownerId: true } });
+    });
+}
+
+export function proposeOffer(db: PrismaClient, userId: string, targetId: string, weeklySalary: bigint, fee?: bigint) {
+    return attempt(() => proposeContract(db, userId, targetId, weeklySalary, fee));
+}
+
+/** Aceita a proposta; devolve o aviso de desfecho produzido pela economia. */
+export function acceptPendingOffer(
+    db: PrismaClient,
+    userId: string,
+    offerId: string,
+    guildId: string | null,
+    syncRoles: (discordId: string) => Promise<boolean>,
+): Promise<ServiceResult<string>> {
+    return attempt(() => acceptOffer(db, userId, offerId, guildId, syncRoles));
+}
+
+export function rejectPendingOffer(db: PrismaClient, userId: string, offerId: string): Promise<ServiceResult<void>> {
+    return attempt(async () => {
+        await rejectOffer(db, userId, offerId);
+    });
+}
+
+/** Dono libera um jogador do próprio clube. */
+export function releasePlayer(db: PrismaClient, ownerId: string, playerId: string, guildId: string | null): Promise<ServiceResult<void>> {
+    return attempt(async () => {
+        await leaveClub(db, ownerId, playerId, guildId);
+    });
+}
+
+/** O próprio usuário sai do clube. */
+export function leaveOwnClub(db: PrismaClient, userId: string, guildId: string | null): Promise<ServiceResult<void>> {
+    return attempt(async () => {
+        await leaveClub(db, userId, undefined, guildId);
+    });
+}
+
+export function transferOwnership(db: PrismaClient, ownerId: string, newOwnerId: string): Promise<ServiceResult<void>> {
+    return attempt(async () => {
+        await changeOwner(db, ownerId, newOwnerId);
+    });
+}

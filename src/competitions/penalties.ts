@@ -11,6 +11,7 @@ import { MINIMA } from "../config/rp";
 import { financialTransaction } from "../economy/wallet";
 import { dieFor, onNaturalPosition, skillBonus, totalRoll } from "../rp/dice";
 import { type SheetView, type StreetMatchState, type StreetSide } from "../rp/types";
+import { readStreetState } from "../rp/stateJson";
 import { json } from "./config";
 import { edition, queue } from "./service";
 
@@ -102,9 +103,9 @@ export async function penaltyOrder(db: PrismaClient, guildId: string, actorId: s
         const f = await tx.dreemycompetitions_fixtures.findUniqueOrThrow({ where: { uuid: fixtureId } });
         await edition(tx, f.editionId, guildId);
         const row = await tx.dreemyrp_street_matches.findUniqueOrThrow({ where: { competitionFixtureId: fixtureId } }),
-            state = row.state as StreetMatchState,
-            shootout = state.competition?.shootout;
-        if (state.phase !== "penalties" || !shootout || shootout.kicks.length || shootout.pending)
+            state = readStreetState(row.state, `street:${row.uuid}`),
+            shootout = state?.competition?.shootout;
+        if (!state || state.phase !== "penalties" || !shootout || shootout.kicks.length || shootout.pending)
             throw new Error("Ordem só pode mudar antes da primeira cobrança.");
         const side: StreetSide | null = state.homeCaptain === actorId ? "home" : state.awayCaptain === actorId ? "away" : null;
         if (!side) throw new Error("Só o capitão congelado na escalação confirma a ordem.");
@@ -127,9 +128,9 @@ export async function takePenalty(db: PrismaClient, guildId: string, actorId: st
         const f = await tx.dreemycompetitions_fixtures.findUniqueOrThrow({ where: { uuid: fixtureId } });
         await edition(tx, f.editionId, guildId);
         const row = await tx.dreemyrp_street_matches.findUniqueOrThrow({ where: { competitionFixtureId: fixtureId } }),
-            state = row.state as StreetMatchState,
-            shootout = state.competition?.shootout;
-        if (state.phase !== "penalties" || !shootout || !shootout.ready.home || !shootout.ready.away)
+            state = readStreetState(row.state, `street:${row.uuid}`),
+            shootout = state?.competition?.shootout;
+        if (!state || state.phase !== "penalties" || !shootout || !shootout.ready.home || !shootout.ready.away)
             throw new Error("Aguarde ambos os capitães confirmarem a ordem.");
         const characterId = actingId(actorId);
         if (characterId !== actorId && !canControl(state, actorId, characterId)) throw new Error("Este NPC não está sob seu controle.");

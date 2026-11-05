@@ -2,6 +2,7 @@ import type { dreemyrp_street_matches, Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
 import { financialTransaction } from "../economy/wallet";
 import { assertFreeForMatch, blockingParticipation, reservesPlayer } from "./participation";
+import { readStreetRecord, readStreetState } from "./stateJson";
 import type { StreetLobbyState, StreetMatchState, StreetSide } from "./types";
 
 export type StreetMatchRow = dreemyrp_street_matches;
@@ -39,8 +40,10 @@ export async function mutateStreetMatch(
             if (!row || row.status !== status) return { ok: false as const, error: "Este amistoso não está mais disponível." };
             const patch = apply(row);
             if (typeof patch === "string") return { ok: false as const, error: patch };
-            const previous = (row.state as Partial<StreetMatchState> | null)?.narration?.assignments ?? {};
-            const next = (patch.state as Partial<StreetMatchState> | undefined)?.narration?.assignments ?? previous;
+            const stored = readStreetRecord(row.state, `street:${uuid}`);
+            const patched = readStreetRecord(patch.state);
+            const previous = stored?.narration?.assignments ?? {};
+            const next = patched?.narration?.assignments ?? previous;
             const newNarrators = Object.entries(next)
                 .filter(([npc, controller]) => previous[npc] !== controller)
                 .map(([, controller]) => controller);
@@ -51,11 +54,8 @@ export async function mutateStreetMatch(
                           ...(Array.isArray(patch.awayPlayers) ? patch.awayPlayers : row.awayPlayers),
                       ]
                     : [];
-            const oldInvited = (row.state as Partial<StreetLobbyState> | null)?.invited ?? {};
-            const newInvited =
-                status === "lobby"
-                    ? Object.keys((patch.state as Partial<StreetLobbyState> | undefined)?.invited ?? {}).filter((id) => !(id in oldInvited))
-                    : [];
+            const oldInvited = stored?.invited ?? {};
+            const newInvited = status === "lobby" ? Object.keys(patched?.invited ?? {}).filter((id) => !(id in oldInvited)) : [];
             if (players.length || newNarrators.length || newInvited.length)
                 await assertFreeForMatch(tx, [...players, ...newNarrators, ...newInvited], uuid);
             const changed = await tx.dreemyrp_street_matches.updateMany({ where: { uuid, status, updatedAt: row.updatedAt }, data: patch });
@@ -65,7 +65,7 @@ export async function mutateStreetMatch(
         if (!result) continue;
         if (!result.ok) return result;
         const { previous: row, patch } = result;
-        if ((row.state as Partial<StreetMatchState> | null)?.clubFixture && patch.status === "done") {
+        if (readStreetRecord(row.state, `street:${uuid}`)?.clubFixture && patch.status === "done") {
             const { settleScheduledStreet } = await import("./settlement");
             await settleScheduledStreet(client, uuid);
         }
@@ -115,7 +115,7 @@ export function lobbyExpired(row: StreetMatchRow, now = Date.now()): boolean {
 }
 
 export function lobbyState(row: StreetMatchRow): StreetLobbyState {
-    const state = row.state as Partial<StreetLobbyState> | null;
+    const state = readStreetRecord(row.state, `street:${row.uuid}`);
     return {
         ready: state?.ready ?? { home: false, away: false },
         invited: state?.invited ?? {},
@@ -126,8 +126,7 @@ export function lobbyState(row: StreetMatchRow): StreetLobbyState {
 }
 
 export function streetStateOf(row: StreetMatchRow): StreetMatchState | null {
-    const state = row.state as StreetMatchState | null;
-    return state && state.matchType === "street" ? state : null;
+    return readStreetState(row.state, `street:${row.uuid}`);
 }
 
 export async function saveStreetState(client: DreemyClient, uuid: string, state: StreetMatchState): Promise<void> {
@@ -170,7 +169,7 @@ export function sideOf(row: Pick<StreetMatchRow, "homePlayers" | "awayPlayers">,
 /** Older rows derive their guild from the original channel; fail closed if unavailable. */
 export async function streetInGuild(client: DreemyClient, row: StreetMatchRow, guildId: string | null): Promise<boolean> {
     if (!guildId) return false;
-    const state = row.state as Partial<StreetMatchState> | null;
+    const state = readStreetRecord(row.state, `street:${row.uuid}`);
     const expected = state?.guildId ?? state?.competition?.guildId ?? state?.overviewContext?.guildId;
     if (expected) return expected === guildId;
     if (!row.channelId) return false;

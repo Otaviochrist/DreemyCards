@@ -6,20 +6,10 @@ import type {
 } from "@prisma/client";
 import { configOf, validateConfig } from "./config";
 import { SERIE_A_CLUBS } from "../config/serieA";
+import { SETUP_STEPS, readWorkflow } from "./json";
 
-export const SETUP_STEPS = ["clubes", "regras", "vagas", "premios"] as const;
-export type SetupStep = (typeof SETUP_STEPS)[number];
-export type Workflow = {
-    version?: 1;
-    confirmed: SetupStep[];
-    activeRound: number;
-    closedRound: number;
-    revision: number;
-    finalOrder?: string[];
-};
-export function workflowOf(value: unknown): Workflow {
-    return { confirmed: [], activeRound: 0, closedRound: 0, revision: 0, ...(value as Partial<Workflow> | null) };
-}
+export { SETUP_STEPS, type SetupStep, type Workflow } from "./json";
+export const workflowOf = readWorkflow;
 export function signature(value: unknown): string {
     return createHash("sha256")
         .update(JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? item.toString() : item)))

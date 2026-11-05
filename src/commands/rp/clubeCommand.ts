@@ -23,8 +23,22 @@ import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { CLUB_HUMANS_MAX } from "../../config/rp";
 import { SERIE_A_CLUBS } from "../../config/serieA";
-import { acceptOffer, changeOwner, claimClub, ensureClubBudget, leaveClub, proposeContract, rejectOffer } from "../../economy/clubs";
-import { financialTransaction } from "../../economy/wallet";
+import {
+    acceptPendingOffer,
+    claimVacantClub,
+    clubByName,
+    clubFinance,
+    leaveOwnClub,
+    pendingOffersFor,
+    proposeOffer,
+    rejectPendingOffer,
+    releasePlayer,
+    transferOwnership,
+    vacantClubs,
+    type ClubRef,
+    type PendingOffer,
+    type ServiceResult,
+} from "../../rp/clubService";
 import { activeClubFor, clubRoster } from "../../rp/store";
 import { isAdminInteraction, isUserBlacklisted } from "../../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
@@ -61,11 +75,17 @@ const ACTIONS = [
 ] as const;
 
 type Action = (typeof ACTIONS)[number]["value"];
-type Club = { uuid: string; name: string; ownerId: string };
+type Club = ClubRef;
 type Reply = string | EmbedBuilder | { embeds: EmbedBuilder[]; files: AttachmentBuilder[] };
 
 function errorText(error: unknown): string {
     return error instanceof Error ? error.message : "Não foi possível concluir a ação.";
+}
+
+/** Converte um resultado do serviço em valor ou lança a causa, para fluxos que já tratam erro via `done`. */
+function unwrap<T>(result: ServiceResult<T>): T {
+    if (!result.ok) throw new Error(result.cause);
+    return result.data;
 }
 
 function parseAmount(raw: string, max: number, label: string): bigint {
@@ -162,15 +182,7 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
         embed.setAuthor({ name: club.name, iconURL: crest.url });
         files.push(crest.file);
     }
-    const budget = await financialTransaction(client.prisma, (tx) => ensureClubBudget(tx, club.name));
-    const contracts = await client.prisma.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, endedAt: null } });
-    const committed = contracts.reduce((sum, c) => sum + c.weeklySalary, 0n);
-    const season = await client.prisma.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } });
-    const awards = await client.prisma.dreemyeconomy_salary_awards.findMany({
-        where: { clubName: club.name, status: { in: ["active", "pending"] } },
-    });
-    const activeBonus = awards.filter((a) => a.status === "active").reduce((sum, a) => sum + a.amount, 0n);
-    const pendingBonus = awards.filter((a) => a.status === "pending").reduce((sum, a) => sum + a.amount, 0n);
+    const { budget, contracts, committed, season, activeBonus, pendingBonus, ledger } = await clubFinance(client.prisma, club, details);
     const lines = [
         quote(`Transferências: **${formatMoney(budget.transferBalance)}**`),
         quote(`Teto semanal: **${formatMoney(budget.weeklyWageCap)}**`),
@@ -189,14 +201,9 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
                 ? contracts.map((c) => quote(`<@${c.discordId}> · **${formatMoney(c.weeklySalary)}**/semana`))
                 : [quote("Nenhum contrato vigente.")]),
         );
-        const entries = await client.prisma.dreemyeconomy_ledger.findMany({
-            where: { account: `club:${club.name}` },
-            orderBy: { createdAt: "desc" },
-            take: 8,
-        });
         lines.push("", quote("Últimos lançamentos:"));
         lines.push(
-            ...entries.map((e) =>
+            ...ledger.map((e) =>
                 quote(
                     `${LEDGER_LABELS[e.kind] ?? "Lançamento"} · **${formatMoney(e.amount)}** · ${e.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
                 ),
@@ -209,20 +216,7 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
     return { embeds: [embed], files };
 }
 
-async function pendingOffers(client: DreemyClient, userId: string) {
-    const owned = await client.prisma.dreemyrp_clubs.findMany({ where: { ownerId: userId }, select: { uuid: true } });
-    return client.prisma.dreemyeconomy_offers.findMany({
-        where: {
-            status: "pending",
-            expiresAt: { gt: new Date() },
-            OR: [{ discordId: userId }, { proposedBy: userId }, { sellerClubId: { in: owned.map((c) => c.uuid) } }],
-        },
-        orderBy: { createdAt: "desc" },
-        take: 25,
-    });
-}
-
-type Offer = Awaited<ReturnType<typeof pendingOffers>>[number];
+type Offer = PendingOffer;
 
 function offerLine(o: Offer) {
     const kind = o.kind === "transfer" ? "Transferência" : "Contrato";
@@ -325,9 +319,7 @@ export default class extends Command {
             return direct(async () => clubEmbed(client, own), false);
         }
         if (action === "assumir") {
-            const taken = await client.prisma.dreemyrp_clubs.findMany({ where: { ownerId: { not: "" } }, select: { name: true } });
-            const busy = new Set(taken.map((c) => c.name));
-            const vacant = SERIE_A_CLUBS.filter((name) => !busy.has(name));
+            const vacant = await vacantClubs(client.prisma);
             if (!vacant.length) return direct(async () => "Todos os clubes da Série A já têm dono.");
             await select.deferReply({ flags: MessageFlags.Ephemeral });
             await render().catch(() => undefined);
@@ -377,16 +369,14 @@ export default class extends Command {
                         claimCollector.stop("cancel");
                         await select.editReply({ content: "Nenhum clube assumido.", embeds: [], attachments: [], components: [] });
                     } else {
-                        try {
-                            await claimClub(client.prisma, userId, chosen, select.guildId);
-                        } catch (error) {
-                            await select.editReply(preview(`> ${denyText(errorText(error))}`));
+                        const claimed = await claimVacantClub(client.prisma, userId, chosen, select.guildId);
+                        if (!claimed.ok) {
+                            await select.editReply(preview(`> ${denyText(claimed.cause)}`));
                             return;
                         }
                         claimCollector.stop("claimed");
                         const rolesSynced = await syncPlayerRoles(client, select.guildId, userId);
-                        const club = await client.prisma.dreemyrp_clubs.findUniqueOrThrow({ where: { name: chosen } });
-                        const reply = await clubEmbed(client, club, `Você assumiu ${chosen}`);
+                        const reply = await clubEmbed(client, claimed.data, `Você assumiu ${chosen}`);
                         reply.embeds[0]!.addFields({
                             name: "Próximo passo",
                             value:
@@ -423,7 +413,7 @@ export default class extends Command {
             if (!submit) return;
             const name = submit.fields.getStringSelectValues("escolha")[0]!;
             return done(submit, async () => {
-                const club = await client.prisma.dreemyrp_clubs.findUnique({ where: { name } });
+                const club = await clubByName(client.prisma, name);
                 if (!club) throw new Error("Esse clube ainda não foi assumido.");
                 return financeEmbed(client, club, userId, true);
             });
@@ -439,7 +429,7 @@ export default class extends Command {
                 const target = submit.fields.getSelectedUsers("usuario", true).first()!;
                 const salary = parseAmount(submit.fields.getTextInputValue("salario"), SALARY_MAX, "o salário");
                 const fee = transfer ? parseAmount(submit.fields.getTextInputValue("valor"), FEE_MAX, "a taxa") : undefined;
-                const offer = await proposeContract(client.prisma, userId, target.id, salary, fee);
+                const offer = unwrap(await proposeOffer(client.prisma, userId, target.id, salary, fee));
                 return `Proposta \`${offer.uuid}\` criada, válida por 72h.\nSalário: **${formatMoney(offer.weeklySalary)}/semana**. Taxa: **${formatMoney(offer.fee)}**.\nO jogador ${offer.kind === "transfer" ? "e o dono vendedor aceitam" : "aceita"} em **/clube → Propostas**. Nenhum valor foi cobrado ainda.`;
             });
         }
@@ -450,7 +440,7 @@ export default class extends Command {
             let chosen: string | null = null;
             let notice = "";
             const view = async () => {
-                const offers = await pendingOffers(client, userId);
+                const offers = await pendingOffersFor(client.prisma, userId);
                 if (!offers.length) return { content: `${notice}\nNenhuma proposta pendente.`.trim(), embeds: [], components: [] };
                 if (!chosen || !offers.some((o) => o.uuid === chosen)) chosen = offers[0]!.uuid;
                 const choices = await offerChoices(client, offers);
@@ -493,17 +483,14 @@ export default class extends Command {
                         chosen = component.values[0] ?? chosen;
                         notice = "";
                     } else if (chosen) {
-                        try {
-                            if (component.customId.endsWith(":accept"))
-                                notice = await acceptOffer(client.prisma, userId, chosen, select.guildId, (id) =>
-                                    syncPlayerRoles(client, select.guildId, id),
-                                );
-                            else {
-                                await rejectOffer(client.prisma, userId, chosen);
-                                notice = "Proposta encerrada sem cobrança.";
-                            }
-                        } catch (error) {
-                            notice = denyText(errorText(error));
+                        if (component.customId.endsWith(":accept")) {
+                            const accepted = await acceptPendingOffer(client.prisma, userId, chosen, select.guildId, (id) =>
+                                syncPlayerRoles(client, select.guildId, id),
+                            );
+                            notice = accepted.ok ? accepted.data : denyText(accepted.cause);
+                        } else {
+                            const rejected = await rejectPendingOffer(client.prisma, userId, chosen);
+                            notice = rejected.ok ? "Proposta encerrada sem cobrança." : denyText(rejected.cause);
                         }
                     }
                     await select.editReply(await view());
@@ -523,11 +510,11 @@ export default class extends Command {
             return done(submit, async () => {
                 const target = submit.fields.getSelectedUsers("usuario", true).first()!;
                 if (release) {
-                    await leaveClub(client.prisma, userId, target.id, select.guildId);
+                    unwrap(await releasePlayer(client.prisma, userId, target.id, select.guildId));
                     const synced = await syncPlayerRoles(client, select.guildId, target.id);
                     return "Vínculo encerrado. Não haverá novos salários deste contrato." + (synced ? "" : ` ${ROLES_PENDING}`);
                 }
-                await changeOwner(client.prisma, userId, target.id);
+                unwrap(await transferOwnership(client.prisma, userId, target.id));
                 return "Gestão transferida. Saldos e teto salarial continuam pertencendo ao clube.";
             });
         }
@@ -551,8 +538,12 @@ export default class extends Command {
                 return;
             }
             await click.deferUpdate();
+            const left = await leaveOwnClub(client.prisma, userId, select.guildId);
+            if (!left.ok) {
+                await select.editReply({ content: denyText(left.cause), components: [] });
+                return;
+            }
             try {
-                await leaveClub(client.prisma, userId, undefined, select.guildId);
                 const synced = await syncPlayerRoles(client, select.guildId, userId);
                 await select.editReply({
                     content: "Vínculo encerrado. Não haverá novos salários deste contrato." + (synced ? "" : ` ${ROLES_PENDING}`),
