@@ -493,3 +493,21 @@ export function createSkillStepEmbed(): EmbedBuilder {
             `${skills.join("\n")}\n\n*A vantagem da posição já ocupa 1 dos 3 espaços de treino. Escolha uma habilidade no menu abaixo.*`,
         );
 }
+
+export function creationRollPayload(kind: "promise" | "fintas", description: string, components: ReturnType<typeof confirmRow>[]) {
+    const title = kind === "promise" ? "Sorteio de Promessa" : "Rolagem de Fintas";
+    const filename = kind === "promise" ? "ficha-promise.png" : "ficha-fintas.png";
+    return {
+        content: "",
+        embeds: [
+            new EmbedBuilder()
+                .setTitle(`_〟◜﹕${title} ₍ 電 ₎._`)
+                .setColor(0x40536f)
+                .setDescription(description)
+                .setImage(`attachment://${filename}`),
+        ],
+        components,
+        files: [new AttachmentBuilder(path.join(process.cwd(), "assets", "position-banners", filename), { name: filename })],
+        attachments: [],
+    };
+}

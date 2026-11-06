@@ -25,10 +25,8 @@ import { closeSeason, ensureClubBudget, grantClub, openSeason, setTransferWindow
 import { financialTransaction, ledger, moveWallet } from "../economy/wallet";
 import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
-import { NPC_DEFAULT_CONST, starsFromCreationRoll } from "../config/rp";
-import { rollDie } from "../rp/dice";
+import { NPC_DEFAULT_CONST } from "../config/rp";
 import { parseDice, parseTrained } from "../rp/store";
-import { emptyDice } from "../rp/types";
 import { audit } from "../security/audit";
 import { isAdminInteraction, isDiscordSnowflake } from "../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, okText } from "../ui/theme";
@@ -141,9 +139,13 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
                 return;
             }
             const archive = action === "ficha_encerrar";
-            const activeSheet = archive
-                ? await client.prisma.dreemyrp_sheets.findUnique({ where: { discordId: targetId }, select: { uuid: true, skillId: true } })
-                : null;
+            const activeSheet =
+                action !== "partida_resetar"
+                    ? await client.prisma.dreemyrp_sheets.findUnique({
+                          where: { discordId: targetId },
+                          select: { uuid: true, skillId: true },
+                      })
+                    : null;
             if (archive && !activeSheet?.skillId) {
                 await interaction.reply({ content: denyText("Nenhum personagem ativo para encerrar."), flags: MessageFlags.Ephemeral });
                 return;
@@ -157,7 +159,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const question =
                 action === "partida_resetar"
                     ? `Apagar ${target === "all" ? "todo o histórico de partidas" : `o histórico de <@${target}>`}?`
-                    : `${archive ? "Arquivar a ficha sem possibilidade de reativação" : "Resetar a ficha"} de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
+                    : `${archive ? "Arquivar a ficha sem possibilidade de reativação" : "Apagar a ficha para refazer o cadastro do zero"} de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
             await interaction.reply({
                 content: `⚠️ **Confirma?** ${question}`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
@@ -557,11 +559,10 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         }
 
         if (action.kind === "sheetReset") {
-            const fintas = starsFromCreationRoll(rollDie(12));
             const reset = await financialTransaction(client.prisma, async (tx) => {
                 const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
-                if (!sheet || (action.archive && (sheet.uuid !== action.sheetId || !sheet.skillId))) return null;
-                if (action.archive) {
+                if (!sheet || sheet.uuid !== action.sheetId || (action.archive && !sheet.skillId)) return null;
+                if (sheet.skillId) {
                     await assertFreeForMatch(tx, [action.targetId]);
                     const lobbies = await tx.dreemycompetitions_fixtures.findMany({
                         where: { status: "lobby", readyDeadline: { gt: new Date() } },
@@ -573,11 +574,15 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                             throw new MatchParticipationError(action.targetId);
                     }
                 }
-                await tx.dreemyrp_promise_rolls.upsert({
-                    where: { discordId: action.targetId },
-                    create: { discordId: action.targetId, used: true },
-                    update: { used: true },
-                });
+                if (action.archive) {
+                    await tx.dreemyrp_promise_rolls.upsert({
+                        where: { discordId: action.targetId },
+                        create: { discordId: action.targetId, used: true },
+                        update: { used: true },
+                    });
+                } else {
+                    await tx.dreemyrp_promise_rolls.deleteMany({ where: { discordId: action.targetId } });
+                }
 
                 await tx.dreemyeconomy_contracts.updateMany({
                     where: { discordId: action.targetId, endedAt: null },
@@ -685,49 +690,14 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
                 const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
                 // Reset clears progression and appearance, while the chosen identity remains permanent.
-                const identityKeys = new Set([
-                    "playerName",
-                    "playerGender",
-                    "nationality",
-                    "nationalityGuildId",
-                    "nationalityRolePending",
-                    "nationalityRoleDeliveryId",
-                    "nationalityRoleDeliveryState",
-                ]);
-                const identity =
-                    sheet.stats && typeof sheet.stats === "object" && !Array.isArray(sheet.stats)
-                        ? Object.fromEntries(Object.entries(sheet.stats).filter(([key]) => identityKeys.has(key)))
-                        : {};
                 if (action.archive) {
                     await tx.dreemyrp_sheet_archive.create({
                         data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: JSON.parse(JSON.stringify(sheet)) },
                     });
-                    await tx.dreemyrp_sheets.delete({ where: { uuid: sheet.uuid } });
-                    await queuePlayerRoles(tx, interaction.guildId, action.targetId, true);
-                    return { before, next: null, sheet, clubEffect, successorContractEnded };
                 }
-                const next = await tx.dreemyrp_sheets.update({
-                    where: { uuid: sheet.uuid },
-                    data: {
-                        position: "mc",
-                        dice: emptyDice() as unknown as InputJsonValue,
-                        fintas,
-                        skillId: null,
-                        trained: [],
-                        xp: 0,
-                        xpDay: "",
-                        xpToday: 0,
-                        lastOfficialAt: null,
-                        injuryGames: 0,
-                        respecs: 0,
-                        promiseFaces: [],
-                        promiseDiscounts: 0,
-                        officialStreak: 0,
-                        stats: identity as InputJsonValue,
-                    },
-                });
-                await queuePlayerRoles(tx, interaction.guildId, action.targetId);
-                return { before, next, sheet, clubEffect, successorContractEnded };
+                await tx.dreemyrp_sheets.delete({ where: { uuid: sheet.uuid } });
+                await queuePlayerRoles(tx, interaction.guildId, action.targetId, true);
+                return { before, sheet, clubEffect, successorContractEnded };
             });
             if (!reset) {
                 await interaction.editReply({ content: denyText("Sem ficha."), components: [] });
@@ -746,15 +716,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         fintas: reset.sheet.fintas,
                     },
                     sheetId: reset.sheet.uuid,
-                    after: reset.next
-                        ? {
-                              position: reset.next.position,
-                              skillId: reset.next.skillId,
-                              trained: reset.next.trained,
-                              xp: reset.next.xp,
-                              fintas: reset.next.fintas,
-                          }
-                        : null,
+                    after: null,
                     clubEffect: reset.clubEffect,
                     successorContractEnded: reset.successorContractEnded,
                 },
@@ -775,10 +737,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         `> *Antes: ${reset.before}.*`,
                         ...(action.archive
                             ? ["> *A ficha anterior só pode ser consultada pela staff.*"]
-                            : [
-                                  "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
-                                  "> *Use `/ficha` para escolher posição e habilidade novamente.*",
-                              ]),
+                            : ["> *Use `/ficha` → **Criar ficha** para refazer o cadastro completo.*"]),
                         `> *Clube: ${clubMessage}.*`,
                         ...(rolesSynced ? [] : [ROLES_PENDING]),
                         ...(reset.successorContractEnded
@@ -816,7 +775,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         await interaction.editReply({
             content: denyText(
                 error instanceof MatchParticipationError
-                    ? "Encerre a participação em partida ou lobby antes de arquivar a ficha."
+                    ? "Encerre a participação em partida ou lobby antes de resetar ou arquivar a ficha."
                     : MESSAGES.generic,
             ),
             embeds: [],

@@ -1,3 +1,5 @@
+import type { PrismaClient } from "@prisma/client";
+import { rollDie } from "./dice";
 import { DIE_MAX_TRAINED, RP_ATTRS, TRAINABLE_SLOTS, XP_PER_ROLL_UPGRADE, type RpAttr } from "../config/rp";
 import type { DiceMap } from "./types";
 
@@ -34,4 +36,12 @@ export function allocatePromise(progress: { dice: DiceMap; trained: RpAttr[] }, 
 
 export function trainingCost(discounts = 0): number {
     return discounts > 0 ? PROMISE_XP_COST : XP_PER_ROLL_UPGRADE;
+}
+
+export function getOrCreatePromiseRoll(db: Pick<PrismaClient, "dreemyrp_promise_rolls">, discordId: string) {
+    return db.dreemyrp_promise_rolls.upsert({
+        where: { discordId },
+        create: { discordId, roll: rollDie(12) },
+        update: { discordId },
+    });
 }
