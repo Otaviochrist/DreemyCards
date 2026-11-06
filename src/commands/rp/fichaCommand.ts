@@ -9,6 +9,8 @@ import {
     ChatInputCommandInteraction,
     MessageFlags,
     type Message,
+    type ModalMessageModalSubmitInteraction,
+    type StringSelectMenuInteraction,
     type MessageComponentInteraction,
 } from "discord.js";
 import { randomUUID } from "node:crypto";
@@ -21,7 +23,7 @@ import { NATIONALITIES, nationalityByCode, sheetNationality, type Nationality } 
 import { availableNationalityPayload, createNationalSheet, nationalityMenuIds, NationalityError } from "../../rp/nationality";
 import { playerCareer } from "../../competitions/career";
 import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
-import { RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
+import { RP_ATTR_LABEL, RP_ATTRS, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
 import {
     FICHA_PAGE_COUNT,
     confirmRow,
@@ -46,6 +48,7 @@ import {
     type FichaHubAction,
 } from "../../rp/sheetUi";
 import { applyTrainPoint, getSheet, resolveTraining } from "../../rp/store";
+import { PromiseAllocationRequired } from "../../rp/promise";
 import { respecSheet } from "../../rp/sheetService";
 import { replySceneError } from "../../ui/theme";
 
@@ -126,6 +129,74 @@ export default class extends Command {
         let pendingPosition: RpPosition | null = null;
         let positionIndex = 0;
         let leftHub = false;
+
+        const allocationId = randomUUID();
+        let allocation: { kind: "create"; skill: string } | { kind: "respec"; sheetId: string; faces: string[] } | undefined;
+        const finishCreation = async (
+            source: StringSelectMenuInteraction | ModalMessageModalSubmitInteraction,
+            skill: string,
+            faces?: string[],
+        ) => {
+            if (!pendingPosition || !pendingName || !pendingGender || (needsNationality && !pendingCountry)) {
+                await source.followUp({
+                    content: "Escolhe a posição de novo em `/ficha`.",
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            try {
+                const result = await createNationalSheet(client.prisma, interaction.guild, pendingCountry, {
+                    discordId: interaction.user.id,
+                    name: pendingName,
+                    gender: pendingGender,
+                    position: pendingPosition,
+                    skillId: skill,
+                    promiseFaces: faces,
+                });
+                const rolesSynced = await syncPlayerRoles(client, interaction.guildId, interaction.user.id);
+                leftHub = true;
+                await this.replySheet(client, source, interaction.user.id, message, true);
+                if (result.rolled && !faces)
+                    await source.followUp({
+                        content: `🎲 Sorteio de Promessa: **${result.rolled}** no d12. Promessa sai com 11 ou 12.`,
+                        flags: MessageFlags.Ephemeral,
+                    });
+                if (!rolesSynced) await source.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
+                if (result.rolePending)
+                    await source.followUp({
+                        content:
+                            "Sua ficha e nacionalidade foram salvas, mas o cargo ficou pendente. Procure a staff para conferir as permissões e a posição dos cargos do bot.",
+                        flags: MessageFlags.Ephemeral,
+                    });
+            } catch (error) {
+                if (error instanceof PromiseAllocationRequired) {
+                    allocation = { kind: "create", skill };
+                    await source.editReply({
+                        content: `🎲 Você tirou **${error.roll}** no d12 e ganhou **Promessa**! Distribua três faces, respeitando os três slots de treino e o atributo da posição.`,
+                        embeds: [],
+                        files: [],
+                        attachments: [],
+                        components: [confirmRow(allocationId, ids.respecCancel, "Distribuir faces")],
+                    });
+                    return;
+                }
+                if (!(error instanceof NationalityError)) throw error;
+                await source.followUp({ content: error.message, flags: MessageFlags.Ephemeral });
+                if (
+                    error.chooseAgain &&
+                    interaction.guild &&
+                    needsNationality &&
+                    !sheetNationality((await getSheet(client, interaction.user.id))?.stats)
+                ) {
+                    pendingCountry = null;
+                    pendingPosition = null;
+                    await source.editReply({
+                        content: "",
+                        ...(await availableNationalityPayload(interaction.guild, interaction.user.id, nationalityIds)),
+                    });
+                }
+            }
+        };
 
         collectSelect({
             client,
@@ -267,7 +338,7 @@ export default class extends Command {
                             return;
                         }
                         await select.followUp({
-                            embeds: [trainingResultEmbed(result.outcome, result.sheet.xp)],
+                            embeds: [trainingResultEmbed(result.outcome, result.sheet.xp, result.sheet.promiseDiscounts)],
                             files: [fichaTrainingResultBannerAttachment()],
                         });
                         return;
@@ -285,9 +356,16 @@ export default class extends Command {
                         return this.replySheet(client, select, interaction.user.id, message, false, true);
                     }
                     if (action === "redistribuir") {
+                        const sheet = await getSheet(client, interaction.user.id);
+                        allocation = sheet?.promiseFaces?.length
+                            ? { kind: "respec", sheetId: sheet.uuid, faces: sheet.promiseFaces }
+                            : undefined;
                         await select.editReply({
-                            embeds: [resetAttributeEmbed()],
-                            components: [confirmRow(ids.respecConfirm, ids.respecCancel, "Confirmar redistribuir")],
+                            content: allocation ? "Escolha novamente onde aplicar as três faces de Promessa." : "",
+                            embeds: [resetAttributeEmbed(Boolean(allocation))],
+                            components: [
+                                confirmRow(allocation ? allocationId : ids.respecConfirm, ids.respecCancel, "Confirmar redistribuir"),
+                            ],
                             files: [fichaResetBannerAttachment()],
                             attachments: [],
                         });
@@ -296,51 +374,71 @@ export default class extends Command {
                 }
                 if (select.customId === ids.skillId) {
                     await select.deferUpdate();
-                    if (!pendingPosition || !pendingName || !pendingGender || (needsNationality && !pendingCountry)) {
-                        await select.followUp({
-                            content: "Escolhe a posição de novo em `/ficha`.",
-                            flags: MessageFlags.Ephemeral,
-                        });
-                        return;
-                    }
-                    try {
-                        const result = await createNationalSheet(client.prisma, interaction.guild, pendingCountry, {
-                            discordId: interaction.user.id,
-                            name: pendingName,
-                            gender: pendingGender,
-                            position: pendingPosition,
-                            skillId: select.values[0],
-                        });
-                        const rolesSynced = await syncPlayerRoles(client, interaction.guildId, interaction.user.id);
-                        leftHub = true;
-                        await this.replySheet(client, select, interaction.user.id, message, true);
-                        if (!rolesSynced) await select.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
-                        if (result.rolePending)
-                            await select.followUp({
-                                content:
-                                    "Sua ficha e nacionalidade foram salvas, mas o cargo ficou pendente. Procure a staff para conferir as permissões e a posição dos cargos do bot.",
-                                flags: MessageFlags.Ephemeral,
-                            });
-                    } catch (error) {
-                        if (!(error instanceof NationalityError)) throw error;
-                        await select.followUp({ content: error.message, flags: MessageFlags.Ephemeral });
-                        if (
-                            error.chooseAgain &&
-                            interaction.guild &&
-                            needsNationality &&
-                            !sheetNationality((await getSheet(client, interaction.user.id))?.stats)
-                        ) {
-                            pendingCountry = null;
-                            pendingPosition = null;
-                            await select.editReply(
-                                await availableNationalityPayload(interaction.guild, interaction.user.id, nationalityIds),
-                            );
-                        }
-                    }
+                    await finishCreation(select, select.values[0]);
                 }
             },
             onEnd: async () => {
                 if (!leftHub) await message.edit({ components: [] }).catch(() => undefined);
+            },
+        });
+
+        collectButtons({
+            client,
+            message,
+            allowedUserIds: [interaction.user.id],
+            customIds: [allocationId],
+            skipDefer: true,
+            time: 180_000,
+            multiple: true,
+            onCollect: async (button) => {
+                const request = allocation;
+                if (!request || leftHub) {
+                    await button.deferUpdate();
+                    return;
+                }
+                const modalId = randomUUID();
+                await button.showModal(
+                    new ModalBuilder()
+                        .setCustomId(modalId)
+                        .setTitle("Faces de Promessa")
+                        .addLabelComponents(
+                            [0, 1, 2].map((index) =>
+                                new LabelBuilder().setLabel(`Face ${index + 1}`).setStringSelectMenuComponent(
+                                    new StringSelectMenuBuilder()
+                                        .setCustomId(`face${index}`)
+                                        .setRequired(true)
+                                        .addOptions(
+                                            RP_ATTRS.map((attr) => ({
+                                                label: RP_ATTR_LABEL[attr],
+                                                value: attr,
+                                                default: request.kind === "respec" && request.faces[index] === attr,
+                                            })),
+                                        ),
+                                ),
+                            ),
+                        ),
+                );
+                const submitted = await button
+                    .awaitModalSubmit({
+                        time: 60_000,
+                        filter: (modal) => modal.customId === modalId && modal.user.id === interaction.user.id,
+                    })
+                    .catch(() => null);
+                if (!submitted?.isFromMessage()) return;
+                await submitted.deferUpdate();
+                if (leftHub || allocation !== request) return;
+                const faces = [0, 1, 2].map((index) => submitted.fields.getStringSelectValues(`face${index}`)[0] ?? "");
+                if (request.kind === "create") {
+                    await finishCreation(submitted, request.skill, faces);
+                    return;
+                }
+                const result = await respecSheet(client.prisma, interaction.user.id, faces, request.sheetId);
+                if (!result.ok) {
+                    await submitted.followUp({ content: result.cause, flags: MessageFlags.Ephemeral });
+                    return;
+                }
+                leftHub = true;
+                await this.replySheet(client, submitted, interaction.user.id, message);
             },
         });
 
@@ -375,10 +473,12 @@ export default class extends Command {
                     return;
                 }
                 if (button.customId === ids.respecCancel) {
+                    allocation = undefined;
                     const sheet = await getSheet(client, interaction.user.id);
                     await button.editReply({
-                        embeds: [sheetHubEmbed(Boolean(sheet), false, sheet)],
-                        components: [sheetHubSelect(ids.hubId, Boolean(sheet))],
+                        content: "",
+                        embeds: [sheetHubEmbed(Boolean(sheet), Boolean(sheet && !sheet.skillId), sheet)],
+                        components: [sheetHubSelect(ids.hubId, Boolean(sheet), Boolean(sheet && !sheet.skillId))],
                         files: [fichaHubBannerAttachment()],
                         attachments: [],
                     });
@@ -410,7 +510,7 @@ export default class extends Command {
 
     private async replySheet(
         client: DreemyClient,
-        interaction: ChatInputCommandInteraction | MessageComponentInteraction,
+        interaction: ChatInputCommandInteraction | MessageComponentInteraction | ModalMessageModalSubmitInteraction,
         discordId: string,
         message?: Message,
         showNextStep = false,
@@ -436,7 +536,7 @@ export default class extends Command {
         const canTrain = interaction.user.id === discordId;
         const payload = sheetPayload(client, user, sheet, sheetIds, 0, canTrain, canTrain, showNextStep, showTrainingPrompt);
         const body = { embeds: payload.embeds, files: payload.files, components: payload.components };
-        const editBody = { ...body, attachments: [] };
+        const editBody = { ...body, content: "", attachments: [] };
         const sent =
             message ??
             (interaction.deferred || interaction.replied
@@ -531,7 +631,7 @@ export default class extends Command {
 
     private bindSheet(
         client: DreemyClient,
-        interaction: ChatInputCommandInteraction | MessageComponentInteraction,
+        interaction: ChatInputCommandInteraction | MessageComponentInteraction | ModalMessageModalSubmitInteraction,
         message: Message,
         ids: SheetIds,
         canTrain: boolean,

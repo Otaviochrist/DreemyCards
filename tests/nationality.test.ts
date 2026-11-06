@@ -45,6 +45,7 @@ function scenario(count: number, alreadyHasRole = false) {
     const tx = {
         dreemyrp_role_sync: { upsert: jest.fn() },
         $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+        dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 5, used: false }), update: jest.fn() },
         dreemyrp_sheets: {
             findUnique: jest.fn().mockResolvedValue(null),
             findMany: jest.fn().mockResolvedValue([]),
@@ -227,4 +228,28 @@ it("leaves an uncertain delivery reserved when Discord's response is lost", asyn
     s.member.roles.add.mockRejectedValueOnce(new Error("network disconnected"));
     await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: true });
     expect(s.rawDb.$executeRaw.mock.calls[0]).toContain("uncertain");
+});
+
+it("commits the promise draw before allocation and consumes it only on successful creation", async () => {
+    const s = scenario(0);
+    s.tx.dreemyrp_promise_rolls.upsert.mockResolvedValue({ roll: 11, used: false });
+    await expect(createNationalSheet(s.db, null, null, input)).rejects.toMatchObject({ roll: 11 });
+    expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
+    expect(s.tx.dreemyrp_promise_rolls.update).not.toHaveBeenCalled();
+    await expect(createNationalSheet(s.db, null, null, { ...input, promiseFaces: ["passe", "drible", "chute"] })).rejects.toThrow("slot");
+    expect(s.tx.dreemyrp_promise_rolls.update).not.toHaveBeenCalled();
+    await expect(createNationalSheet(s.db, null, null, { ...input, promiseFaces: ["passe", "passe", "passe"] })).resolves.toMatchObject({
+        rolled: 11,
+    });
+    expect(s.tx.dreemyrp_sheets.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+            dice: expect.objectContaining({ passe: 15 }),
+            promiseFaces: ["passe", "passe", "passe"],
+            promiseDiscounts: 3,
+        }),
+    });
+    expect(s.tx.dreemyrp_promise_rolls.update).toHaveBeenCalledWith({ where: { discordId: input.discordId }, data: { used: true } });
+    s.tx.dreemyrp_promise_rolls.upsert.mockResolvedValue({ roll: 11, used: true });
+    await expect(createNationalSheet(s.db, null, null, input)).resolves.toMatchObject({ rolled: null });
+    expect(s.tx.dreemyrp_sheets.create.mock.calls.at(-1)?.[0].data).not.toHaveProperty("promiseFaces");
 });

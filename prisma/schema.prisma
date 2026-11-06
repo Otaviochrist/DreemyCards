@@ -191,11 +191,26 @@ model dreemyrp_sheets {
   xpToday          Int       @default(0)
   dailyTrainingDay String    @default("")
   respecs          Int       @default(0)
+  promiseFaces     String[]  @default([])
+  promiseDiscounts Int       @default(0)
   injuryGames      Int       @default(0)
   lastOfficialAt   DateTime?
   officialStreak   Int       @default(0)
   stats            Json      @default("{}")
   createdAt        DateTime  @default(now())
+}
+
+model dreemyrp_sheet_archive {
+  uuid       String   @id
+  discordId  String
+  snapshot   Json
+  archivedAt DateTime @default(now())
+}
+
+model dreemyrp_promise_rolls {
+  discordId String  @id
+  roll      Int?
+  used      Boolean @default(false)
 }
 
 model dreemyrp_clubs {
@@ -397,6 +412,7 @@ model dreemycompetitions_outbox {
 model dreemyrp_role_sync {
   discordId String   @id
   version   String
+  clearNationality Boolean @default(false)
   retryAt   DateTime @default(now())
 
   @@index([retryAt])

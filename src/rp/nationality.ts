@@ -1,3 +1,4 @@
+import { allocatePromise, isPromiseRoll, PROMISE_DISCOUNTS, PromiseAllocationRequired } from "./promise";
 import { queuePlayerRoles } from "./playerRoles";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -121,13 +122,20 @@ export async function availableNationalityPayload(guild: Guild, discordId: strin
     }
 }
 
-type Creation = { discordId: string; name: string; gender: PlayerGender; position: RpPosition; skillId: string };
+type Creation = {
+    discordId: string;
+    name: string;
+    gender: PlayerGender;
+    position: RpPosition;
+    skillId: string;
+    promiseFaces?: readonly string[];
+};
 
 export async function createNationalSheet(db: PrismaClient, guild: Guild | null, country: Nationality | null, input: Creation) {
     if (!Object.hasOwn(RP_SKILLS, input.skillId)) throw new NationalityError("Escolha uma habilidade válida.");
-    const progress = initialSheetProgress(input.position);
+    const proposedRoll = rollDie(12);
     const deliveryId = country ? randomUUID() : null;
-    const sheet = await db.$transaction(
+    const result = await db.$transaction(
         async (tx) => {
             if (country) {
                 if (!guild) throw new NationalityError("Escolha sua seleção no servidor do Dreemy.");
@@ -144,6 +152,20 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
             const previous = sheetNationality(existing?.stats);
             if (previous && previous.code !== country?.code)
                 throw new NationalityError("A nacionalidade da sua ficha não pode ser alterada.");
+            const account = !existing
+                ? await tx.dreemyrp_promise_rolls.upsert({
+                      where: { discordId: input.discordId },
+                      create: { discordId: input.discordId, roll: proposedRoll },
+                      update: { discordId: input.discordId },
+                  })
+                : null;
+            const promise = account && !account.used && isPromiseRoll(account.roll);
+            const progress = initialSheetProgress(input.position);
+            if (promise) {
+                if (!input.promiseFaces) return { promiseRoll: account.roll! } as const;
+                const error = allocatePromise(progress, input.promiseFaces);
+                if (error) throw new NationalityError(error);
+            }
             if (country && guild) {
                 const roles = await guild.roles.fetch();
                 if (!NATIONALITIES.some((option) => roles.has(option.roleId)))
@@ -199,6 +221,7 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                 skillId: input.skillId,
                 dice: progress.dice as unknown as Prisma.InputJsonValue,
                 trained: progress.trained,
+                ...(promise ? { promiseFaces: [...input.promiseFaces!], promiseDiscounts: PROMISE_DISCOUNTS } : {}),
                 stats: stats as unknown as Prisma.InputJsonValue,
             };
             const sheet = existing
@@ -206,12 +229,16 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                 : await tx.dreemyrp_sheets.create({
                       data: { ...data, discordId: input.discordId, fintas: starsFromCreationRoll(rollDie(12)) },
                   });
+            if (account && !account.used)
+                await tx.dreemyrp_promise_rolls.update({ where: { discordId: input.discordId }, data: { used: true } });
             await queuePlayerRoles(tx, guild?.id, input.discordId);
-            return sheet;
+            return { sheet, rolled: account && !account.used ? account.roll : null } as const;
         },
         { timeout: 60_000, maxWait: 5_000 },
     );
-    if (!country || !guild) return { sheet, rolePending: false };
+    if ("promiseRoll" in result && result.promiseRoll !== undefined) throw new PromiseAllocationRequired(result.promiseRoll);
+    const { sheet, rolled } = result;
+    if (!country || !guild) return { sheet, rolePending: false, rolled };
     // The sheet is already committed. Discord errors can never roll back its identity.
     let rolePending = true;
     let granted = false;
@@ -245,5 +272,5 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
         rolePending = true;
         console.error("[nationality] Falha ao atualizar o estado da entrega; ficha preservada:", error);
     }
-    return { sheet, rolePending };
+    return { sheet, rolePending, rolled };
 }

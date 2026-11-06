@@ -234,7 +234,7 @@ it.each(["closed", "open", "review"])("awards only confirmed titles to players w
                 { uuid: "w", editionId: "e", name: "Vice", seed: 2 },
             ]),
         },
-        dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null) },
+        dreemyrp_sheets: { findUnique: jest.fn(async ({ where }) => ({ uuid: where.discordId, skillId: "muralha" })) },
         dreemyrp_members: { findFirst: jest.fn().mockResolvedValue(null) },
     } as unknown as PrismaClient;
     const winner = await playerCareer(db, "guild", "a");
@@ -288,4 +288,22 @@ it("shows identical metrics for wings and centre-forwards", () => {
         careerEmbed(user, { total: line, seasons: [{ editionId: "e", name: "Liga", season: "2026", line, positions: [position] }] }).data
             .description;
     expect(render("p")).toBe(render("ca"));
+});
+
+it("does not mix two characters who used the same Discord account", () => {
+    const other = { ...a, id: "other-sheet" };
+    const game = (uuid: string, sheet: SheetView, homeGoals: number) => ({
+        uuid,
+        editionId: "e",
+        homeId: "h",
+        awayId: "w",
+        homeGoals,
+        awayGoals: 1,
+        revision: 1,
+        lineup: { home: { sheets: [sheet] } },
+    });
+    const games = [game("old", a, 3), game("new", other, 0)];
+    const editions = [{ uuid: "e", name: "Copa", season: "2026" }];
+    expect(aggregateCareer("a", editions, games, [], a.id).total).toMatchObject({ games: 1, wins: 1, losses: 0 });
+    expect(aggregateCareer("a", editions, games, [], other.id).total).toMatchObject({ games: 1, wins: 0, losses: 1 });
 });

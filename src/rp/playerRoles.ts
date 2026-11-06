@@ -1,3 +1,4 @@
+import { NATIONALITIES, sheetNationality } from "../config/nationalities";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { Routes, type RESTGetAPIGuildMemberResult } from "discord.js";
@@ -24,13 +25,18 @@ const managed = [
 ];
 export const ROLES_PENDING = "A alteração foi salva. A atualização dos cargos no Discord está pendente.";
 
-export async function queuePlayerRoles(tx: Prisma.TransactionClient, guildId: string | null | undefined, discordId: string) {
+export async function queuePlayerRoles(
+    tx: Prisma.TransactionClient,
+    guildId: string | null | undefined,
+    discordId: string,
+    clearNationality = false,
+) {
     if (guildId !== PLAYER_ROLE_GUILD) return;
     const version = randomUUID();
     await tx.dreemyrp_role_sync.upsert({
         where: { discordId },
-        create: { discordId, version },
-        update: { version, retryAt: new Date() },
+        create: { discordId, version, ...(clearNationality ? { clearNationality } : {}) },
+        update: { version, retryAt: new Date(), ...(clearNationality ? { clearNationality } : {}) },
     });
 }
 
@@ -76,7 +82,11 @@ export async function syncPlayerRoles(client: DreemyClient, guildId: string | nu
                         signal,
                     })) as RESTGetAPIGuildMemberResult;
                     const held = new Set(current.roles);
-                    for (const role of managed) {
+                    const roles =
+                        job.clearNationality && !sheetNationality(sheet?.stats)
+                            ? [...managed, ...NATIONALITIES.map((country) => country.roleId)]
+                            : managed;
+                    for (const role of roles) {
                         if (held.has(role) === desired.has(role)) continue;
                         const route = Routes.guildMemberRole(PLAYER_ROLE_GUILD, discordId, role);
                         try {

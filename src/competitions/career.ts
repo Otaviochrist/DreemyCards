@@ -100,6 +100,7 @@ export function aggregateCareer(
     editions: CareerEdition[],
     fixtures: CareerFixture[],
     results: { fixtureId: string; revision: number; result: unknown }[],
+    sheetId?: string,
 ): Career {
     const byRevision = new Map(results.map((r) => [`${r.fixtureId}:${r.revision}`, r.result]));
     const seasons = new Map<string, CareerLine>();
@@ -108,12 +109,13 @@ export function aggregateCareer(
     for (const fixture of fixtures) {
         if (fixture.homeId === fixture.awayId || fixture.homeGoals === null || fixture.awayGoals === null) continue;
         const lineup = readLineup(fixture.lineup, `fixture:${fixture.uuid}`);
-        const side: StreetSide | null = lineup.home?.sheets.some((s) => s.discordId === discordId)
+        const matchesSheet = (s: { id: string; discordId: string }) => s.discordId === discordId && (!sheetId || s.id === sheetId);
+        const side: StreetSide | null = lineup.home?.sheets.some(matchesSheet)
             ? "home"
-            : lineup.away?.sheets.some((s) => s.discordId === discordId)
+            : lineup.away?.sheets.some(matchesSheet)
               ? "away"
               : null;
-        const sheet = side ? lineup[side]?.sheets.find((s) => s.discordId === discordId) : undefined;
+        const sheet = side ? lineup[side]?.sheets.find(matchesSheet) : undefined;
         if (!side || !sheet) continue;
         const teamId = side === "home" ? fixture.homeId : fixture.awayId;
         clubs.set(fixture.editionId, (clubs.get(fixture.editionId) ?? new Set()).add(teamId));
@@ -163,7 +165,7 @@ export function aggregateCareer(
     return { total, seasons: list };
 }
 
-export async function playerCareer(db: PrismaClient, guildId: string, discordId: string): Promise<Career> {
+export async function careerBySheet(db: PrismaClient, guildId: string, discordId: string, sheetId: string): Promise<Career> {
     const editions = await db.dreemycompetitions_editions.findMany({
         where: { guildId, status: { notIn: ["draft", "cancelled"] } },
         orderBy: { createdAt: "desc" },
@@ -183,14 +185,17 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
                 lineup: true,
             },
         })
-    ).filter((f) => lineupIds(readLineup(f.lineup, `fixture:${f.uuid}`)).has(discordId));
+    ).filter((f) => {
+        const lineup = readLineup(f.lineup, `fixture:${f.uuid}`);
+        return [...(lineup.home?.sheets ?? []), ...(lineup.away?.sheets ?? [])].some((s) => s.discordId === discordId && s.id === sheetId);
+    });
     const results = fixtures.length
         ? await db.dreemycompetitions_results.findMany({
               where: { OR: fixtures.map((f) => ({ fixtureId: f.uuid, revision: f.revision })) },
               select: { fixtureId: true, revision: true, result: true },
           })
         : [];
-    const career = aggregateCareer(discordId, editions, fixtures, results);
+    const career = aggregateCareer(discordId, editions, fixtures, results, sheetId);
     const participants = await db.dreemycompetitions_participants.findMany({ where: { editionId: { in: editions.map((e) => e.uuid) } } });
     const closed = editions.filter((e) => e.status === "closed");
     const games = closed.length
@@ -209,7 +214,13 @@ export async function playerCareer(db: PrismaClient, guildId: string, discordId:
         }
         season.clubs = playedFor.map((id) => participants.find((t) => t.uuid === id)?.name).filter((name): name is string => Boolean(name));
     }
+    return career;
+}
+
+export async function playerCareer(db: PrismaClient, guildId: string, discordId: string): Promise<Career> {
     const sheet = await db.dreemyrp_sheets.findUnique({ where: { discordId } });
+    if (!sheet?.skillId) return { total: emptyCareerLine(), seasons: [] };
+    const career = await careerBySheet(db, guildId, discordId, sheet.uuid);
     const member = await db.dreemyrp_members.findFirst({ where: { discordId, leftAt: null }, orderBy: { joinedAt: "desc" } });
     const club = member ? await db.dreemyrp_clubs.findUnique({ where: { uuid: member.clubId } }) : null;
     career.identity = {

@@ -34,6 +34,8 @@ export const ADMIN_ACTIONS = {
     agendar: { label: "Agendar jogo avulso", description: "Jogo oficial fora de uma competição cadastrada" },
     wo: { label: "Aplicar W.O.", description: "Encerrar um jogo ao vivo do RP em W.O." },
     lesao: { label: "Ajustar lesão", description: "Ajustar os jogos de lesão de um jogador" },
+    ficha_encerrar: { label: "Encerrar personagem", description: "Arquivar a ficha e encerrar o personagem (pede confirmação)" },
+    ficha_consultar: { label: "Consultar ficha por ID", description: "Consultar ficha ativa ou arquivada em privado" },
     ficha_resetar: { label: "Resetar ficha", description: "Zerar dados e treinos da ficha (pede confirmação)" },
     catalogo_recarregar: { label: "Recarregar catálogo", description: "Recarregar os jogadores do catálogo em memória" },
 } as const;
@@ -45,7 +47,7 @@ const ADMIN_GROUPS = [
     { name: "Finanças", actions: ["economia_temporada", "economia_janela", "economia_aporte", "economia_relatorio", "money"] },
     { name: "Usuários e cartas", actions: ["blacklist", "player"] },
     { name: "Partidas de cartas", actions: ["partida_listar", "partida_remover", "partida_resetar"] },
-    { name: "Roleplay", actions: ["agendar", "wo", "lesao", "ficha_resetar"] },
+    { name: "Roleplay", actions: ["agendar", "wo", "lesao", "ficha_resetar", "ficha_encerrar", "ficha_consultar"] },
     { name: "Catálogo", actions: ["catalogo_recarregar"] },
 ] satisfies { name: string; actions: AdminAction[] }[];
 
@@ -157,6 +159,10 @@ export function adminModalFor(action: AdminAction): ModalBuilder | null {
                 input("usuario", "ID do usuário"),
                 input("jogos", "Jogos restantes (0 a 20)", true, "0"),
             ]);
+        case "ficha_encerrar":
+            return modal(action, "Encerrar personagem", [input("usuario", "ID do usuário")]);
+        case "ficha_consultar":
+            return modal(action, "Consultar ficha", [input("id", "ID interno da ficha ou ID do usuário")]);
         case "ficha_resetar":
             return modal(action, "Resetar ficha", [input("usuario", "ID do usuário")]);
         case "catalogo_recarregar":

@@ -15,7 +15,10 @@ jest.mock("../src/controllers/collectorController", () => ({
 
 it("asks for the name before choosing a position and persists it with the new sheet", async () => {
     const create = jest.fn().mockResolvedValue({});
-    const tx = { dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null), create } };
+    const tx = {
+        dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 5, used: false }), update: jest.fn() },
+        dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null), create },
+    };
     const client = {
         prisma: { ...tx, $transaction: jest.fn(async (operation: (value: typeof tx) => Promise<unknown>) => operation(tx)) },
     } as unknown as DreemyClient;
@@ -87,6 +90,7 @@ it("requires nationality between name and position on the configured server and 
     const create = jest.spyOn(nationalityService, "createNationalSheet").mockResolvedValue({
         sheet: {} as Awaited<ReturnType<typeof nationalityService.createNationalSheet>>["sheet"],
         rolePending: true,
+        rolled: null,
     });
     try {
         const interaction = {

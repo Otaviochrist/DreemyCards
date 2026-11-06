@@ -1,3 +1,6 @@
+import { readLineup } from "../competitions/json";
+import { careerBySheet } from "../competitions/career";
+import { assertFreeForMatch, MatchParticipationError } from "../rp/participation";
 import { queuePlayerRoles, ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
 import { beginPreseason, WIZARD_PREFIX } from "./competitionWizard";
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
@@ -7,6 +10,7 @@ import { competitionTemplateData } from "../config/competitionTemplates";
 import { competitionCreateValues } from "./competitionCreateUi";
 import {
     ActionRowBuilder,
+    AttachmentBuilder,
     ButtonBuilder,
     ButtonInteraction,
     ButtonStyle,
@@ -40,7 +44,7 @@ const MAX_PENDING_CONFIRMATIONS = 500;
 type PendingAdminAction =
     | { kind: "seasonClose"; seasonId: string }
     | { kind: "matchReset"; targetId: string | null }
-    | { kind: "sheetReset"; targetId: string }
+    | { kind: "sheetReset"; targetId: string; archive: boolean; sheetId?: string }
     | { kind: "matchRemove"; matchId: string }
     | { kind: "playerRemove"; targetId: string; cardId: string };
 
@@ -126,9 +130,9 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
 
     try {
         // Ações destrutivas: pedem confirmação por botão antes de executar.
-        if (action === "partida_resetar" || action === "ficha_resetar") {
+        if (action === "partida_resetar" || action === "ficha_resetar" || action === "ficha_encerrar") {
             const targetId = field("usuario");
-            if (action === "ficha_resetar" && !isDiscordSnowflake(targetId)) {
+            if (action !== "partida_resetar" && !isDiscordSnowflake(targetId)) {
                 await interaction.reply({ content: denyText("ID de usuário inválido.") });
                 return;
             }
@@ -136,16 +140,24 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
                 await interaction.reply({ content: denyText("ID de usuário inválido.") });
                 return;
             }
+            const archive = action === "ficha_encerrar";
+            const activeSheet = archive
+                ? await client.prisma.dreemyrp_sheets.findUnique({ where: { discordId: targetId }, select: { uuid: true, skillId: true } })
+                : null;
+            if (archive && !activeSheet?.skillId) {
+                await interaction.reply({ content: denyText("Nenhum personagem ativo para encerrar."), flags: MessageFlags.Ephemeral });
+                return;
+            }
             const target = targetId || "all";
             const pendingAction: PendingAdminAction =
                 action === "partida_resetar"
                     ? { kind: "matchReset", targetId: target === "all" ? null : target }
-                    : { kind: "sheetReset", targetId: target };
+                    : { kind: "sheetReset", targetId: target, archive, sheetId: activeSheet?.uuid };
             const token = createConfirmation(actorId, pendingAction);
             const question =
                 action === "partida_resetar"
                     ? `Apagar ${target === "all" ? "todo o histórico de partidas" : `o histórico de <@${target}>`}?`
-                    : `Resetar a ficha de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
+                    : `${archive ? "Arquivar a ficha sem possibilidade de reativação" : "Resetar a ficha"} de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
             await interaction.reply({
                 content: `⚠️ **Confirma?** ${question}`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
@@ -162,6 +174,23 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             await interaction.editReply({ content: denyText(message) });
         };
 
+        if (action === "ficha_consultar") {
+            const id = field("id");
+            if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return fail("ID de ficha inválido.");
+            const active = await client.prisma.dreemyrp_sheets.findUnique({
+                where: isDiscordSnowflake(id) ? { discordId: id } : { uuid: id },
+            });
+            const archive = active ? null : await client.prisma.dreemyrp_sheet_archive.findUnique({ where: { uuid: id } });
+            const record = active ?? archive;
+            if (!record) return fail("Ficha não encontrada.");
+            const career = await careerBySheet(client.prisma, interaction.guildId!, record.discordId, record.uuid);
+            await interaction.editReply({
+                content: `**Ficha ${archive ? "arquivada" : "atual"}** · ID: \`${record.uuid}\`\nCarreira neste servidor: ${career.total.games} jogos oficiais, ${career.total.goals} gols e ${career.total.assists} assistências.`,
+                files: [new AttachmentBuilder(Buffer.from(JSON.stringify(archive?.snapshot ?? active, null, 2)), { name: "ficha.json" })],
+                allowedMentions: { parse: [] },
+            });
+            return;
+        }
         if (action === "competicao_criar") {
             const values = competitionCreateValues(interaction);
             const data = competitionTemplateData(values.modelo, values.temporada, values.canal);
@@ -531,7 +560,24 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
             const fintas = starsFromCreationRoll(rollDie(12));
             const reset = await financialTransaction(client.prisma, async (tx) => {
                 const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
-                if (!sheet) return null;
+                if (!sheet || (action.archive && (sheet.uuid !== action.sheetId || !sheet.skillId))) return null;
+                if (action.archive) {
+                    await assertFreeForMatch(tx, [action.targetId]);
+                    const lobbies = await tx.dreemycompetitions_fixtures.findMany({
+                        where: { status: "lobby", readyDeadline: { gt: new Date() } },
+                        select: { lineup: true },
+                    });
+                    for (const fixture of lobbies) {
+                        const lineup = readLineup(fixture.lineup);
+                        if ([...(lineup.home?.sheets ?? []), ...(lineup.away?.sheets ?? [])].some((view) => view.id === sheet.uuid))
+                            throw new MatchParticipationError(action.targetId);
+                    }
+                }
+                await tx.dreemyrp_promise_rolls.upsert({
+                    where: { discordId: action.targetId },
+                    create: { discordId: action.targetId, used: true },
+                    update: { used: true },
+                });
 
                 await tx.dreemyeconomy_contracts.updateMany({
                     where: { discordId: action.targetId, endedAt: null },
@@ -652,6 +698,14 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                     sheet.stats && typeof sheet.stats === "object" && !Array.isArray(sheet.stats)
                         ? Object.fromEntries(Object.entries(sheet.stats).filter(([key]) => identityKeys.has(key)))
                         : {};
+                if (action.archive) {
+                    await tx.dreemyrp_sheet_archive.create({
+                        data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: JSON.parse(JSON.stringify(sheet)) },
+                    });
+                    await tx.dreemyrp_sheets.delete({ where: { uuid: sheet.uuid } });
+                    await queuePlayerRoles(tx, interaction.guildId, action.targetId, true);
+                    return { before, next: null, sheet, clubEffect, successorContractEnded };
+                }
                 const next = await tx.dreemyrp_sheets.update({
                     where: { uuid: sheet.uuid },
                     data: {
@@ -666,6 +720,8 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         lastOfficialAt: null,
                         injuryGames: 0,
                         respecs: 0,
+                        promiseFaces: [],
+                        promiseDiscounts: 0,
                         officialStreak: 0,
                         stats: identity as InputJsonValue,
                     },
@@ -679,7 +735,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
             }
             await audit(client, {
                 actorId: interaction.user.id,
-                action: "rp.sheet.reset",
+                action: action.archive ? "rp.sheet.archive" : "rp.sheet.reset",
                 targetId: action.targetId,
                 details: {
                     before: {
@@ -689,13 +745,16 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         xp: reset.sheet.xp,
                         fintas: reset.sheet.fintas,
                     },
-                    after: {
-                        position: reset.next.position,
-                        skillId: reset.next.skillId,
-                        trained: reset.next.trained,
-                        xp: reset.next.xp,
-                        fintas: reset.next.fintas,
-                    },
+                    sheetId: reset.sheet.uuid,
+                    after: reset.next
+                        ? {
+                              position: reset.next.position,
+                              skillId: reset.next.skillId,
+                              trained: reset.next.trained,
+                              xp: reset.next.xp,
+                              fintas: reset.next.fintas,
+                          }
+                        : null,
                     clubEffect: reset.clubEffect,
                     successorContractEnded: reset.successorContractEnded,
                 },
@@ -709,13 +768,17 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
             }[reset.clubEffect];
             const resultEmbed = new EmbedBuilder()
                 .setColor(COLORS.neutral)
-                .setTitle("*Ficha resetada*")
+                .setTitle(action.archive ? "*Personagem encerrado*" : "*Ficha resetada*")
                 .setDescription(
                     [
-                        `> *Ficha de <@${action.targetId}> resetada.*`,
+                        `> *Ficha de <@${action.targetId}> ${action.archive ? "arquivada" : "resetada"}.*`,
                         `> *Antes: ${reset.before}.*`,
-                        "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
-                        "> *Use `/ficha` para escolher posição e habilidade novamente.*",
+                        ...(action.archive
+                            ? ["> *A ficha anterior só pode ser consultada pela staff.*"]
+                            : [
+                                  "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
+                                  "> *Use `/ficha` para escolher posição e habilidade novamente.*",
+                              ]),
                         `> *Clube: ${clubMessage}.*`,
                         ...(rolesSynced ? [] : [ROLES_PENDING]),
                         ...(reset.successorContractEnded
@@ -733,7 +796,13 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
             } catch (error) {
                 console.error("[admin] ficha resetada, mas não foi possível publicar o resultado:", error);
             }
-            if (published) await interaction.deleteReply().catch(() => undefined);
+            if (action.archive)
+                await interaction.editReply({
+                    content: okText(`Personagem encerrado. ID interno: \`${reset.sheet.uuid}\`.${rolesSynced ? "" : ` ${ROLES_PENDING}`}`),
+                    embeds: [],
+                    components: [],
+                });
+            else if (published) await interaction.deleteReply().catch(() => undefined);
             else
                 await interaction.editReply({
                     content: okText("Ficha resetada, mas a publicação pública falhou. Verifique as permissões do bot neste canal."),
@@ -744,6 +813,14 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         }
     } catch (error) {
         console.error("[admin] falha ao confirmar ação:", error);
-        await interaction.editReply({ content: denyText(MESSAGES.generic), embeds: [], components: [] });
+        await interaction.editReply({
+            content: denyText(
+                error instanceof MatchParticipationError
+                    ? "Encerre a participação em partida ou lobby antes de arquivar a ficha."
+                    : MESSAGES.generic,
+            ),
+            embeds: [],
+            components: [],
+        });
     }
 }

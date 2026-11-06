@@ -1,3 +1,4 @@
+import { trainingCost } from "./promise";
 import { sheetNationality, nationalityLabel } from "../config/nationalities";
 import { sheetPlayerName } from "./sheetIdentity";
 import {
@@ -20,7 +21,6 @@ import {
     RP_POSITION_LABEL,
     RP_SKILLS,
     TRAINABLE_SLOTS,
-    XP_PER_ROLL_UPGRADE,
     skillCaption,
     type RpAttr,
     type RpPosition,
@@ -161,6 +161,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
         sheetNationality(sheet.stats) ? nationalityLabel(sheetNationality(sheet.stats)!) : null,
         `${sheet.fintas}★`,
         skill,
+        sheet.promiseFaces?.length ? "Promessa" : null,
         `treináveis **${parseTrained(sheet.trained).length}/${TRAINABLE_SLOTS}**`,
         sheet.injuryGames > 0 ? `lesão **${sheet.injuryGames}**` : null,
     ]
@@ -175,7 +176,7 @@ export function sheetEmbed(client: DreemyClient, user: User, sheet: dreemyrp_she
         .setColor(look.embedColor)
         .setDescription(`*_${head}_*\n\n${groups}`)
         .setImage(look.bannerUrl ?? `attachment://${FICHA_BANNER_FILE}`)
-        .setFooter(brandFooter(client, `${safePage + 1}/${FICHA_PAGE_COUNT} · ${trainingXpProgress(sheet.xp)}`));
+        .setFooter(brandFooter(client, `${safePage + 1}/${FICHA_PAGE_COUNT} · ${trainingXpProgress(sheet.xp, sheet.promiseDiscounts)}`));
     if (showNextStep) {
         embed.addFields({
             name: "Próximo passo",
@@ -237,8 +238,8 @@ export function trainingSelectionEmbed(sheet: dreemyrp_sheets): EmbedBuilder {
     const description = [
         "> ﹒⊂⊃ **Descrição:**",
         "> ㅤ",
-        `> ﹒› Ao gastar ${XP_PER_ROLL_UPGRADE} XP, o dado do atributo escolhido aumenta em +1.`,
-        `> ﹒› ${trainingXpProgress(sheet.xp)}`,
+        `> ﹒› Ao gastar ${trainingCost(sheet.promiseDiscounts)} XP, o dado do atributo escolhido aumenta em +1.`,
+        `> ﹒› ${trainingXpProgress(sheet.xp, sheet.promiseDiscounts)}`,
         "> ㅤ",
         "> ﹒⊂⊃ **Opções:**",
         "> ㅤ",
@@ -252,7 +253,7 @@ export function trainingSelectionEmbed(sheet: dreemyrp_sheets): EmbedBuilder {
         .setImage(`attachment://${FICHA_TRAINING_BANNER_FILE}`);
 }
 
-export function trainingResultEmbed(outcome: TrainingOutcome, xp: number): EmbedBuilder {
+export function trainingResultEmbed(outcome: TrainingOutcome, xp: number, discounts = 0): EmbedBuilder {
     const narratives: Record<TrainingOutcome, string> = {
         normal: "Você concluiu a sessão com foco e manteve a evolução no ritmo esperado.",
         poor: "O treino não encaixou hoje. Você se esforçou, mas não conseguiu avançar nesta sessão.",
@@ -274,7 +275,7 @@ export function trainingResultEmbed(outcome: TrainingOutcome, xp: number): Embed
         "> ㅤ",
         `> ﹒› ${effects[outcome]}`,
         "> ㅤ",
-        `> ﹒› ${trainingXpProgress(xp)}`,
+        `> ﹒› ${trainingXpProgress(xp, discounts)}`,
     ].join("\n");
 
     return new EmbedBuilder()
@@ -310,7 +311,7 @@ export function sheetPayload(
             ),
         );
     }
-    if (canTrain && sheet.xp >= XP_PER_ROLL_UPGRADE) {
+    if (canTrain && sheet.xp >= trainingCost(sheet.promiseDiscounts)) {
         const select = trainSelect(ids.select, sheet);
         if (select.components[0].options.length > 0) rows.push(select);
     }
@@ -345,12 +346,13 @@ export function trainErrorEmbed(cause: string): EmbedBuilder {
     return sceneErrorEmbed({ title: "Treino bloqueado", cause, command: "/ficha" });
 }
 
-export function resetAttributeEmbed(): EmbedBuilder {
+export function resetAttributeEmbed(promise = false): EmbedBuilder {
     const description = [
         "> *﹒⊂⊃ **Descrição:***",
         "> *ㅤ*",
         "> *﹒› Esta ação remove os aumentos dos atributos e restaura o progresso inicial da sua posição.*",
         "> *﹒› Seu XP será mantido.*",
+        ...(promise ? ["> *﹒› Você poderá mover as três faces de Promessa. Os descontos restantes serão mantidos.*"] : []),
         "> *﹒› A primeira redistribuição é grátis; as próximas custam reais e o valor dobra a cada uso.*",
     ].join("\n");
 

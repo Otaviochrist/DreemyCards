@@ -1,3 +1,4 @@
+import { PROMISE_XP_COST, trainingCost } from "./promise";
 import { gameFingerprint, preservePublication } from "./stateRevision";
 import { financialTransaction } from "../economy/wallet";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
@@ -9,7 +10,6 @@ import {
     RP_ATTRS,
     TRAINING_OUTCOME_CHANCES,
     TRAINABLE_SLOTS,
-    XP_PER_ROLL_UPGRADE,
     type RpAttr,
     type RpPosition,
 } from "../config/rp";
@@ -31,13 +31,15 @@ export function parseTrained(value: unknown): RpAttr[] {
     return [...new Set(attrs)];
 }
 
-export function trainingXpProgress(xp: number): string {
-    const availableUpgrades = Math.floor(xp / XP_PER_ROLL_UPGRADE);
-    const nextProgress = xp % XP_PER_ROLL_UPGRADE;
-    if (availableUpgrades > 0) {
-        return `Aumentos de dado disponíveis: ${availableUpgrades} · próximo progresso: ${nextProgress}/${XP_PER_ROLL_UPGRADE} XP.`;
-    }
-    return `Progresso para aumentar um dado: ${xp}/${XP_PER_ROLL_UPGRADE} XP.`;
+export function trainingXpProgress(xp: number, discounts = 0): string {
+    const discounted = Math.min(discounts, Math.floor(xp / PROMISE_XP_COST));
+    const remaining = xp - discounted * PROMISE_XP_COST;
+    const cost = trainingCost(discounts - discounted);
+    const available = discounted + Math.floor(remaining / cost);
+    const progress = remaining % cost;
+    return available > 0
+        ? `Aumentos de dado disponíveis: ${available} · próximo progresso: ${progress}/${cost} XP.`
+        : `Progresso para aumentar um dado: ${progress}/${cost} XP.`;
 }
 
 export type TrainingOutcome = keyof typeof TRAINING_OUTCOME_CHANCES;
@@ -143,9 +145,11 @@ export async function applyTrainPoint(
 ): Promise<TrainResult> {
     return financialTransaction(client.prisma, async (tx): Promise<TrainResult> => {
         const current = await tx.dreemyrp_sheets.findUnique({ where: { uuid: sheet.uuid } });
-        if (!current) return { ok: false, error: "Ficha não encontrada. Abra /ficha novamente." };
-        if (current.xp < XP_PER_ROLL_UPGRADE) {
-            return { ok: false, error: `Você tem ${current.xp}/${XP_PER_ROLL_UPGRADE} XP. Acumule mais XP para aumentar este atributo.` };
+        if (!current || current.skillId === null)
+            return { ok: false, error: "Ficha não encontrada ou ainda não configurada. Abra /ficha novamente." };
+        const cost = trainingCost(current.promiseDiscounts);
+        if (current.xp < cost) {
+            return { ok: false, error: `Você tem ${current.xp}/${cost} XP. Acumule mais XP para aumentar este atributo.` };
         }
         const dice = parseDice(current.dice);
         if (dice[attr] >= DIE_MAX_TRAINED) return { ok: false, error: "Este atributo já está no máximo." };
@@ -161,7 +165,12 @@ export async function applyTrainPoint(
         dice[attr] += 1;
         const next = await tx.dreemyrp_sheets.update({
             where: { uuid: sheet.uuid },
-            data: { dice: dice as unknown as InputJsonValue, trained, xp: { decrement: XP_PER_ROLL_UPGRADE } },
+            data: {
+                dice: dice as unknown as InputJsonValue,
+                trained,
+                xp: { decrement: cost },
+                ...(current.promiseDiscounts > 0 ? { promiseDiscounts: { decrement: 1 } } : {}),
+            },
         });
         return { ok: true, sheet: next };
     });
