@@ -47,6 +47,7 @@ async function resetSheet(stats: unknown, archive = false) {
         reply: jest.fn(),
     };
     await handleAdminModal(client, modal as unknown as ModalSubmitInteraction);
+    expect(modal.reply.mock.calls[0][0].content).toContain("novo sorteio de Promessa");
     const confirmationId = modal.reply.mock.calls[0][0].components[0].components[0].data.custom_id;
     const button = {
         customId: confirmationId,
@@ -58,17 +59,15 @@ async function resetSheet(stats: unknown, archive = false) {
     };
     await handleAdminButton(client, button as unknown as ButtonInteraction);
     expect(remove).toHaveBeenCalledWith({ where: { uuid: sheet.uuid } });
+    expect(promiseDelete).toHaveBeenCalledWith({ where: { discordId: sheet.discordId } });
+    expect(promiseUpsert).not.toHaveBeenCalled();
     if (archive) {
-        expect(promiseUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: { used: true } }));
-        expect(promiseDelete).not.toHaveBeenCalled();
         expect(archiveCreate).toHaveBeenCalledWith({ data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: sheet } });
         expect(button.editReply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("ID interno: `sheet`") }));
         expect(JSON.stringify(button.followUp.mock.calls)).not.toContain("ID interno");
         return;
     }
     expect(archiveCreate).not.toHaveBeenCalled();
-    expect(promiseUpsert).not.toHaveBeenCalled();
-    expect(promiseDelete).toHaveBeenCalledWith({ where: { discordId: sheet.discordId } });
 }
 
 it.each([null, [], {}, { playerName: "Thiago Silva", nationality: "BR" }])(

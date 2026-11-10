@@ -136,6 +136,16 @@ export default class InteractionCreateEvent {
 
     /** Roteamento de botões, menus e modais. Qualquer exceção é tratada por `execute`. */
     private async routeComponent(interaction: Interaction): Promise<void> {
+        if (!interaction.isMessageComponent() && !interaction.isModalSubmit()) return;
+        // Collectors locais possuem sua própria guarda; não responder duas vezes aos seus IDs.
+        const routed = ["rp:", "admin:", "street:", "competition:", "competicao:", "register:", "ficha:look", "money:look"].some((prefix) =>
+            interaction.customId.startsWith(prefix),
+        );
+        if (!routed) return;
+        if (await isUserBlacklisted(this.client, interaction.user.id)) {
+            await safeReplyError(interaction, MESSAGES.blacklisted);
+            return;
+        }
         if (interaction.isButton() && interaction.customId.startsWith(OVERVIEW_PREFIX)) {
             await handleOverview(this.client, interaction);
             return;
@@ -187,14 +197,6 @@ export default class InteractionCreateEvent {
             return;
         }
         try {
-            if (
-                (interaction.isButton() || interaction.isUserSelectMenu()) &&
-                interaction.customId.startsWith("street:") &&
-                (await isUserBlacklisted(this.client, interaction.user.id))
-            ) {
-                await safeReplyError(interaction, MESSAGES.blacklisted);
-                return;
-            }
             if (await handleStreetComponent(this.client, interaction)) return;
         } catch (error) {
             if (isExpiredInteractionError(error)) return;

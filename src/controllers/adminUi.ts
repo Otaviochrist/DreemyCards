@@ -36,7 +36,7 @@ export const ADMIN_ACTIONS = {
     lesao: { label: "Ajustar lesão", description: "Ajustar os jogos de lesão de um jogador" },
     ficha_encerrar: { label: "Encerrar personagem", description: "Arquivar a ficha e encerrar o personagem (pede confirmação)" },
     ficha_consultar: { label: "Consultar ficha por ID", description: "Consultar ficha ativa ou arquivada em privado" },
-    ficha_resetar: { label: "Resetar ficha", description: "Zerar dados e treinos da ficha (pede confirmação)" },
+    ficha_resetar: { label: "Resetar ficha", description: "Apagar a ficha e permitir um novo personagem (pede confirmação)" },
     catalogo_recarregar: { label: "Recarregar catálogo", description: "Recarregar os jogadores do catálogo em memória" },
 } as const;
 

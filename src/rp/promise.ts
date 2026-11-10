@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { financialTransaction, type Tx } from "../economy/wallet";
 import { rollDie } from "./dice";
 import { DIE_MAX_TRAINED, RP_ATTRS, TRAINABLE_SLOTS, XP_PER_ROLL_UPGRADE, type RpAttr } from "../config/rp";
 import type { DiceMap } from "./types";
@@ -38,10 +39,17 @@ export function trainingCost(discounts = 0): number {
     return discounts > 0 ? PROMISE_XP_COST : XP_PER_ROLL_UPGRADE;
 }
 
-export function getOrCreatePromiseRoll(db: Pick<PrismaClient, "dreemyrp_promise_rolls">, discordId: string) {
-    return db.dreemyrp_promise_rolls.upsert({
-        where: { discordId },
-        create: { discordId, roll: rollDie(12) },
-        update: { discordId },
+export function getOrCreatePromiseRoll(db: PrismaClient | Tx, discordId: string, random: () => number = Math.random) {
+    return financialTransaction(db, async (tx) => {
+        const account = await tx.dreemyrp_promise_rolls.upsert({
+            where: { discordId },
+            create: { discordId, roll: rollDie(12, random) },
+            update: { discordId },
+        });
+        if (!account.used) return account;
+        const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId }, select: { uuid: true } });
+        if (sheet) return account;
+        // Compatibilidade com personagens encerrados antes da regra de sorteio por personagem.
+        return tx.dreemyrp_promise_rolls.update({ where: { discordId }, data: { roll: rollDie(12, random), used: false } });
     });
 }

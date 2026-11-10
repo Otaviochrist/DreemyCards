@@ -7,7 +7,9 @@ import { activeBots } from "./streetRoster";
 import { isSentOff } from "./discipline";
 import { activeHumans, withStreetBots, botById, botDefender } from "./streetRoster";
 import { applyHeaderSave } from "./engine";
-import type { RpAttr } from "../config/rp";
+import { WO_MS, type RpAttr } from "../config/rp";
+import { woIfStale } from "./matchState";
+import { LINES } from "./templates";
 import { currentActionSample, actionRandom } from "./rollRandom";
 import { sampledActionTotal, rpActionMessage, formatRpAction } from "./actionUi";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ChatInputCommandInteraction } from "discord.js";
@@ -283,10 +285,30 @@ export async function resolvePending(
     return { ok: true, text };
 }
 
-export async function settleIfOverdue(client: DreemyClient, row: StreetMatchRow): Promise<void> {
+export async function settleIfOverdue(client: DreemyClient, row: StreetMatchRow): Promise<boolean> {
     const state = streetStateOf(row);
-    if (!state?.pendingControllerId || waitingForBotDelivery(state)) return;
+    if (!state) return false;
+    const expired = woIfStale(state, Date.now(), WO_MS);
+    if (row.status === "live" && !row.competitionFixtureId && !state.competition && expired.endedReason === "wo") {
+        const saved = await mutateStreetMatch(client, row.uuid, "live", (current) => {
+            const latest = streetStateOf(current);
+            if (!latest || current.competitionFixtureId || latest.competition) return "Partida indisponível para W.O. automático.";
+            const ended = woIfStale(latest, Date.now(), WO_MS);
+            if (ended.phase !== "ended" || ended.endedReason !== "wo") return "O jogo recebeu uma nova ação.";
+            const next = clearPending({ ...latest, ...ended });
+            if (next.botDelivery?.status === "pending") delete next.botDelivery;
+            if (next.overview) next.overview = { ...next.overview, ready: !next.clubFixture };
+            return statePatch(next);
+        });
+        if (!saved.ok) return false;
+        clearTimers(row.uuid);
+        const endedState = streetStateOf(saved.row);
+        if (endedState) await postToMatch(client, saved.row, streetText(endedState, LINES.wo()));
+        return true;
+    }
+    if (!state.pendingControllerId || waitingForBotDelivery(state)) return false;
     if (!timers.has(row.uuid) && !state.rolloverOffered) scheduleTimers(client, row.uuid, state);
+    return false;
 }
 
 export async function streetAct(

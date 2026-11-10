@@ -40,6 +40,26 @@ export async function mutateStreetMatch(
             if (!row || row.status !== status) return { ok: false as const, error: "Este amistoso não está mais disponível." };
             const patch = apply(row);
             if (typeof patch === "string") return { ok: false as const, error: patch };
+            const terminal = readStreetState(patch.state);
+            if (terminal?.phase === "ended") {
+                // Todo caminho de encerramento libera a partida, inclusive handlers que enviam só o estado.
+                patch.status = patch.status === "cancelled" ? "cancelled" : "done";
+                patch.state = {
+                    ...terminal,
+                    pendingAction: null,
+                    pendingControllerId: null,
+                    pendingDefenderId: undefined,
+                    pendingSide: null,
+                    pendingSince: null,
+                    rolloverOffered: false,
+                    ...(terminal.botDelivery?.status === "pending" && terminal.endedReason !== "fulltime"
+                        ? { botDelivery: undefined }
+                        : {}),
+                    ...(terminal.overview && !terminal.competition
+                        ? { overview: { ...terminal.overview, ready: !terminal.clubFixture } }
+                        : {}),
+                } as unknown as Prisma.InputJsonValue;
+            }
             const stored = readStreetRecord(row.state, `street:${uuid}`);
             const patched = readStreetRecord(patch.state);
             const previous = stored?.narration?.assignments ?? {};

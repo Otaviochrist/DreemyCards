@@ -187,9 +187,17 @@ export default class extends Command {
 
         const pack = await activeClubFor(client, interaction.user.id);
         if (!pack) return replyError(interaction, "Sem clube.");
-        const live = await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: pack.club.uuid } });
+        const live =
+            current && !current.street
+                ? { uuid: current.liveId, state: current.state }
+                : await client.prisma.dreemyrp_lives.findFirst({ where: { clubId: pack.club.uuid }, orderBy: { updatedAt: "desc" } });
         const state = readMatchState(live?.state, live ? `lives:${live.uuid}` : undefined);
         if (!live || !state) return replyError(interaction, "Nenhum jogo ao vivo.");
+        if (state.phase === "ended")
+            return replyPublicStatus(
+                interaction,
+                `**Partida encerrada${state.endedReason === "wo" ? " por W.O." : state.endedReason === "cancelled" ? " por cancelamento" : ""}.**\nPlacar final: **${state.humanGoals}–${state.npcGoals}**. Nenhuma partida ativa neste registro.`,
+            );
         const roster = await clubRoster(client, pack.club.uuid);
         const sheets = await Promise.all(roster.map((member) => getSheet(client, member.discordId)));
         const injured = sheets

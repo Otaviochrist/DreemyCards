@@ -1,10 +1,13 @@
 import { advanceFriendlyBots } from "../src/rp/streetRuntime";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type DreemyClient from "../src/client";
-import { resolvePending, streetAct } from "../src/rp/streetPlay";
+import { resolvePending, settleIfOverdue, streetAct } from "../src/rp/streetPlay";
 import { emptyDice, streetKickoffState, type SheetView, type StreetMatchState } from "../src/rp/types";
 import { withActionRoll } from "../src/rp/rollRandom";
 import { loadSheetView } from "../src/rp/play";
+import { WO_MS } from "../src/config/rp";
+import { reservesPlayer } from "../src/rp/participation";
+import type { StreetMatchRow } from "../src/rp/streetMatch";
 
 jest.mock("../src/rp/play", () => ({ loadSheetView: jest.fn() }));
 jest.mock("../src/competitions/live", () => ({ matchSheet: jest.fn() }));
@@ -70,11 +73,82 @@ function harness(extra: Partial<StreetMatchState> = {}) {
         send,
         message,
         state: () => row.state as StreetMatchState,
+        row: () => row as unknown as StreetMatchRow,
     };
 }
 beforeEach(() => {
     jest.useFakeTimers();
     jest.mocked(loadSheetView).mockImplementation(async (_client, id) => sheet(id));
+});
+
+it("o worker encerra amistoso sem ação há 24h e libera o participante humano", async () => {
+    const h = harness({ lastActionAt: Date.now() - WO_MS });
+    await advanceFriendlyBots(h.client, "m");
+    expect(h.row().status).toBe("done");
+    expect(h.state()).toMatchObject({ phase: "ended", endedReason: "wo", pendingAction: null, pendingControllerId: null });
+    expect(reservesPlayer(h.row(), "a")).toBe(false);
+});
+
+it("recupera W.O. já marcado no estado, mas ainda salvo como live, uma única vez", async () => {
+    const h = harness({ phase: "ended", endedReason: "wo" });
+    await advanceFriendlyBots(h.client, "m");
+    await advanceFriendlyBots(h.client, "m");
+    expect(h.row().status).toBe("done");
+    expect(reservesPlayer(h.row(), "a")).toBe(false);
+    expect(h.send).toHaveBeenCalledTimes(1);
+});
+
+it("encerra por W.O. mesmo com defesa humana e anúncio de ataque pendentes", async () => {
+    const pendingSince = Date.now() - WO_MS;
+    const h = harness({
+        lastActionAt: pendingSince,
+        pendingSince,
+        pendingControllerId: "b",
+        pendingSide: "away",
+        pendingAction: { actorId: "a", action: { kind: "shot", placed: false } },
+        botDelivery: {
+            id: "old-attack",
+            text: "Ataque pendente",
+            status: "pending",
+            pendingSince,
+            createdAt: pendingSince,
+            attempts: 0,
+            nextAt: 0,
+        },
+    });
+    await advanceFriendlyBots(h.client, "m");
+    expect(h.state()).toMatchObject({
+        phase: "ended",
+        endedReason: "wo",
+        pendingControllerId: null,
+        pendingAction: null,
+        pendingSince: null,
+    });
+    expect(h.state().botDelivery).toBeUndefined();
+    expect(reservesPlayer(h.row(), "b")).toBe(false);
+});
+
+it("não aplica W.O. antes de completar 24h", async () => {
+    const h = harness({ lastActionAt: Date.now() - WO_MS + 1 });
+    await advanceFriendlyBots(h.client, "m");
+    expect(h.row().status).toBe("live");
+    expect(h.state().endedReason).toBeNull();
+});
+
+it("revalida a última ação antes de encerrar, preservando uma retomada concorrente", async () => {
+    const h = harness();
+    const stale = { ...h.row(), state: { ...h.state(), lastActionAt: Date.now() - WO_MS } } as unknown as StreetMatchRow;
+    expect(await settleIfOverdue(h.client, stale)).toBe(false);
+    expect(h.row().status).toBe("live");
+    expect(h.state().phase).not.toBe("ended");
+});
+
+it("não encerra automaticamente partidas vinculadas a competição", async () => {
+    const h = harness({ lastActionAt: Date.now() - WO_MS });
+    h.row().competitionFixtureId = "official-fixture";
+    await advanceFriendlyBots(h.client, "m");
+    expect(h.row().status).toBe("live");
+    expect(h.send).not.toHaveBeenCalled();
 });
 afterEach(() => {
     jest.clearAllTimers();

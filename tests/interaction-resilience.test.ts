@@ -2,6 +2,8 @@ import { EventEmitter } from "node:events";
 import { ComponentType } from "discord.js";
 import { collectButtons } from "../src/controllers/collectorController";
 import { resolveZoneDestination } from "../src/competitions/editionService";
+import InteractionCreateEvent from "../src/events/interactionCreate";
+import { isUserBlacklisted } from "../src/security/authorization";
 
 jest.mock("../src/security/authorization", () => ({ isUserBlacklisted: jest.fn(async () => false) }));
 
@@ -91,5 +93,59 @@ describe("resolveZoneDestination", () => {
     });
     it("devolve undefined sem destino novo nem anterior", () => {
         expect(resolveZoneDestination(undefined, undefined)).toBeUndefined();
+    });
+});
+
+describe("router — blacklist em componentes e modais", () => {
+    beforeEach(() => jest.mocked(isUserBlacklisted).mockResolvedValue(false));
+    afterEach(() => jest.mocked(isUserBlacklisted).mockResolvedValue(false));
+
+    function appearanceInteraction(customId: string) {
+        const modal = customId.endsWith(":modal");
+        return {
+            customId,
+            user: { id: "blocked-player" },
+            guildId: "guild",
+            channelId: "channel",
+            isAutocomplete: () => false,
+            isChatInputCommand: () => false,
+            isMessageComponent: () => !modal,
+            isModalSubmit: () => modal,
+            isButton: () => !modal,
+            isStringSelectMenu: () => false,
+            isUserSelectMenu: () => false,
+            isRepliable: () => true,
+            fields: { getTextInputValue: (key: string) => (key === "banner" ? "padrao" : "009c3b") },
+            reply: jest.fn(),
+        };
+    }
+
+    it.each(["ficha:look", "ficha:look:modal", "money:look", "money:look:modal"])(
+        "bloqueia %s mesmo quando o componente foi aberto antes da blacklist",
+        async (customId) => {
+            jest.mocked(isUserBlacklisted).mockResolvedValue(true);
+            const interaction = appearanceInteraction(customId);
+            const event = new InteractionCreateEvent({} as never);
+            await event.execute(interaction as never);
+            expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("impedido") }));
+        },
+    );
+
+    it("permite salvar o visual da ficha quando o jogador continua autorizado", async () => {
+        const interaction = appearanceInteraction("ficha:look:modal");
+        const write = jest.fn().mockResolvedValue([{ uuid: "sheet" }]);
+        const event = new InteractionCreateEvent({
+            prisma: { dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue({ uuid: "sheet" }) }, $queryRaw: write },
+        } as never);
+        await event.execute(interaction as never);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("atualizado") }));
+    });
+
+    it("deixa os IDs de collectors locais para sua própria guarda, sem responder em duplicidade", async () => {
+        jest.mocked(isUserBlacklisted).mockResolvedValue(true);
+        const interaction = appearanceInteraction("local-collector-id");
+        await new InteractionCreateEvent({} as never).execute(interaction as never);
+        expect(interaction.reply).not.toHaveBeenCalled();
     });
 });

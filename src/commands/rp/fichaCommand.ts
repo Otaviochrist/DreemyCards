@@ -533,7 +533,7 @@ export default class extends Command {
                         );
                     } else {
                         const result = account.used
-                            ? "> *Sua conta já usou o sorteio de Promessa.*"
+                            ? "> *Seu personagem já usou o sorteio de Promessa.*"
                             : `> *Você tirou **${account.roll}** no d12. Seu jogador não ganhou Promessa.*`;
                         await showFintas(button, skill, result);
                     }

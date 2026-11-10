@@ -1,6 +1,6 @@
-import { ACTIONS_PER_HALF, MINIMA } from "../src/config/rp";
+import { ACTIONS_PER_HALF, MINIMA, WO_MS } from "../src/config/rp";
 import { npcDie, positionDie, resolveGk, resolvePass } from "../src/rp/dice";
-import { applyDribble, applyFitness } from "../src/rp/engine";
+import { applyDefend, applyDribble, applyFitness, applyHeaderSave, applyKeeperAngle } from "../src/rp/engine";
 import {
     applyDominar,
     completePass,
@@ -15,9 +15,30 @@ import {
     settlePeriod,
     woIfStale,
 } from "../src/rp/matchState";
-import { actorKey, emptyDice, kickoffState, type ActorRef } from "../src/rp/types";
+import { actorKey, emptyDice, kickoffState, type ActorRef, type SheetView } from "../src/rp/types";
 
 const player: ActorRef = { kind: "sheet", sheetId: "p1", controllerId: "u1" };
+
+it("persiste um encerramento por W.O. ao tentar driblar depois de 24h", () => {
+    const state = { ...kickoffState("f", 0), phase: "await_dribble" as const, deadBall: null, lastActionAt: Date.now() - WO_MS };
+    const sheet: SheetView = { id: "p1", discordId: "u1", position: "p", dice: emptyDice(), fintas: 3, skillId: null, trained: [] };
+    const result = applyDribble(state, sheet, "caneta", () => 0.5);
+    expect(result.ok).toBe(true);
+    expect(result.state).toMatchObject({ phase: "ended", endedReason: "wo" });
+});
+
+it.each(["defesa", "ângulo", "cabeceio"])("encerra por W.O. antes de resolver %s atrasado, sem alterar o placar", (kind) => {
+    const state = { ...kickoffState("f", 0), possession: "npc" as const, sector: 7, deadBall: null, lastActionAt: Date.now() - WO_MS };
+    const sheet: SheetView = { id: "gk", discordId: "keeper", position: "gk", dice: emptyDice(), fintas: 3, skillId: null, trained: [] };
+    const result =
+        kind === "defesa"
+            ? applyDefend(state, sheet, "desarme", () => 0.5)
+            : kind === "ângulo"
+              ? applyKeeperAngle(state, sheet, () => 0.5)
+              : applyHeaderSave(state, sheet, 17, () => 0, null);
+    expect(result.ok).toBe(true);
+    expect(result.state).toMatchObject({ phase: "ended", endedReason: "wo", humanGoals: 0, npcGoals: 0 });
+});
 
 describe("rp dice", () => {
     it("uses the same constant-based NPC die independently of the human attribute", () => {

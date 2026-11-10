@@ -403,3 +403,29 @@ Aliases mantidos: `parseDice` e `parseState` (`rp/store.ts`), `workflowOf` (`com
 - `configOf` (`competitions/config.ts`) ainda mescla com spread e cast; `validateConfig` só roda nas ações de staff.
 - `sheets.stats` (lido por `parseSheetLook` e pelos leitores de nacionalidade), `vantages`, `jogadores` e `functionalities` não foram revisados nesta etapa.
 - `src/config/economy.ts` já falhava em `prettier --check` no `HEAD`; não foi tocado.
+
+## Ciclo de vida da ficha — 09/11/2026
+
+- Decisão do usuário: Promessa é uma oportunidade por **personagem**, não por conta. Reabrir o cadastro não altera o resultado pendente. Redistribuir não cria outro personagem nem renova descontos.
+- **Resetar ficha** apaga definitivamente a ficha, sem snapshot, e permite cadastro completo com novo sorteio. **Encerrar personagem** guarda snapshot para consulta da staff e também permite novo personagem com novo sorteio. Essa regra substitui a restrição histórica de consumo por conta após arquivamento.
+- `src/rp/sheetService.ts` → `resetCharacter` coordena as mutações em `financialTransaction`, sem receber interação Discord. Mantém UUID esperado, bloqueio de participação, contratos, sucessão, ledger e fila de cargos na mesma transação. O painel apenas autoriza, confirma e apresenta.
+- `getOrCreatePromiseRoll` preserva sorteio não consumido e renova marca antiga consumida somente na ausência de ficha ativa. Reset/arquivamento apagam o marcador do personagem anterior.
+- Router verifica blacklist dos componentes persistentes e modais, inclusive aparência. Collectors locais mantêm sua guarda própria; não adicionar uma segunda resposta do router aos seus IDs.
+- Reset e W.O. usam leitores de estado; jogos já encerrados não são cancelados novamente ao fechar clube. `uncaughtExceptionMonitor` registra falha fatal sem impedir a saída padrão do Node; o host deve supervisionar o reinício.
+- Continuidade: `docs/auditoria-arquitetura-2026-11-09.md`. Sem schema ou definição nova de slash command; ativação exige build e reinício. Esta entrega é local, sem deploy ou alteração de dados de produção.
+- Validação local deste lote: `npm run check` aprovou typecheck, lint e 650 testes em 65 suítes; formatação dos arquivos TypeScript alterados aprovada.
+
+## W.O. de amistoso por inatividade — 09/11/2026
+
+- `engine.ts` verifica expiração antes de validar/executar a ação: W.O. retorna estado encerrado persistível, inclusive em drible/domínio, em vez de somente uma mensagem de erro com estado ativo.
+- `streetPlay.ts` → `settleIfOverdue` encerra partidas de rua sem competição após `WO_MS`, com releitura e atualização concorrente em `mutateStreetMatch`. Limpa defesa, timers e anúncio ofensivo pendente. Retorna `true` quando conclui o encerramento.
+- `streetRuntime.ts` verifica W.O. antes de entrega de anúncio e antes de aguardar jogador humano. Recupera também registros `status=live` cujo estado já contém `endedReason=wo`; o próximo ciclo após ativação libera os participantes. Prazo conta de `lastActionAt`, não da criação ou atualização da linha.
+- A regra das competições permanece: após 24h, aviso à staff e jogo pendente; sem W.O. automático.
+- Regressões em `tests/rp-engine.test.ts` e `tests/rp-street-flow.test.ts`: drible expirado, liberação dos dois participantes, defesa/anúncio pendentes, recuperação idempotente, limite de 24h, retomada concorrente e exclusão de competição. `npm run check`: 657 testes em 65 suítes, typecheck e lint aprovados. Sem schema ou registro de comandos novo; ativação exige build/reinício. Nenhum dado de produção foi alterado nesta correção.
+
+## Validação conectada de partidas — 09/11/2026
+
+- Matriz e limites: `docs/validacao-ciclos-partidas-2026-11-09.md`. `tests/rp-lifecycle.test.ts` percorre 12 cenários com os serviços reais e fronteiras Prisma/Discord simuladas. Inclui amistoso e liga completos, falha de conclusão oficial, carreira, recuperação de lesão/XP, retomada de prorrogação/pênaltis, W.O., defesa após reinício e status. Não há teste contra PostgreSQL real; usuário pediu para não acessar produção.
+- `liveForUser` não retorna pontes ou estados encerrados como partida ativa. `/partida status` ordena os registros legados e identifica encerramento na apresentação.
+- `engine.ts` aplica expiração também a defesa, saída do goleiro e defesa de cabeceio. `mutateStreetMatch` normaliza estados encerrados para status terminal e limpa oposições pendentes, preservando cancelamento explícito. Não remover esse comportamento supondo que todos os handlers fornecem `status`.
+- `npm run check`: typecheck, lint e 672 testes em 66 suítes aprovados; compilação TypeScript e formatação dos arquivos alterados aprovadas. Ativação: build/reinício, sem schema ou novo registro de comandos. Sem deploy nesta entrega.

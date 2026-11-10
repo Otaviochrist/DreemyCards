@@ -1,7 +1,8 @@
-import { readLineup } from "../competitions/json";
+import { resetCharacter } from "../rp/sheetService";
+import { readMatchState, readStreetState } from "../rp/stateJson";
 import { careerBySheet } from "../competitions/career";
-import { assertFreeForMatch, MatchParticipationError } from "../rp/participation";
-import { queuePlayerRoles, ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
+import { MatchParticipationError } from "../rp/participation";
+import { ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
 import { beginPreseason, WIZARD_PREFIX } from "./competitionWizard";
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
 import { validateCompetitionChannel } from "../competitions/channels";
@@ -21,8 +22,8 @@ import {
 } from "discord.js";
 import { randomUUID } from "node:crypto";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
-import { closeSeason, ensureClubBudget, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
-import { financialTransaction, ledger, moveWallet } from "../economy/wallet";
+import { closeSeason, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
+import { financialTransaction, moveWallet } from "../economy/wallet";
 import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
 import { NPC_DEFAULT_CONST } from "../config/rp";
@@ -159,7 +160,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const question =
                 action === "partida_resetar"
                     ? `Apagar ${target === "all" ? "todo o histórico de partidas" : `o histórico de <@${target}>`}?`
-                    : `${archive ? "Arquivar a ficha sem possibilidade de reativação" : "Apagar a ficha para refazer o cadastro do zero"} de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
+                    : `${archive ? "Arquivar a ficha para consulta da staff, sem possibilidade de reativação" : "Apagar definitivamente a ficha, sem arquivá-la"} de <@${target}> e removê-la do clube? Será possível criar outro personagem com um novo sorteio de Promessa. O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
             await interaction.reply({
                 content: `⚠️ **Confirma?** ${question}`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
@@ -400,29 +401,32 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             await financialTransaction(client.prisma, async (tx) => {
                 const live = await tx.dreemyrp_lives.findUnique({ where: { uuid: id } });
                 if (!live) throw new Error("Jogo ao vivo não encontrado.");
-                const state = live.state as Record<string, unknown>;
+                const state = readMatchState(live.state, `lives:${live.uuid}`);
+                if (!state) throw new Error("Estado da partida inválido.");
                 if (state.phase === "ended") throw new Error("Esta partida já foi encerrada.");
                 const ended = { ...state, phase: "ended", endedReason: "wo" };
                 if (typeof state.bridgeStreetId === "string") {
                     const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
                     if (!row || row.status !== "live") throw new Error("Partida já encerrada ou indisponível.");
+                    const streetState = readStreetState(row.state, `street:${row.uuid}`);
+                    if (!streetState) throw new Error("Estado da partida inválido.");
                     await tx.dreemyrp_street_matches.update({
                         where: { uuid: row.uuid },
                         data: {
                             status: "done",
                             state: {
-                                ...(row.state as Record<string, unknown>),
+                                ...streetState,
                                 phase: "ended",
                                 endedReason: "wo",
                                 pendingAction: null,
                                 pendingControllerId: null,
                                 pendingSide: null,
                                 pendingSince: null,
-                            } as InputJsonValue,
+                            } as unknown as InputJsonValue,
                         },
                     });
                 }
-                await tx.dreemyrp_lives.update({ where: { uuid: id }, data: { state: ended as InputJsonValue } });
+                await tx.dreemyrp_lives.update({ where: { uuid: id }, data: { state: ended as unknown as InputJsonValue } });
                 await tx.dreemyrp_fixtures.update({ where: { uuid: live.fixtureId }, data: { status: "wo" } });
             });
             await audit(client, { actorId, action: "rp.wo", targetId: id });
@@ -559,145 +563,12 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         }
 
         if (action.kind === "sheetReset") {
-            const reset = await financialTransaction(client.prisma, async (tx) => {
-                const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
-                if (!sheet || sheet.uuid !== action.sheetId || (action.archive && !sheet.skillId)) return null;
-                if (sheet.skillId) {
-                    await assertFreeForMatch(tx, [action.targetId]);
-                    const lobbies = await tx.dreemycompetitions_fixtures.findMany({
-                        where: { status: "lobby", readyDeadline: { gt: new Date() } },
-                        select: { lineup: true },
-                    });
-                    for (const fixture of lobbies) {
-                        const lineup = readLineup(fixture.lineup);
-                        if ([...(lineup.home?.sheets ?? []), ...(lineup.away?.sheets ?? [])].some((view) => view.id === sheet.uuid))
-                            throw new MatchParticipationError(action.targetId);
-                    }
-                }
-                if (action.archive) {
-                    await tx.dreemyrp_promise_rolls.upsert({
-                        where: { discordId: action.targetId },
-                        create: { discordId: action.targetId, used: true },
-                        update: { used: true },
-                    });
-                } else {
-                    await tx.dreemyrp_promise_rolls.deleteMany({ where: { discordId: action.targetId } });
-                }
-
-                await tx.dreemyeconomy_contracts.updateMany({
-                    where: { discordId: action.targetId, endedAt: null },
-                    data: { endedAt: new Date() },
-                });
-                await tx.dreemyeconomy_offers.updateMany({
-                    where: { discordId: action.targetId, status: "pending" },
-                    data: { status: "cancelled" },
-                });
-                let clubEffect: "none" | "left" | "transferred" | "closed" = "none";
-                let successorContractEnded: string | null = null;
-                const membership = await tx.dreemyrp_members.findFirst({
-                    where: { discordId: action.targetId, leftAt: null },
-                    orderBy: { joinedAt: "desc" },
-                });
-                if (membership) {
-                    const club = await tx.dreemyrp_clubs.findUnique({ where: { uuid: membership.clubId } });
-                    if (club?.ownerId === action.targetId) {
-                        const successor = await tx.dreemyrp_members.findFirst({
-                            where: { clubId: club.uuid, discordId: { not: action.targetId }, leftAt: null },
-                            orderBy: { joinedAt: "asc" },
-                        });
-                        if (successor) {
-                            const budget = await ensureClubBudget(tx, club.name);
-                            const ended = await tx.dreemyeconomy_contracts.updateMany({
-                                where: {
-                                    clubId: club.uuid,
-                                    discordId: successor.discordId,
-                                    endedAt: null,
-                                    weeklySalary: { gt: (budget.weeklyWageCap * 40n) / 100n },
-                                },
-                                data: { endedAt: new Date() },
-                            });
-                            if (ended.count) {
-                                successorContractEnded = successor.discordId;
-                                await ledger(tx, "contract.owner-limit", `user:${successor.discordId}`, 0n, interaction.user.id, {
-                                    clubId: club.uuid,
-                                    resetPlayerId: action.targetId,
-                                    reason: "Sucessão de dono no reset: salário excedia 40% do teto.",
-                                });
-                            }
-                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: successor.discordId } });
-                            await tx.dreemyrp_members.updateMany({
-                                where: { clubId: club.uuid, discordId: action.targetId, leftAt: null },
-                                data: { leftAt: new Date(), role: "player" },
-                            });
-                            await tx.dreemyrp_members.update({ where: { uuid: successor.uuid }, data: { role: "owner" } });
-                            await tx.dreemyrp_invites.updateMany({
-                                where: { clubId: club.uuid, fromId: action.targetId, status: "pending" },
-                                data: { status: "cancelled" },
-                            });
-                            clubEffect = "transferred";
-                        } else {
-                            const lives = await tx.dreemyrp_lives.findMany({ where: { clubId: club.uuid } });
-                            for (const live of lives) {
-                                const state = live.state as Record<string, unknown>;
-                                if (typeof state.bridgeStreetId === "string") {
-                                    const match = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
-                                    if (match?.status === "live")
-                                        await tx.dreemyrp_street_matches.update({
-                                            where: { uuid: match.uuid },
-                                            data: {
-                                                status: "done",
-                                                state: {
-                                                    ...(match.state as Record<string, unknown>),
-                                                    phase: "ended",
-                                                    endedReason: "cancelled",
-                                                    pendingAction: null,
-                                                    pendingControllerId: null,
-                                                    pendingSide: null,
-                                                    pendingSince: null,
-                                                } as InputJsonValue,
-                                            },
-                                        });
-                                }
-                                await tx.dreemyrp_lives.update({
-                                    where: { uuid: live.uuid },
-                                    data: { state: { ...state, phase: "ended", endedReason: "cancelled" } as InputJsonValue },
-                                });
-                            }
-                            await tx.dreemyrp_fixtures.updateMany({
-                                where: { clubId: club.uuid, status: { in: ["open", "live"] } },
-                                data: { status: "cancelled" },
-                            });
-                            await tx.dreemyrp_invites.updateMany({
-                                where: { clubId: club.uuid, status: "pending" },
-                                data: { status: "cancelled" },
-                            });
-                            await tx.dreemyrp_members.updateMany({
-                                where: { clubId: club.uuid, leftAt: null },
-                                data: { leftAt: new Date() },
-                            });
-                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: "" } });
-                            clubEffect = "closed";
-                        }
-                    } else {
-                        await tx.dreemyrp_members.updateMany({
-                            where: { clubId: membership.clubId, discordId: action.targetId, leftAt: null },
-                            data: { leftAt: new Date() },
-                        });
-                        clubEffect = "left";
-                    }
-                }
-
-                await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
-                const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
-                // Reset clears progression and appearance, while the chosen identity remains permanent.
-                if (action.archive) {
-                    await tx.dreemyrp_sheet_archive.create({
-                        data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: JSON.parse(JSON.stringify(sheet)) },
-                    });
-                }
-                await tx.dreemyrp_sheets.delete({ where: { uuid: sheet.uuid } });
-                await queuePlayerRoles(tx, interaction.guildId, action.targetId, true);
-                return { before, sheet, clubEffect, successorContractEnded };
+            const reset = await resetCharacter(client.prisma, {
+                discordId: action.targetId,
+                expectedSheetId: action.sheetId,
+                actorId: interaction.user.id,
+                guildId: interaction.guildId,
+                mode: action.archive ? "archive" : "delete",
             });
             if (!reset) {
                 await interaction.editReply({ content: denyText("Sem ficha."), components: [] });
@@ -734,10 +605,9 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 .setDescription(
                     [
                         `> *Ficha de <@${action.targetId}> ${action.archive ? "arquivada" : "resetada"}.*`,
-                        `> *Antes: ${reset.before}.*`,
-                        ...(action.archive
-                            ? ["> *A ficha anterior só pode ser consultada pela staff.*"]
-                            : ["> *Use `/ficha` → **Criar ficha** para refazer o cadastro completo.*"]),
+                        `> *Antes: d${parseDice(reset.sheet.dice).chute} chute · ${parseTrained(reset.sheet.trained).length} treinos · ${reset.sheet.fintas}★ · ${reset.sheet.xp} XP.*`,
+                        ...(action.archive ? ["> *A ficha anterior só pode ser consultada pela staff.*"] : []),
+                        "> *Use `/ficha` → **Criar ficha** para criar outro personagem, com um novo sorteio de Promessa.*",
                         `> *Clube: ${clubMessage}.*`,
                         ...(rolesSynced ? [] : [ROLES_PENDING]),
                         ...(reset.successorContractEnded
