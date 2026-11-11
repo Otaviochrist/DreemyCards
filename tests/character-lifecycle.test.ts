@@ -8,6 +8,7 @@ import type { Tx } from "../src/economy/wallet";
 function scenario() {
     const sheet = { uuid: "sheet", discordId: "player", skillId: "muralha", dice: emptyDice(), trained: [], fintas: 3, xp: 7 };
     const tx = {
+        dreemyeconomy_loans: { findFirst: jest.fn().mockResolvedValue(null) },
         $queryRaw: jest.fn(),
         dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(sheet), delete: jest.fn() },
         dreemyrp_promise_rolls: { deleteMany: jest.fn() },

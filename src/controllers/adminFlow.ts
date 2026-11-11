@@ -34,6 +34,7 @@ import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, okText } from "..
 import { clearPlayerFromLineup } from "./economyManager";
 import { formatMatchLine, listMatchesForUser, listRecentMatches } from "./matchHistory";
 import { cards2client } from "./playersManager";
+import { listRoleIds } from "./countryRoles";
 import { ADMIN_ACTIONS, ADMIN_CANCEL_PREFIX, ADMIN_CONFIRM_PREFIX, ADMIN_MODAL_PREFIX, adminModalFor, type AdminAction } from "./adminUi";
 
 const DENIED = "Você não tem permissão para usar este painel neste servidor.";
@@ -98,6 +99,10 @@ export async function handleAdminSelect(client: DreemyClient, interaction: Strin
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         await showCompetitionAdminMenu(client, interaction);
 
+        return;
+    }
+    if (action === "cargos_ids" || action === "cargos_paises_ids") {
+        await listRoleIds(interaction, action === "cargos_paises_ids");
         return;
     }
     // catalogo_recarregar: sem input, executa na hora.
@@ -240,7 +245,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             if (!season) return fail("Não há temporada aberta.");
             const token = createConfirmation(actorId, { kind: "seasonClose", seasonId: season.uuid });
             await interaction.editReply({
-                content: `Encerrar **${season.name}**? Isso paga folhas vencidas, encerra contratos e liquida despesas reservadas.`,
+                content: `Encerrar **${season.name}**? Isso paga folhas vencidas, encerra contratos por temporada e liquida despesas reservadas. Os contratos anuais mantêm o vencimento acordado.`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
             });
             return;
@@ -492,7 +497,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         if (action.kind === "seasonClose") {
             const season = await closeSeason(client.prisma, interaction.user.id, action.seasonId);
             await interaction.editReply({
-                content: okText(`Temporada ${season.name} encerrada. Contratos expirados e despesas liquidadas.`),
+                content: okText(`Temporada ${season.name} encerrada. Contratos da temporada encerrados e despesas liquidadas.`),
                 components: [],
             });
             return;

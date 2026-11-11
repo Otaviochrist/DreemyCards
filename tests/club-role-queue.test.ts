@@ -21,6 +21,7 @@ function clubScenario(kind: "hire" | "transfer" | "renew") {
         fee: 10n,
     };
     const tx = {
+        dreemyeconomy_loans: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) },
         dreemyrp_role_sync: { upsert: jest.fn() },
         dreemyrp_sheets: {
             findUnique: jest.fn().mockResolvedValue({ uuid: "sheet" }),

@@ -34,6 +34,7 @@ async function resetSheet(stats: unknown, archive = false) {
             dreemycompetitions_fixtures: { findMany: jest.fn().mockResolvedValue([]) },
             $queryRaw: jest.fn(),
             dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(sheet), delete: remove },
+            dreemyeconomy_loans: { findFirst: jest.fn().mockResolvedValue(null) },
             dreemyrp_members: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
             dreemyeconomy_contracts: { updateMany: jest.fn() },
             dreemyeconomy_offers: { updateMany: jest.fn() },

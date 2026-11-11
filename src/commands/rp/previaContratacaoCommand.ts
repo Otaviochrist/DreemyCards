@@ -23,7 +23,6 @@ const CLUB = "Fluminense";
 const PLAYER = "Gabriel Nunes";
 const TIMEOUT = 120_000;
 const WEEKLY_AVAILABLE = 12_500n;
-const TRANSFER_BALANCE = 750_000n;
 const DEMO_TERMS = { salary: 2500n, shirt: 18, clause: null as bigint | null };
 type Terms = typeof DEMO_TERMS;
 
@@ -57,13 +56,7 @@ export default class extends Command {
             if (crest) view.setThumbnail(crest.url);
             return view;
         };
-        const start = embed("Contratar jogador", [
-            PLAYER,
-            "Jogador sem clube. Preencha os termos para preparar a proposta.",
-            "",
-            `Verba salarial disponível · ${formatMoney(WEEKLY_AVAILABLE)} por semana`,
-            `Saldo para transferências · ${formatMoney(TRANSFER_BALANCE)}`,
-        ]);
+        const start = embed("Contratar jogador", [PLAYER, "Jogador sem clube. Preencha os termos para preparar a proposta."]);
         const files = [...(hero ? [hero.file] : []), ...(crest ? [crest.file] : [])];
         const initial = await interaction.reply({
             embeds: [start],

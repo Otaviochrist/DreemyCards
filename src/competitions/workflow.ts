@@ -8,6 +8,7 @@ import { simulateScore } from "./simulation";
 import { standings } from "./standings";
 import { SETUP_STEPS, isComplete, publicationProblems, roundBlockers, signature, workflowOf, type SetupStep } from "./workflowState";
 import { ensureClubBudget } from "../economy/clubs";
+import { validContractInSeason } from "../economy/contractTerms";
 import { readStreetRecord } from "../rp/stateJson";
 
 export type WizardAction =
@@ -219,7 +220,7 @@ async function financialReview(tx: Tx, data: WizardData) {
                     throw new Error(`Saldo de ${team.name} insuficiente para retirar ${-transfer}. A revisão permanece aberta.`);
                 if (award?.status === "active" && salaryDelta < 0n && budget) {
                     const contracts = await tx.dreemyeconomy_contracts.findMany({
-                        where: { clubId: team.clubId!, endedAt: null, seasonId: award.seasonId! },
+                        where: { clubId: team.clubId!, endedAt: null, ...validContractInSeason(award.seasonId!, new Date()) },
                     });
                     const club = await tx.dreemyrp_clubs.findUniqueOrThrow({ where: { uuid: team.clubId! } });
                     const cap = budget.weeklyWageCap + salaryDelta;

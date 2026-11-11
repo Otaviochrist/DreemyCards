@@ -5,6 +5,8 @@ import { json } from "./config";
 import { advanceCompetition, recoverCompetitionDefense } from "./live";
 import { preseasonRoundNotice } from "./playerPanel";
 import { tablePayload } from "./ui";
+import { contractNoticePayload, readContractNotice } from "../rp/clubOfferUi";
+import { offerById } from "../rp/clubService";
 const started = new WeakSet<DreemyClient>();
 export function startCompetitions(client: DreemyClient) {
     if (started.has(client)) return;
@@ -112,6 +114,19 @@ export function startCompetitions(client: DreemyClient) {
                             messageId = message.id;
                             await client.prisma.dreemycompetitions_editions.update({ where: { uuid: e.uuid }, data: { messageId } });
                         }
+                    } else if (payload.type === "club-contract") {
+                        const notice = readContractNotice(item.payload);
+                        if (!notice) throw new Error("Dados do aviso de contratação inválidos.");
+                        const offer = notice.stage === "accepted" ? null : await offerById(client.prisma, notice.offerId);
+                        const interactive =
+                            offer?.status === "pending" && offer.revision === notice.revision && offer.expiresAt > new Date();
+                        const message = await channel.send({
+                            ...contractNoticePayload(notice, interactive),
+                            allowedMentions: { parse: [] },
+                            nonce,
+                            enforceNonce: true,
+                        });
+                        messageId = message.id;
                     } else if (payload.type === "preseason-round" && payload.editionId && payload.actorId && payload.round) {
                         const edition = await client.prisma.dreemycompetitions_editions.findUniqueOrThrow({
                             where: { uuid: payload.editionId },

@@ -1,4 +1,6 @@
+import { AttachmentBuilder, MessageFlags, type StringSelectMenuInteraction } from "discord.js";
 import { NATIONALITIES } from "../config/nationalities";
+import { replyError } from "../ui/theme";
 
 // ISO 3166-1 region codes plus Kosovo, commonly used in football communities.
 const REGION_CODES = new Set(
@@ -69,6 +71,32 @@ export function isCountryRole(name: string, id?: string): boolean {
 }
 
 export type CountryRole = { id: string; name: string };
+
+export async function listRoleIds(interaction: StringSelectMenuInteraction, onlyCountries: boolean) {
+    if (!interaction.guild) return replyError(interaction, "Use este painel dentro de um servidor.");
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const fetched = await interaction.guild.roles.fetch();
+    const roles = [...fetched.values()]
+        .filter((role) => !onlyCountries || (role.id !== interaction.guildId && isCountryRole(role.name, role.id)))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id))
+        .map(({ id, name }) => ({ id, name }));
+    if (!roles.length)
+        return interaction.editReply({
+            content: onlyCountries ? "Nenhum cargo de país identificado neste servidor." : "Nenhum cargo encontrado neste servidor.",
+        });
+    const pages = countryRolePages(roles, onlyCountries ? "Cargos de países" : "Cargos do servidor");
+    const files = [
+        new AttachmentBuilder(Buffer.from(roles.map(({ name, id }) => `${name} — ${id}`).join("\n")), {
+            name: onlyCountries ? "cargos-paises.txt" : "cargos-servidor.txt",
+        }),
+        new AttachmentBuilder(Buffer.from(roles.map(({ id }) => id).join("\n")), {
+            name: onlyCountries ? "ids-paises.txt" : "ids-cargos.txt",
+        }),
+    ];
+    await interaction.editReply({ content: pages[0], files, allowedMentions: { parse: [] } });
+    for (const content of pages.slice(1))
+        await interaction.followUp({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+}
 
 export function countryRolePages(roles: CountryRole[], title = "Cargos de países"): string[] {
     const pages: string[] = [];
