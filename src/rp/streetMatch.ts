@@ -52,7 +52,9 @@ export async function mutateStreetMatch(
                     pendingSide: null,
                     pendingSince: null,
                     rolloverOffered: false,
-                    ...(terminal.botDelivery?.status === "pending" && terminal.endedReason !== "fulltime"
+                    ...(terminal.botDelivery?.status === "pending" &&
+                    terminal.endedReason !== "fulltime" &&
+                    !(terminal.endedReason === "wo" && terminal.botDelivery.kind === "wo")
                         ? { botDelivery: undefined }
                         : {}),
                     ...(terminal.overview && !terminal.competition

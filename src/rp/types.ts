@@ -194,6 +194,7 @@ export type StreetMatchState = MatchState & {
     lastBotActionAt?: number;
     botDelivery?: {
         id: string;
+        kind?: "wo";
         text: string;
         status: "pending" | "sent";
         createdAt: number;

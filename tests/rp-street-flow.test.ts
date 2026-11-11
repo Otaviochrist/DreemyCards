@@ -124,7 +124,8 @@ it("encerra por W.O. mesmo com defesa humana e anúncio de ataque pendentes", as
         pendingAction: null,
         pendingSince: null,
     });
-    expect(h.state().botDelivery).toBeUndefined();
+    expect(h.state().botDelivery).toMatchObject({ kind: "wo", status: "sent", text: expect.stringContaining("W.O.") });
+    expect(h.state().botDelivery?.id).not.toBe("old-attack");
     expect(reservesPlayer(h.row(), "b")).toBe(false);
 });
 

@@ -346,16 +346,55 @@ describe("ciclos conectados de partidas", () => {
         h.player("a");
         const id = await startFriendly(h);
         jest.clearAllTimers();
-        jest.setSystemTime(Date.now() + WO_MS + 1);
+        const expiredAt = Date.now() + WO_MS + 1;
         let recovered!: typeof import("../src/rp/streetRuntime");
         jest.isolateModules(() => {
             recovered = jest.requireActual("../src/rp/streetRuntime");
         });
+        jest.useFakeTimers();
+        jest.setSystemTime(expiredAt);
+        h.send.mockClear();
+        h.send.mockRejectedValueOnce(new Error("Discord unavailable"));
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
         await recovered.advanceFriendlyBots(h.client(), id);
         expect(h.rows("dreemyrp_street_matches")[0].status).toBe("done");
         expect(h.street(id)).toMatchObject({ phase: "ended", endedReason: "wo" });
         expect(await blockingParticipation(h.client().prisma, ["a"])).toBeNull();
+        expect(h.street(id).botDelivery).toMatchObject({ kind: "wo", status: "pending", attempts: 1 });
+        const nextAt = h.street(id).botDelivery!.nextAt;
+        jest.isolateModules(() => {
+            recovered = jest.requireActual("../src/rp/streetRuntime");
+        });
+        jest.useFakeTimers();
+        jest.setSystemTime(nextAt);
+        await recovered.advanceFriendlyBots(h.client(), id);
+        await recovered.advanceFriendlyBots(h.client(), id);
+        expect(h.street(id).botDelivery).toMatchObject({ status: "sent", attempts: 2 });
+        expect(h.send).toHaveBeenCalledTimes(2);
         expect(await startFriendly(h)).not.toBe(id);
+    });
+
+    it.each(["atual", "legado"])("mantém a defesa aberta no prazo após um ataque %s perto do W.O.", async (version) => {
+        const h = lifecycleHarness();
+        h.player("a");
+        h.player("b");
+        const id = await startFriendly(h, "b");
+        const state = h.street(id);
+        h.patch("dreemyrp_street_matches", id, { state: { ...state, sector: 7, deadBall: null } });
+        const attackAt = state.lastActionAt + WO_MS - 60_000;
+        jest.setSystemTime(attackAt);
+        await withActionRoll(0.95, 0, () =>
+            streetAct(h.client(), h.interaction() as never, `street:${id}`, { kind: "shot", placed: false }),
+        );
+        const pending = h.street(id);
+        expect(pending).toMatchObject({ lastActionAt: attackAt, pendingSince: attackAt, pendingControllerId: "b" });
+        if (version === "legado") h.patch("dreemyrp_street_matches", id, { state: { ...pending, lastActionAt: state.lastActionAt } });
+        jest.setSystemTime(state.lastActionAt + WO_MS + 1);
+        await advanceFriendlyBots(h.client(), id);
+        expect(h.rows("dreemyrp_street_matches")[0].status).toBe("live");
+        expect(h.street(id).pendingControllerId).toBe("b");
+        expect(await resolvePending(h.client(), id, "b", "desarme")).toMatchObject({ ok: true });
+        expect(h.street(id).endedReason).toBeNull();
     });
 
     it("ação do goleiro expirada mantém estado, status e liberação consistentes", async () => {
@@ -385,11 +424,14 @@ describe("ciclos conectados de partidas", () => {
         ).rejects.toThrow("Discord unavailable");
         const pending = h.street(id).pendingAction;
         expect(pending?.attackSample).toBe(0.95);
+        const beforeRestart = Date.now();
         jest.clearAllTimers();
         let play!: typeof import("../src/rp/streetPlay");
         jest.isolateModules(() => {
             play = jest.requireActual("../src/rp/streetPlay");
         });
+        jest.useFakeTimers();
+        jest.setSystemTime(beforeRestart);
         const row = h.rows("dreemyrp_street_matches")[0];
         await play.settleIfOverdue(h.client(), row as never);
         await jest.advanceTimersByTimeAsync(STREET_REACTION_MS + 1);
