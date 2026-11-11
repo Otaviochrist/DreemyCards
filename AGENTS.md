@@ -349,11 +349,11 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 - `/ficha` pede nome e Homem/Mulher no mesmo modal. `stats.playerGender` é preservado pelo reset comum e volta pré-selecionado na reconfiguração. O campo ainda não concede cargo de gênero. Carreira exige ficha configurada.
 - O menu de nacionalidade usa o banner `assets/position-banners/ficha-nationality.png`, agrupa seleções por continente e oculta as lotadas, exceto para quem já tem o cargo. O aceite revalida o limite.
-- `/listar-ids-paises` lista todos os cargos por padrão, inclusive `@everyone`. A opção `apenas-paises:Sim` aplica o filtro anterior. A resposta e os arquivos TXT são privados.
+- A listagem passou para `/admin` em **Listar IDs de cargos** ou **Listar IDs de países**. O primeiro inclui `@everyone`. A resposta e os arquivos TXT são privados.
 - `src/rp/playerRoles.ts` sincroniza 46 cargos de registro, posição, habilidade, fintas e clube no servidor configurado em `src/config/playerRoles.ts`. Enfileira na transação da criação, do reset ou da mudança de vínculo, tenta depois do commit e retoma pendências no ready e a cada 15 segundos. Abrir a ficha sem configuração também agenda a atualização. Não há sincronização retroativa. Nacionalidade usa a entrega separada em `src/rp/nationality.ts`.
 - A tabela `dreemyrp_role_sync` já foi aplicada ao banco de runtime usado nesta sessão após o erro P2021. Em outros bancos, use `npm run prisma:push` antes do build e reinício. Falhas de entrega preservam a pendência. A versão do registro protege contra a remoção de uma atualização posterior.
-- `/previa-contratacao` simula a contratação de jogador sem clube. Formulário e revisão privados. Proposta, contraproposta e desfecho usam uma mensagem pública no canal, com botões restritos a quem iniciou. Saldo, salário, duração de um ano, camisa e multa opcional são fictícios. O fluxo real de `/clube` continua com propostas privadas, contrato por temporada e sem contraproposta. Compra e empréstimo estão fora desta prévia.
-- A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.
+- `/clube` → **Contratar ou renovar** revisa salário e camisa em privado antes de publicar. Proposta, contraproposta e aceite são entregues pela fila no canal de origem. Cada revisão só pode ser aceita por quem recebeu os termos. Contratos anuais mantêm o vencimento entre temporadas financeiras, com pagamento semanal nas temporadas abertas. Propostas e contratos antigos preservam o regime por temporada. `/previa-contratacao` continua disponível para simulação.
+- Para ativar a contratação real, aplicar o schema com `npm run prisma:push` antes de compilar e reiniciar. Rodar `npm run deploy` para retirar o slash antigo de IDs dos registros do Discord.
 
 
 ## Refatoração de arquitetura — 05/11/2026

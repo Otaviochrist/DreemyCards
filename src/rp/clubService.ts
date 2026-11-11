@@ -1,6 +1,16 @@
 import type { PrismaClient } from "@prisma/client";
 import { SERIE_A_CLUBS } from "../config/serieA";
-import { acceptOffer, changeOwner, claimClub, ensureClubBudget, leaveClub, proposeContract, rejectOffer } from "../economy/clubs";
+import {
+    acceptOffer,
+    changeOwner,
+    claimClub,
+    counterOffer,
+    ensureClubBudget,
+    leaveClub,
+    proposeContract,
+    rejectOffer,
+} from "../economy/clubs";
+import { activeContract } from "../economy/contractTerms";
 import { financialTransaction } from "../economy/wallet";
 
 export type ClubRef = { uuid: string; name: string; ownerId: string };
@@ -47,7 +57,7 @@ export async function vacantClubs(db: PrismaClient): Promise<string[]> {
 /** Dados financeiros do clube para o painel. Garante a existência do orçamento. */
 export async function clubFinance(db: PrismaClient, club: ClubRef, details: boolean): Promise<ClubFinance> {
     const budget = await financialTransaction(db, (tx) => ensureClubBudget(tx, club.name));
-    const contracts = await db.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, endedAt: null } });
+    const contracts = await db.dreemyeconomy_contracts.findMany({ where: { clubId: club.uuid, ...activeContract() } });
     const committed = contracts.reduce((sum, c) => sum + c.weeklySalary, 0n);
     const season = await db.dreemyeconomy_seasons.findUnique({ where: { activeKey: "active" } });
     const awards = await db.dreemyeconomy_salary_awards.findMany({
@@ -66,13 +76,14 @@ export async function clubFinance(db: PrismaClient, club: ClubRef, details: bool
 }
 
 /** Propostas pendentes em que o usuário é jogador, proponente ou dono do clube vendedor. */
-export async function pendingOffersFor(db: PrismaClient, userId: string) {
+export async function pendingOffersFor(db: PrismaClient, userId: string, guildId: string | null) {
     const owned = await db.dreemyrp_clubs.findMany({ where: { ownerId: userId }, select: { uuid: true } });
     return db.dreemyeconomy_offers.findMany({
         where: {
             status: "pending",
             expiresAt: { gt: new Date() },
             OR: [{ discordId: userId }, { proposedBy: userId }, { sellerClubId: { in: owned.map((c) => c.uuid) } }],
+            AND: { OR: [{ guildId: null }, { guildId }] },
         },
         orderBy: { createdAt: "desc" },
         take: 25,
@@ -89,8 +100,15 @@ export function claimVacantClub(db: PrismaClient, userId: string, name: string, 
     });
 }
 
-export function proposeOffer(db: PrismaClient, userId: string, targetId: string, weeklySalary: bigint, fee?: bigint) {
-    return attempt(() => proposeContract(db, userId, targetId, weeklySalary, fee));
+export function proposeOffer(
+    db: PrismaClient,
+    userId: string,
+    targetId: string,
+    weeklySalary: bigint,
+    fee?: bigint,
+    details?: Parameters<typeof proposeContract>[5],
+) {
+    return attempt(() => proposeContract(db, userId, targetId, weeklySalary, fee, details));
 }
 
 /** Aceita a proposta; devolve o aviso de desfecho produzido pela economia. */
@@ -100,14 +118,21 @@ export function acceptPendingOffer(
     offerId: string,
     guildId: string | null,
     syncRoles: (discordId: string) => Promise<boolean>,
+    revision?: number,
 ): Promise<ServiceResult<string>> {
-    return attempt(() => acceptOffer(db, userId, offerId, guildId, syncRoles));
+    return attempt(() => acceptOffer(db, userId, offerId, guildId, syncRoles, revision));
 }
 
-export function rejectPendingOffer(db: PrismaClient, userId: string, offerId: string): Promise<ServiceResult<void>> {
-    return attempt(async () => {
-        await rejectOffer(db, userId, offerId);
-    });
+export function rejectPendingOffer(db: PrismaClient, userId: string, offerId: string, revision?: number, guildId?: string | null) {
+    return attempt(() => rejectOffer(db, userId, offerId, revision, guildId));
+}
+
+export function negotiateOffer(...args: Parameters<typeof counterOffer>) {
+    return attempt(() => counterOffer(...args));
+}
+
+export function offerById(db: PrismaClient, uuid: string) {
+    return db.dreemyeconomy_offers.findUnique({ where: { uuid } });
 }
 
 /** Dono libera um jogador do próprio clube. */

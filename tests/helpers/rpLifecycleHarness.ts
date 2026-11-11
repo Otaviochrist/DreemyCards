@@ -6,7 +6,7 @@ import { readStreetState } from "../../src/rp/stateJson";
 import { emptyDice } from "../../src/rp/types";
 
 type Row = Record<string, unknown>;
-type Query = { where?: Row; data?: Row; create?: Row; update?: Row; orderBy?: Row; take?: number };
+type Query = { where?: Row; data?: Row; create?: Row; update?: Row; orderBy?: Row; take?: number; _sum?: Row };
 type Tables = Record<string, Row[]>;
 
 function matches(value: unknown, condition: unknown): boolean {
@@ -88,7 +88,10 @@ export function lifecycleHarness() {
     const defaults = () => ({ uuid: `record-${++revision}`, createdAt: new Date(), updatedAt: new Date(Date.now() + revision) });
     function data(row: Row, patch: Row) {
         for (const [key, value] of Object.entries(patch)) {
-            if (isRecord(value) && "increment" in value) row[key] = Number(row[key] ?? 0) + Number(value.increment);
+            if (isRecord(value) && typeof value.increment === "bigint") {
+                const previous = row[key];
+                row[key] = (typeof previous === "bigint" ? previous : 0n) + value.increment;
+            } else if (isRecord(value) && "increment" in value) row[key] = Number(row[key] ?? 0) + Number(value.increment);
             else if (isRecord(value) && "decrement" in value) row[key] = Number(row[key] ?? 0) - Number(value.decrement);
             else row[key] = structuredClone(value);
         }
@@ -120,6 +123,15 @@ export function lifecycleHarness() {
                             }
                             if (operation === "findMany") return structuredClone(args.take ? selected.slice(0, args.take) : selected);
                             if (operation === "count") return selected.length;
+                            if (operation === "aggregate") {
+                                const sums = Object.keys(args._sum ?? {}).map((key) => [
+                                    key,
+                                    selected.length
+                                        ? selected.reduce((total, row) => total + (typeof row[key] === "bigint" ? row[key] : 0n), 0n)
+                                        : null,
+                                ]);
+                                return { _sum: Object.fromEntries(sums) };
+                            }
                             if (operation === "findFirst" || operation === "findUnique") return structuredClone(selected[0] ?? null);
                             if (operation === "findUniqueOrThrow" || operation === "findFirstOrThrow") {
                                 if (!selected[0]) throw new Error(`Missing ${model}`);
@@ -131,6 +143,11 @@ export function lifecycleHarness() {
                                     ...(model === "dreemyrp_street_matches"
                                         ? { status: "lobby", awayCaptain: null, awayPlayers: [], state: {}, competitionFixtureId: null }
                                         : {}),
+                                    ...(model === "dreemyeconomy_offers"
+                                        ? { status: "pending", revision: 0, counterBy: null, sellerAccepted: false, playerAccepted: false }
+                                        : {}),
+                                    ...(model === "dreemyeconomy_contracts" ? { endedAt: null, validUntil: null } : {}),
+                                    ...(model === "dreemyrp_members" ? { joinedAt: new Date(), leftAt: null, role: "player" } : {}),
                                     ...structuredClone(operation === "upsert" ? args.create : args.data),
                                 };
                                 rows.push(row);

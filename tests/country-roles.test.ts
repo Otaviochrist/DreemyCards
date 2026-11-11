@@ -1,6 +1,6 @@
-import { MessageFlags, type ChatInputCommandInteraction } from "discord.js";
+import { MessageFlags, type StringSelectMenuInteraction } from "discord.js";
 import type DreemyClient from "../src/client";
-import ListarIdsPaisesCommand from "../src/commands/utils/listarIdsPaisesCommand";
+import { handleAdminSelect } from "../src/controllers/adminFlow";
 import { countryRolePages, isCountryRole } from "../src/controllers/countryRoles";
 
 it.each(["🇧🇷 Brasil", "🇦🇷 ┊ Argentina", "🇦🇹 𝑨𝒖𝒔𝒕𝒓𝒊𝒂", "『Ｂｒａｓｉｌ』", "✦ Estados Unidos ✦", "Inglaterra", "Costa do Marfim"])(
@@ -24,14 +24,23 @@ it("splits long lists without losing names or IDs and keeps messages under Disco
     for (const role of roles) expect(pages.join("\n")).toContain(`${role.name} — ${role.id}`);
 });
 
-function interactionFor(roles: { id: string; name: string }[], onlyCountries: boolean | null = null) {
+const guildId = "1553889922467897386";
+
+beforeEach(() => {
+    jest.replaceProperty(process, "env", { ...process.env, DISCORD_GUILD_ID: guildId });
+});
+afterEach(() => jest.restoreAllMocks());
+
+function interactionFor(roles: { id: string; name: string }[], onlyCountries = false, isAdmin = true) {
     return {
-        guildId: "guild",
-        options: { getBoolean: jest.fn().mockReturnValue(onlyCountries) },
+        guildId,
+        values: [onlyCountries ? "cargos_paises_ids" : "cargos_ids"],
+        memberPermissions: { has: () => isAdmin },
         guild: { roles: { fetch: jest.fn().mockResolvedValue(new Map(roles.map((role) => [role.id, role]))) } },
         deferReply: jest.fn().mockResolvedValue(undefined),
         editReply: jest.fn().mockResolvedValue(undefined),
         followUp: jest.fn().mockResolvedValue(undefined),
+        reply: jest.fn().mockResolvedValue(undefined),
     };
 }
 
@@ -41,7 +50,7 @@ it("fetches roles and sends every page privately with exact names and all IDs in
         name: `🇦🇹 ┊ ${"Áustria ".repeat(8)}${i}`,
     }));
     const interaction = interactionFor([...roles, { id: "admin", name: "Administrador" }], true);
-    await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
+    await handleAdminSelect({} as DreemyClient, interaction as unknown as StringSelectMenuInteraction);
     expect(interaction.guild.roles.fetch).toHaveBeenCalledTimes(1);
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     const initial = interaction.editReply.mock.calls[0][0];
@@ -62,23 +71,30 @@ it("fetches roles and sends every page privately with exact names and all IDs in
 
 it("lists all roles by default, including @everyone and staff roles", async () => {
     const interaction = interactionFor([
-        { id: "guild", name: "@everyone" },
+        { id: guildId, name: "@everyone" },
         { id: "admin", name: "Administrador" },
         { id: "country", name: "🇧🇷 Brasil" },
     ]);
-    await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
+    await handleAdminSelect({} as DreemyClient, interaction as unknown as StringSelectMenuInteraction);
     const payload = interaction.editReply.mock.calls[0][0];
     expect(payload.content).toContain("Cargos do servidor · 3 encontrados");
-    expect(payload.files[1].attachment.toString("utf8").split("\n")).toEqual(expect.arrayContaining(["guild", "admin", "country"]));
+    expect(payload.files[1].attachment.toString("utf8").split("\n")).toEqual(expect.arrayContaining([guildId, "admin", "country"]));
     expect(payload.allowedMentions).toEqual({ parse: [] });
 });
 
 it("responds privately when no country roles exist", async () => {
     const interaction = interactionFor([{ id: "admin", name: "Administrador" }], true);
-    await new ListarIdsPaisesCommand().handleExecution({} as DreemyClient, interaction as unknown as ChatInputCommandInteraction);
+    await handleAdminSelect({} as DreemyClient, interaction as unknown as StringSelectMenuInteraction);
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     expect(interaction.editReply).toHaveBeenCalledWith({ content: expect.stringContaining("Nenhum cargo de país") });
     expect(interaction.followUp).not.toHaveBeenCalled();
+});
+
+it("does not fetch or disclose role IDs to non-admin members", async () => {
+    const interaction = interactionFor([{ id: "admin", name: "Administrador" }], false, false);
+    await handleAdminSelect({} as DreemyClient, interaction as unknown as StringSelectMenuInteraction);
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ flags: MessageFlags.Ephemeral }));
+    expect(interaction.guild.roles.fetch).not.toHaveBeenCalled();
 });
 
 it.each([

@@ -73,6 +73,8 @@ model dreemyeconomy_contracts {
   clubId       String
   discordId    String
   weeklySalary BigInt
+  shirtNumber  Int?
+  validUntil   DateTime?
   startedAt    DateTime  @default(now())
   endedAt      DateTime?
 
@@ -91,6 +93,11 @@ model dreemyeconomy_offers {
   proposedBy     String
   fee            BigInt    @default(0)
   weeklySalary   BigInt
+  shirtNumber    Int?
+  channelId      String?
+  guildId        String?
+  revision       Int       @default(0)
+  counterBy      String?
   status         String    @default("pending")
   sellerAccepted Boolean   @default(false)
   playerAccepted Boolean   @default(false)

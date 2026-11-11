@@ -19,6 +19,8 @@ import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, denyText, replyError } from "../ui/theme";
 import { handleStreetComponent } from "../commands/rp/amistosoCommand";
 import { COMPETITION_PREFIX, handleCompetitionButton } from "../competitions/ui";
+import { handleClubOffer } from "../controllers/clubOfferFlow";
+import { CLUB_OFFER_PREFIX } from "../rp/clubOfferUi";
 
 function isExpiredInteractionError(error: unknown): boolean {
     return error instanceof Error && "code" in error && (error as { code?: number }).code === 10062;
@@ -138,12 +140,24 @@ export default class InteractionCreateEvent {
     private async routeComponent(interaction: Interaction): Promise<void> {
         if (!interaction.isMessageComponent() && !interaction.isModalSubmit()) return;
         // Collectors locais possuem sua própria guarda; não responder duas vezes aos seus IDs.
-        const routed = ["rp:", "admin:", "street:", "competition:", "competicao:", "register:", "ficha:look", "money:look"].some((prefix) =>
-            interaction.customId.startsWith(prefix),
-        );
+        const routed = [
+            "rp:",
+            "admin:",
+            "street:",
+            "competition:",
+            "competicao:",
+            "register:",
+            "ficha:look",
+            "money:look",
+            CLUB_OFFER_PREFIX,
+        ].some((prefix) => interaction.customId.startsWith(prefix));
         if (!routed) return;
         if (await isUserBlacklisted(this.client, interaction.user.id)) {
             await safeReplyError(interaction, MESSAGES.blacklisted);
+            return;
+        }
+        if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith(CLUB_OFFER_PREFIX)) {
+            await handleClubOffer(this.client, interaction);
             return;
         }
         if (interaction.isButton() && interaction.customId.startsWith(OVERVIEW_PREFIX)) {

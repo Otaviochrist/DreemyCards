@@ -12,6 +12,7 @@ import {
     MessageFlags,
     ModalBuilder,
     ModalSubmitInteraction,
+    PermissionFlagsBits,
     RepliableInteraction,
     StringSelectMenuBuilder,
     StringSelectMenuInteraction,
@@ -43,6 +44,7 @@ import { activeClubFor, clubRoster } from "../../rp/store";
 import { isAdminInteraction, isUserBlacklisted } from "../../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
 import { applyClubBanner, clubCrestFor } from "../../ui/clubBanner";
+import { contractCard, contractTermFields, offerResponseRow, readContractTerms } from "../../rp/clubOfferUi";
 
 const PANEL_MS = 10 * 60_000;
 const MODAL_MS = 5 * 60_000;
@@ -60,7 +62,7 @@ const ACTIONS = [
     {
         value: "convidar",
         label: "Contratar ou renovar",
-        description: "O dono seleciona um jogador e propõe o salário semanal.",
+        description: "O dono propõe salário e camisa para um contrato de um ano.",
         emoji: "✍️",
     },
     {
@@ -194,11 +196,17 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
     if (activeBonus > 0n)
         lines.push(quote(`Bônus incluído no teto: **+${formatMoney(activeBonus)}/semana**, até encerrar a temporada atual.`));
     if (pendingBonus > 0n) lines.push(quote(`Reservado para a próxima temporada: **+${formatMoney(pendingBonus)}/semana**.`));
+    const contractTerms = (contract: (typeof contracts)[number]) => {
+        const salary = `**${formatMoney(contract.weeklySalary)}**/semana`;
+        return contract.validUntil
+            ? `${salary} · camisa ${contract.shirtNumber} · vence <t:${Math.floor(contract.validUntil.getTime() / 1000)}:D>`
+            : salary;
+    };
     if (details) {
         lines.push("", quote("Contratos:"));
         lines.push(
             ...(contracts.length
-                ? contracts.map((c) => quote(`<@${c.discordId}> · **${formatMoney(c.weeklySalary)}**/semana`))
+                ? contracts.map((c) => quote(`<@${c.discordId}> · ${contractTerms(c)}`))
                 : [quote("Nenhum contrato vigente.")]),
         );
         lines.push("", quote("Últimos lançamentos:"));
@@ -211,7 +219,7 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
         );
     }
     const own = contracts.find((c) => c.discordId === userId);
-    if (!details && own) lines.push(quote(`Seu contrato: **${formatMoney(own.weeklySalary)}**/semana.`));
+    if (!details && own) lines.push(quote(`Seu contrato · ${contractTerms(own)}`));
     embed.setDescription(lines.join("\n").slice(0, 4096));
     return { embeds: [embed], files };
 }
@@ -220,6 +228,10 @@ type Offer = PendingOffer;
 
 function offerLine(o: Offer) {
     const kind = o.kind === "transfer" ? "Transferência" : "Contrato";
+    if (o.shirtNumber != null) {
+        const recipient = o.counterBy === o.discordId ? o.proposedBy : o.discordId;
+        return `> ***${kind}*** *· <@${o.discordId}>*\n> *${formatMoney(o.weeklySalary)}/semana · camisa ${o.shirtNumber} · 1 ano*\n> *Aguardando <@${recipient}>*`;
+    }
     const seller = o.sellerClubId ? ` · vendedor ${o.sellerAccepted ? "aceitou" : "pendente"}` : "";
     return `> ***${kind}*** *· <@${o.discordId}>*\n> *${formatMoney(o.weeklySalary)}/semana · taxa ${formatMoney(o.fee)} · jogador ${o.playerAccepted ? "aceitou" : "pendente"}${seller}*\n> \`${o.uuid}\``;
 }
@@ -232,7 +244,11 @@ async function offerChoices(client: DreemyClient, offers: Offer[]) {
             return {
                 label: `${kind} · ${player?.username ?? o.discordId}`.slice(0, 100),
                 value: o.uuid,
-                description: `${formatMoney(o.weeklySalary)}/semana · taxa ${formatMoney(o.fee)}`.slice(0, 100),
+                description:
+                    `${formatMoney(o.weeklySalary)}/semana · ${o.shirtNumber != null ? `camisa ${o.shirtNumber}` : `taxa ${formatMoney(o.fee)}`}`.slice(
+                        0,
+                        100,
+                    ),
             };
         }),
     );
@@ -292,8 +308,14 @@ export default class extends Command {
                     .addLabelComponents(...fields),
             );
             await render().catch(() => undefined);
-            const submit = await select.awaitModalSubmit({ time: MODAL_MS, filter: (m) => m.customId === modalId }).catch(() => null);
+            const submit = await select
+                .awaitModalSubmit({ time: MODAL_MS, filter: (m) => m.customId === modalId && m.user.id === userId })
+                .catch(() => null);
             if (submit) await submit.deferReply({ flags: MessageFlags.Ephemeral });
+            if (submit && (await isUserBlacklisted(client, submit.user.id))) {
+                await replyError(submit, MESSAGES.blacklisted);
+                return null;
+            }
             return submit;
         };
         const done = async (target: RepliableInteraction, task: () => Promise<Reply>) => {
@@ -421,14 +443,66 @@ export default class extends Command {
         if (action === "convidar" || action === "transferencia") {
             const transfer = action === "transferencia";
             const fields = [userField(transfer ? "Jogador de outro clube" : "Jogador (pode ser você)")];
-            if (transfer) fields.push(textField("valor", "Taxa de transferência (R$)", `0 a ${FEE_MAX}`));
-            fields.push(textField("salario", "Salário semanal (R$)", `0 a ${SALARY_MAX}`));
-            const submit = await ask(transfer ? "Propor transferência" : "Contratar ou renovar", fields);
+            if (transfer)
+                fields.push(
+                    textField("valor", "Taxa de transferência (R$)", `0 a ${FEE_MAX}`),
+                    textField("salario", "Salário semanal (R$)", `0 a ${SALARY_MAX}`),
+                );
+            else fields.push(...contractTermFields());
+            const submit = await ask(transfer ? "Propor transferência" : "Contrato de um ano", fields);
             if (!submit) return;
             return done(submit, async () => {
                 const target = submit.fields.getSelectedUsers("usuario", true).first()!;
+                if (!transfer) {
+                    if (!submit.guildId || !submit.channel?.isSendable())
+                        throw new Error("Abra o painel em um canal onde o bot possa publicar.");
+                    const sendPermission = submit.channel.isThread()
+                        ? PermissionFlagsBits.SendMessagesInThreads
+                        : PermissionFlagsBits.SendMessages;
+                    if (
+                        !submit.appPermissions?.has([
+                            PermissionFlagsBits.ViewChannel,
+                            sendPermission,
+                            PermissionFlagsBits.EmbedLinks,
+                            PermissionFlagsBits.AttachFiles,
+                        ])
+                    )
+                        throw new Error("O bot precisa de permissão para enviar mensagens, imagens e embeds neste canal.");
+                    const { salary, shirtNumber } = readContractTerms(submit);
+                    const club = (await activeClubFor(client, userId))?.club;
+                    if (club?.ownerId !== userId) throw new Error("Só o dono do clube pode fazer isso.");
+                    const sendId = `${modalId}:enviar`;
+                    const preview = await submit.editReply({
+                        ...contractCard("Proposta pronta para envio", club.name, target.id, salary, shirtNumber),
+                        components: [
+                            new ActionRowBuilder<ButtonBuilder>().addComponents(
+                                new ButtonBuilder().setCustomId(sendId).setLabel("Publicar proposta").setStyle(ButtonStyle.Primary),
+                            ),
+                        ],
+                    });
+                    const send = await preview
+                        .awaitMessageComponent({
+                            componentType: ComponentType.Button,
+                            filter: (click) => click.customId === sendId && click.user.id === userId,
+                            time: MODAL_MS,
+                        })
+                        .catch(() => null);
+                    if (send) await send.deferUpdate();
+                    await submit.editReply({ components: [] });
+                    if (!send) return "Tempo esgotado. Abra o painel para preparar outra proposta.";
+                    if (await isUserBlacklisted(client, send.user.id)) throw new Error(MESSAGES.blacklisted);
+                    unwrap(
+                        await proposeOffer(client.prisma, userId, target.id, salary, undefined, {
+                            shirtNumber,
+                            guildId: submit.guildId,
+                            channelId: submit.channel.id,
+                            clubId: club.uuid,
+                        }),
+                    );
+                    return "Proposta registrada por 72h. O bot vai publicá-la neste canal. As partes também podem responder em **/clube → Propostas**.";
+                }
                 const salary = parseAmount(submit.fields.getTextInputValue("salario"), SALARY_MAX, "o salário");
-                const fee = transfer ? parseAmount(submit.fields.getTextInputValue("valor"), FEE_MAX, "a taxa") : undefined;
+                const fee = parseAmount(submit.fields.getTextInputValue("valor"), FEE_MAX, "a taxa");
                 const offer = unwrap(await proposeOffer(client.prisma, userId, target.id, salary, fee));
                 return `Proposta \`${offer.uuid}\` criada, válida por 72h.\nSalário: **${formatMoney(offer.weeklySalary)}/semana**. Taxa: **${formatMoney(offer.fee)}**.\nO jogador ${offer.kind === "transfer" ? "e o dono vendedor aceitam" : "aceita"} em **/clube → Propostas**. Nenhum valor foi cobrado ainda.`;
             });
@@ -440,9 +514,10 @@ export default class extends Command {
             let chosen: string | null = null;
             let notice = "";
             const view = async () => {
-                const offers = await pendingOffersFor(client.prisma, userId);
+                const offers = await pendingOffersFor(client.prisma, userId, select.guildId);
                 if (!offers.length) return { content: `${notice}\nNenhuma proposta pendente.`.trim(), embeds: [], components: [] };
                 if (!chosen || !offers.some((o) => o.uuid === chosen)) chosen = offers[0]!.uuid;
+                const selected = offers.find((o) => o.uuid === chosen)!;
                 const choices = await offerChoices(client, offers);
                 const embed = new EmbedBuilder()
                     .setTitle("Clube · Propostas")
@@ -458,20 +533,22 @@ export default class extends Command {
                                 .setCustomId(`${prefix}:pick`)
                                 .addOptions(choices.map((c) => ({ ...c, default: c.value === chosen }))),
                         ),
-                        new ActionRowBuilder<ButtonBuilder>().addComponents(
-                            new ButtonBuilder().setCustomId(`${prefix}:accept`).setLabel("Aceitar").setStyle(ButtonStyle.Success),
-                            new ButtonBuilder()
-                                .setCustomId(`${prefix}:reject`)
-                                .setLabel("Recusar ou cancelar")
-                                .setStyle(ButtonStyle.Danger),
-                        ),
+                        selected.shirtNumber != null
+                            ? offerResponseRow(selected.uuid, selected.revision)
+                            : new ActionRowBuilder<ButtonBuilder>().addComponents(
+                                  new ButtonBuilder().setCustomId(`${prefix}:accept`).setLabel("Aceitar").setStyle(ButtonStyle.Success),
+                                  new ButtonBuilder()
+                                      .setCustomId(`${prefix}:reject`)
+                                      .setLabel("Recusar ou cancelar")
+                                      .setStyle(ButtonStyle.Danger),
+                              ),
                     ],
                 };
             };
             const prompt = await select.editReply(await view());
             const offersCollector = prompt.createMessageComponentCollector({
                 time: MODAL_MS,
-                filter: (c) => c.customId.startsWith(prefix),
+                filter: (c) => c.customId.startsWith(prefix) && c.user.id === userId,
             });
             let working = false;
             offersCollector.on("collect", async (component) => {
@@ -479,6 +556,10 @@ export default class extends Command {
                 working = true;
                 try {
                     await component.deferUpdate();
+                    if (await isUserBlacklisted(client, component.user.id)) {
+                        await component.followUp({ content: denyText(MESSAGES.blacklisted), flags: MessageFlags.Ephemeral });
+                        return;
+                    }
                     if (component.isStringSelectMenu()) {
                         chosen = component.values[0] ?? chosen;
                         notice = "";
@@ -489,7 +570,7 @@ export default class extends Command {
                             );
                             notice = accepted.ok ? accepted.data : denyText(accepted.cause);
                         } else {
-                            const rejected = await rejectPendingOffer(client.prisma, userId, chosen);
+                            const rejected = await rejectPendingOffer(client.prisma, userId, chosen, undefined, select.guildId);
                             notice = rejected.ok ? "Proposta encerrada sem cobrança." : denyText(rejected.cause);
                         }
                     }

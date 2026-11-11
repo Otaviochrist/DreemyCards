@@ -1,5 +1,7 @@
 import { readLineup } from "../competitions/json";
 import { ensureClubBudget } from "../economy/clubs";
+import { activeContract } from "../economy/contractTerms";
+import { budgetForClub, OWNER_WAGE_PERCENT } from "../config/clubEconomy";
 import { assertFreeForMatch, MatchParticipationError } from "./participation";
 import { queuePlayerRoles } from "./playerRoles";
 import { readMatchState, readStreetState } from "./stateJson";
@@ -89,7 +91,7 @@ export async function resetCharacter(db: PrismaClient | Tx, request: CharacterRe
         await tx.dreemyrp_promise_rolls.deleteMany({ where: { discordId: request.discordId } });
 
         await tx.dreemyeconomy_contracts.updateMany({
-            where: { discordId: request.discordId, endedAt: null },
+            where: { discordId: request.discordId, ...activeContract() },
             data: { endedAt: new Date() },
         });
         await tx.dreemyeconomy_offers.updateMany({
@@ -111,12 +113,23 @@ export async function resetCharacter(db: PrismaClient | Tx, request: CharacterRe
                 });
                 if (successor) {
                     const budget = await ensureClubBudget(tx, club.name);
+                    const seasonLimit = (budget.weeklyWageCap * OWNER_WAGE_PERCENT) / 100n;
+                    const annualLimit = (budgetForClub(club.name).weeklyWageCap * OWNER_WAGE_PERCENT) / 100n;
                     const ended = await tx.dreemyeconomy_contracts.updateMany({
                         where: {
                             clubId: club.uuid,
                             discordId: successor.discordId,
-                            endedAt: null,
-                            weeklySalary: { gt: (budget.weeklyWageCap * 40n) / 100n },
+                            ...activeContract(),
+                            ...(annualLimit < seasonLimit
+                                ? {
+                                      AND: {
+                                          OR: [
+                                              { weeklySalary: { gt: seasonLimit } },
+                                              { validUntil: { not: null }, weeklySalary: { gt: annualLimit } },
+                                          ],
+                                      },
+                                  }
+                                : { weeklySalary: { gt: seasonLimit } }),
                         },
                         data: { endedAt: new Date() },
                     });
