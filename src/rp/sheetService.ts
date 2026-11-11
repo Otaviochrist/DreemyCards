@@ -1,6 +1,7 @@
 import { readLineup } from "../competitions/json";
 import { ensureClubBudget } from "../economy/clubs";
 import { activeContract } from "../economy/contractTerms";
+import { requireNoLoan } from "../economy/loans";
 import { budgetForClub, OWNER_WAGE_PERCENT } from "../config/clubEconomy";
 import { assertFreeForMatch, MatchParticipationError } from "./participation";
 import { queuePlayerRoles } from "./playerRoles";
@@ -75,6 +76,7 @@ export async function resetCharacter(db: PrismaClient | Tx, request: CharacterRe
     return financialTransaction(db, async (tx) => {
         const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: request.discordId } });
         if (!sheet || sheet.uuid !== request.expectedSheetId || (request.mode === "archive" && !sheet.skillId)) return null;
+        await requireNoLoan(tx, request.discordId);
         if (sheet.skillId) {
             await assertFreeForMatch(tx, [request.discordId]);
             const lobbies = await tx.dreemycompetitions_fixtures.findMany({
@@ -107,6 +109,12 @@ export async function resetCharacter(db: PrismaClient | Tx, request: CharacterRe
         if (membership) {
             const club = await tx.dreemyrp_clubs.findUnique({ where: { uuid: membership.clubId } });
             if (club?.ownerId === request.discordId) {
+                if (
+                    await tx.dreemyeconomy_loans.findFirst({
+                        where: { returnedAt: null, OR: [{ originClubId: club.uuid }, { borrowerClubId: club.uuid }] },
+                    })
+                )
+                    throw new Error("O clube tem empréstimos ativos. Transfira a gestão antes de encerrar esta ficha.");
                 const successor = await tx.dreemyrp_members.findFirst({
                     where: { clubId: club.uuid, discordId: { not: request.discordId }, leftAt: null },
                     orderBy: { joinedAt: "asc" },

@@ -1,4 +1,15 @@
-import { acceptOffer, closeSeason, counterOffer, openSeason, processPayroll, proposeContract } from "../src/economy/clubs";
+import {
+    acceptOffer,
+    closeSeason,
+    counterOffer,
+    leaveClub,
+    openSeason,
+    processPayroll,
+    proposeContract,
+    releasePayment,
+    setTransferWindow,
+} from "../src/economy/clubs";
+import { processLoans } from "../src/economy/loans";
 import { annualContractEnd } from "../src/economy/contractTerms";
 import { contractNoticePayload, readContractNotice } from "../src/rp/clubOfferUi";
 import { lifecycleHarness } from "./helpers/rpLifecycleHarness";
@@ -93,4 +104,72 @@ it("keeps annual contracts through financial seasons and stops payroll at the ag
 it("discards a missing or invalid public negotiation notice", () => {
     expect(readContractNotice(null)).toBeNull();
     expect(readContractNotice({ type: "club-contract", stage: "accepted", validUntil: "unknown" })).toBeNull();
+});
+
+async function market() {
+    const { h, db } = setup();
+    h.player("origin-owner");
+    h.seed("dreemyrp_clubs", { uuid: "origin", name: "Palmeiras", ownerId: "origin-owner" });
+    h.seed("dreemyrp_members", { clubId: "origin", discordId: "origin-owner", leftAt: null, joinedAt: new Date() });
+    h.seed("dreemyeconomy_clubs", { clubName: "Palmeiras", weeklyWageCap: 60_000n, transferBalance: 1_000_000n, expenseReserve: 0n });
+    const season = await openSeason(db, "staff", "Temporada");
+    const hired = await proposeContract(db, "origin-owner", "player", 2_501n, undefined, {
+        ...terms,
+        clubId: "origin",
+        releaseClause: 5_000n,
+    });
+    await acceptOffer(db, "player", hired.uuid, terms.guildId, undefined, 0);
+    await setTransferWindow(db, "staff", true);
+    return { h, db, season };
+}
+
+it("lets the player confirm a single release payment from their wallet", async () => {
+    const { h, db } = await market();
+    const payment = await releasePayment(db, "player");
+    expect(payment?.amount).toBe(5_000n);
+    await expect(leaveClub(db, "player", undefined, terms.guildId, { ...payment!, amount: 1n })).rejects.toThrow("multa mudou");
+    await leaveClub(db, "player", undefined, terms.guildId, payment!);
+    await expect(leaveClub(db, "player", undefined, terms.guildId, payment!)).rejects.toThrow("sem clube");
+    expect(h.rows("dreemyeconomy_wallets")).toContainEqual(expect.objectContaining({ discordId: "player", balance: 5_000n }));
+    expect(h.rows("dreemyeconomy_clubs")).toContainEqual(expect.objectContaining({ clubName: "Palmeiras", transferBalance: 1_005_000n }));
+    expect(h.rows("dreemyrp_members").filter((member) => member.discordId === "player" && member.leftAt === null)).toHaveLength(0);
+    expect(h.rows("dreemyeconomy_ledger").filter((entry) => entry.kind === "clause.pay")).toHaveLength(1);
+});
+
+it("lets the buying club pay the full clause with the player's acceptance", async () => {
+    const { h, db } = await market();
+    const offer = await proposeContract(db, "owner", "player", 4_000n, 1n, { ...terms, kind: "release" });
+    expect(offer.fee).toBe(5_000n);
+    await expect(acceptOffer(db, "origin-owner", offer.uuid, terms.guildId, undefined, 0)).rejects.toThrow("Apenas");
+    await acceptOffer(db, "player", offer.uuid, terms.guildId, undefined, 0);
+    expect(h.rows("dreemyeconomy_clubs")).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ clubName: "Palmeiras", transferBalance: 1_005_000n, expenseReserve: 0n }),
+            expect.objectContaining({ clubName: "Fluminense", transferBalance: 745_000n }),
+        ]),
+    );
+    expect(h.rows("dreemyeconomy_wallets")).toContainEqual(expect.objectContaining({ discordId: "player", balance: 10_000n }));
+    expect(h.rows("dreemyrp_members")).toContainEqual(expect.objectContaining({ clubId: "club", discordId: "player", leftAt: null }));
+});
+
+it("gets consent on the latest loan terms, splits pay and restores the original club once", async () => {
+    const { h, db, season } = await market();
+    const offer = await proposeContract(db, "owner", "player", 0n, 0n, { ...terms, kind: "loan", loanMonths: 2, borrowerShare: 70 });
+    await counterOffer(db, "origin-owner", offer.uuid, 0, terms.guildId, 0n, terms.shirtNumber, { borrowerShare: 40 });
+    await expect(acceptOffer(db, "player", offer.uuid, terms.guildId, undefined, 0)).rejects.toThrow("termos mudaram");
+    await acceptOffer(db, "player", offer.uuid, terms.guildId, undefined, 1);
+    expect(h.rows("dreemyeconomy_loans")).toHaveLength(0);
+    await acceptOffer(db, "owner", offer.uuid, terms.guildId, undefined, 1);
+    const [loan] = h.rows("dreemyeconomy_loans");
+    const endsAt = new Date("2026-03-06T12:00:00Z");
+    expect(loan).toMatchObject({ originClubId: "origin", borrowerClubId: "club", endsAt, originWage: 1_501n });
+    await expect(leaveClub(db, "owner", "player", terms.guildId)).rejects.toThrow("emprestado");
+    await processPayroll(db, season.nextPayrollAt);
+    const salaries = h.rows("dreemyeconomy_ledger").filter((row) => row.kind === "salary");
+    expect(salaries).toMatchObject([{ amount: 2_501n, details: { originWage: "1501", borrowerWage: "1000" } }]);
+    await processLoans(db, endsAt);
+    await processLoans(db, endsAt);
+    const roster = h.rows("dreemyrp_members").filter((member) => member.discordId === "player" && member.leftAt === null);
+    expect(roster).toMatchObject([{ clubId: "origin", joinedAt: endsAt }]);
+    expect(h.rows("dreemyeconomy_ledger").filter((row) => row.kind === "loan.return")).toHaveLength(1);
 });

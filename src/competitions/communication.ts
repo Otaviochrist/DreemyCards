@@ -36,6 +36,11 @@ export async function contractNotice(
         playerId: offer.discordId,
         salary: offer.weeklySalary.toString(),
         shirtNumber: offer.shirtNumber,
+        kind: offer.kind,
+        fee: offer.fee.toString(),
+        releaseClause: offer.releaseClause?.toString() ?? null,
+        loanMonths: offer.loanMonths,
+        borrowerShare: offer.borrowerShare,
         expiresAt: offer.expiresAt.toISOString(),
         validUntil: validUntil?.toISOString() ?? null,
     });

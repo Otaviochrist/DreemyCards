@@ -9,7 +9,7 @@ import {
     type ModalSubmitInteraction,
 } from "discord.js";
 import { isRecord } from "../functions/jsonGuards";
-import { CONTRACT_SALARY_MAX, validateContractTerms } from "../economy/contractTerms";
+import { CONTRACT_SALARY_MAX, TRANSFER_FEE_MAX, validateContractTerms, type MarketKind, type MarketTerms } from "../economy/contractTerms";
 import { clubBannerFor, clubCrestFor } from "../ui/clubBanner";
 import { COLORS, formatMoney } from "../ui/theme";
 
@@ -24,29 +24,58 @@ export function offerResponseRow(offerId: string, revision: number) {
     );
 }
 
-export function contractTermFields(salary?: bigint, shirt?: number) {
-    const salaryInput = new TextInputBuilder().setCustomId("salario").setStyle(TextInputStyle.Short).setMaxLength(5).setRequired(true);
-    const shirtInput = new TextInputBuilder().setCustomId("camisa").setStyle(TextInputStyle.Short).setMaxLength(2).setRequired(true);
-    if (salary !== undefined) salaryInput.setValue(salary.toString());
-    if (shirt !== undefined) shirtInput.setValue(String(shirt));
+export function marketKind(value: unknown): MarketKind {
+    return value === "transfer" || value === "loan" || value === "release" ? value : "contract";
+}
+
+export function contractTermFields(kind: MarketKind = "contract", current?: Partial<MarketTerms>) {
+    const field = (id: string, label: string, maxLength: number, value?: number | bigint | null, required = true) => {
+        const input = new TextInputBuilder().setCustomId(id).setStyle(TextInputStyle.Short).setMaxLength(maxLength).setRequired(required);
+        if (value != null) input.setValue(String(value));
+        return new LabelBuilder().setLabel(label).setTextInputComponent(input);
+    };
+    const shirt = field("camisa", "Camisa (1 a 99)", 2, current?.shirtNumber);
+    const fee = field("taxa", "Taxa em reais (0 se não houver)", 8, current?.fee ?? 0n);
+    if (kind === "loan")
+        return [
+            shirt,
+            fee,
+            field("meses", "Prazo em meses (1 a 6)", 1, current?.loanMonths),
+            field("parcela", "% do salário pago pelo destino (0 a 100)", 3, current?.borrowerShare),
+        ];
     return [
-        new LabelBuilder()
-            .setLabel("Salário semanal em reais")
-            .setDescription(`Valor inteiro entre R$ 0 e ${formatMoney(CONTRACT_SALARY_MAX)}.`)
-            .setTextInputComponent(salaryInput),
-        new LabelBuilder().setLabel("Número da camisa").setDescription("Escolha de 1 a 99.").setTextInputComponent(shirtInput),
+        field("salario", `Salário semanal em reais (até ${formatMoney(CONTRACT_SALARY_MAX)})`, 5, current?.salary),
+        shirt,
+        field("multa", "Multa rescisória em reais (opcional)", 8, current?.releaseClause, false),
+        ...(kind === "transfer" ? [fee] : []),
     ];
 }
 
-export function readContractTerms(interaction: ModalSubmitInteraction) {
-    const salaryText = interaction.fields.getTextInputValue("salario").trim();
-    const shirtText = interaction.fields.getTextInputValue("camisa").trim();
-    if (!/^\d{1,5}$/.test(salaryText) || !/^\d{1,2}$/.test(shirtText))
-        throw new Error("Use números inteiros para preencher o salário e a camisa.");
-    const salary = BigInt(salaryText);
-    const shirtNumber = Number(shirtText);
-    validateContractTerms(salary, shirtNumber);
-    return { salary, shirtNumber };
+export function readContractTerms(interaction: ModalSubmitInteraction, kind: MarketKind = "contract"): MarketTerms {
+    const read = (id: string, max: number, optional = false): string | null => {
+        const text = interaction.fields.getTextInputValue(id).trim();
+        if (!text && optional) return null;
+        if (!/^\d+$/.test(text) || text.length > max) throw new Error("Use números inteiros para preencher os termos.");
+        return text;
+    };
+    const shirtNumber = Number(read("camisa", 2));
+    const salary = kind === "loan" ? 0n : BigInt(read("salario", 5)!);
+    const clause = kind === "loan" ? null : read("multa", 8, true);
+    const releaseClause = clause === null ? null : BigInt(clause);
+    validateContractTerms(salary, shirtNumber, releaseClause);
+    if (kind === "loan" || kind === "transfer") {
+        const fee = BigInt(read("taxa", 8)!);
+        if (fee > TRANSFER_FEE_MAX) throw new Error("Taxa acima do máximo permitido.");
+        if (kind === "loan") {
+            const loanMonths = Number(read("meses", 1));
+            const borrowerShare = Number(read("parcela", 3));
+            if (loanMonths < 1 || loanMonths > 6 || borrowerShare > 100)
+                throw new Error("Informe de 1 a 6 meses e uma parcela entre 0% e 100%.");
+            return { salary, shirtNumber, fee, loanMonths, borrowerShare };
+        }
+        return { salary, shirtNumber, fee, releaseClause };
+    }
+    return { salary, shirtNumber, releaseClause };
 }
 
 type ContractNotice = {
@@ -59,6 +88,11 @@ type ContractNotice = {
     shirtNumber: number;
     expiresAt: Date;
     validUntil: Date | null;
+    kind: MarketKind;
+    fee: bigint;
+    releaseClause: bigint | null;
+    loanMonths?: number;
+    borrowerShare?: number;
 };
 
 export function readContractNotice(value: unknown): ContractNotice | null {
@@ -89,6 +123,11 @@ export function readContractNotice(value: unknown): ContractNotice | null {
         shirtNumber: value.shirtNumber,
         expiresAt,
         validUntil,
+        kind: marketKind(value.kind),
+        fee: typeof value.fee === "string" && /^\d+$/.test(value.fee) ? BigInt(value.fee) : 0n,
+        releaseClause: typeof value.releaseClause === "string" && /^\d+$/.test(value.releaseClause) ? BigInt(value.releaseClause) : null,
+        loanMonths: typeof value.loanMonths === "number" ? value.loanMonths : undefined,
+        borrowerShare: typeof value.borrowerShare === "number" ? value.borrowerShare : undefined,
     };
 }
 
@@ -100,6 +139,7 @@ export function contractCard(
     shirtNumber: number,
     validUntil?: Date | null,
     deadline?: Date,
+    market?: Partial<MarketTerms> & { kind: MarketKind },
 ) {
     const hero = clubBannerFor(clubName);
     const crest = clubCrestFor(clubName);
@@ -107,8 +147,17 @@ export function contractCard(
         `Jogador · <@${playerId}>`,
         `Salário semanal · ${formatMoney(salary)}`,
         `Camisa · ${shirtNumber}`,
-        "Duração · 1 ano",
-        ...(validUntil ? [`Vencimento · <t:${Math.floor(validUntil.getTime() / 1000)}:D>`] : []),
+        market?.kind === "loan" ? `Duração · ${market.loanMonths} mês(es)` : "Duração · 1 ano",
+        ...(market?.kind === "loan" && market.borrowerShare !== undefined
+            ? [`Divisão do salário · destino ${market.borrowerShare}% · origem ${100 - market.borrowerShare}%`]
+            : []),
+        ...(market?.fee !== undefined && market.kind !== "contract"
+            ? [`${market.kind === "release" ? "Multa do contrato de origem" : "Taxa"} · ${formatMoney(market.fee)}`]
+            : []),
+        ...(market?.releaseClause ? [`Multa do novo contrato · ${formatMoney(market.releaseClause)}`] : []),
+        ...(validUntil
+            ? [`${market?.kind === "loan" ? "Retorno previsto" : "Vencimento"} · <t:${Math.floor(validUntil.getTime() / 1000)}:D>`]
+            : []),
     ];
     const description = [
         `*${clubName} - ${title}*`,
@@ -129,13 +178,14 @@ export function contractNoticePayload(notice: ContractNotice, interactive: boole
     const title = { offered: "Proposta recebida", countered: "Contraproposta recebida", accepted: "Contrato confirmado" }[notice.stage];
     return {
         ...contractCard(
-            title,
+            notice.kind === "loan" && notice.stage === "accepted" ? "Empréstimo confirmado" : title,
             notice.clubName,
             notice.playerId,
             notice.salary,
             notice.shirtNumber,
             notice.validUntil,
             interactive ? notice.expiresAt : undefined,
+            notice,
         ),
         components: interactive ? [offerResponseRow(notice.offerId, notice.revision)] : [],
     };

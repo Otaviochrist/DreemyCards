@@ -91,6 +91,9 @@ export function lifecycleHarness() {
             if (isRecord(value) && typeof value.increment === "bigint") {
                 const previous = row[key];
                 row[key] = (typeof previous === "bigint" ? previous : 0n) + value.increment;
+            } else if (isRecord(value) && typeof value.decrement === "bigint") {
+                const previous = row[key];
+                row[key] = (typeof previous === "bigint" ? previous : 0n) - value.decrement;
             } else if (isRecord(value) && "increment" in value) row[key] = Number(row[key] ?? 0) + Number(value.increment);
             else if (isRecord(value) && "decrement" in value) row[key] = Number(row[key] ?? 0) - Number(value.decrement);
             else row[key] = structuredClone(value);
@@ -144,10 +147,18 @@ export function lifecycleHarness() {
                                         ? { status: "lobby", awayCaptain: null, awayPlayers: [], state: {}, competitionFixtureId: null }
                                         : {}),
                                     ...(model === "dreemyeconomy_offers"
-                                        ? { status: "pending", revision: 0, counterBy: null, sellerAccepted: false, playerAccepted: false }
+                                        ? {
+                                              status: "pending",
+                                              revision: 0,
+                                              counterBy: null,
+                                              sellerAccepted: false,
+                                              playerAccepted: false,
+                                              buyerAccepted: true,
+                                          }
                                         : {}),
                                     ...(model === "dreemyeconomy_contracts" ? { endedAt: null, validUntil: null } : {}),
                                     ...(model === "dreemyrp_members" ? { joinedAt: new Date(), leftAt: null, role: "player" } : {}),
+                                    ...(model === "dreemyeconomy_loans" ? { returnedAt: null } : {}),
                                     ...structuredClone(operation === "upsert" ? args.create : args.data),
                                 };
                                 rows.push(row);

@@ -68,43 +68,69 @@ model dreemyeconomy_salary_awards {
 
 // Versões temporais permitem recuperar folha atrasada com o contrato da época.
 model dreemyeconomy_contracts {
-  uuid         String    @id @default(cuid())
-  seasonId     String
-  clubId       String
-  discordId    String
-  weeklySalary BigInt
-  shirtNumber  Int?
-  validUntil   DateTime?
-  startedAt    DateTime  @default(now())
-  endedAt      DateTime?
+  uuid          String    @id @default(cuid())
+  seasonId      String
+  clubId        String
+  discordId     String
+  weeklySalary  BigInt
+  shirtNumber   Int?
+  releaseClause BigInt?
+  validUntil    DateTime?
+  startedAt     DateTime  @default(now())
+  endedAt       DateTime?
 
   @@index([seasonId, startedAt, endedAt])
   @@index([clubId, discordId, endedAt])
 }
 
 model dreemyeconomy_offers {
-  uuid           String    @id @default(cuid())
-  kind           String
-  seasonId       String
-  buyerClubId    String
-  sellerClubId   String?
-  sellerOwnerId  String?
-  discordId      String
-  proposedBy     String
-  fee            BigInt    @default(0)
-  weeklySalary   BigInt
-  shirtNumber    Int?
-  channelId      String?
-  guildId        String?
-  revision       Int       @default(0)
-  counterBy      String?
-  status         String    @default("pending")
-  sellerAccepted Boolean   @default(false)
-  playerAccepted Boolean   @default(false)
-  createdAt      DateTime  @default(now())
-  expiresAt      DateTime
+  uuid             String   @id @default(cuid())
+  kind             String
+  seasonId         String
+  buyerClubId      String
+  sellerClubId     String?
+  sellerOwnerId    String?
+  discordId        String
+  proposedBy       String
+  fee              BigInt   @default(0)
+  weeklySalary     BigInt
+  shirtNumber      Int?
+  releaseClause    BigInt?
+  loanMonths       Int?
+  borrowerShare    Int?
+  sourceContractId String?
+  channelId        String?
+  guildId          String?
+  revision         Int      @default(0)
+  counterBy        String?
+  status           String   @default("pending")
+  sellerAccepted   Boolean  @default(false)
+  playerAccepted   Boolean  @default(false)
+  buyerAccepted    Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  expiresAt        DateTime
 
   @@index([discordId, status])
+}
+
+model dreemyeconomy_loans {
+  uuid               String    @id @default(cuid())
+  offerId            String    @unique
+  discordId          String
+  sheetId            String
+  originClubId       String
+  borrowerClubId     String
+  borrowerMemberId   String
+  borrowerContractId String    @unique
+  originWage         BigInt
+  channelId          String?
+  guildId            String?
+  endsAt             DateTime
+  returnedAt         DateTime?
+
+  @@index([returnedAt, endsAt])
+  @@index([discordId, returnedAt])
+  @@index([originClubId, returnedAt])
 }
 
 model dreemycards_utils {

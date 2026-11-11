@@ -16,8 +16,6 @@ import {
     RepliableInteraction,
     StringSelectMenuBuilder,
     StringSelectMenuInteraction,
-    TextInputBuilder,
-    TextInputStyle,
     UserSelectMenuBuilder,
 } from "discord.js";
 import DreemyClient from "../../client";
@@ -30,6 +28,8 @@ import {
     clubByName,
     clubFinance,
     leaveOwnClub,
+    marketOriginTerms,
+    releasePayment,
     pendingOffersFor,
     proposeOffer,
     rejectPendingOffer,
@@ -44,12 +44,10 @@ import { activeClubFor, clubRoster } from "../../rp/store";
 import { isAdminInteraction, isUserBlacklisted } from "../../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
 import { applyClubBanner, clubCrestFor } from "../../ui/clubBanner";
-import { contractCard, contractTermFields, offerResponseRow, readContractTerms } from "../../rp/clubOfferUi";
+import { contractCard, contractTermFields, marketKind, offerResponseRow, readContractTerms } from "../../rp/clubOfferUi";
 
 const PANEL_MS = 10 * 60_000;
 const MODAL_MS = 5 * 60_000;
-const SALARY_MAX = 60_000;
-const FEE_MAX = 20_000_000;
 
 const HUB_BANNER_FILE = "club-hub-banner.jpg";
 const HUB_COLOR = 0xf8c144;
@@ -71,6 +69,18 @@ const ACTIONS = [
         description: "O dono oferece uma taxa e um salário por outro jogador.",
         emoji: "🔁",
     },
+    {
+        value: "emprestimo",
+        label: "Propor empréstimo",
+        description: "Negocie prazo, taxa e divisão do salário com o clube de origem.",
+        emoji: "🤝",
+    },
+    {
+        value: "multa",
+        label: "Contratar pela multa",
+        description: "Pague a cláusula do contrato atual com o aceite do jogador.",
+        emoji: "📄",
+    },
     { value: "liberar", label: "Liberar jogador", description: "O dono encerra o vínculo de um jogador do elenco.", emoji: "🚪" },
     { value: "sair", label: "Sair do clube", description: "Solicite sua saída, respeitando as regras do contrato.", emoji: "👋" },
     { value: "passar-dono", label: "Transferir gestão", description: "O dono escolhe um membro para assumir o clube.", emoji: "👑" },
@@ -89,26 +99,6 @@ function unwrap<T>(result: ServiceResult<T>): T {
     if (!result.ok) throw new Error(result.cause);
     return result.data;
 }
-
-function parseAmount(raw: string, max: number, label: string): bigint {
-    const digits = raw.replace(/\D/g, "");
-    if (!digits) throw new Error(`Informe ${label} em reais, só números.`);
-    const value = BigInt(digits);
-    if (value > BigInt(max)) throw new Error(`${label[0]!.toUpperCase()}${label.slice(1)} acima do máximo de ${formatMoney(BigInt(max))}.`);
-    return value;
-}
-
-const textField = (id: string, label: string, placeholder: string) =>
-    new LabelBuilder()
-        .setLabel(label)
-        .setTextInputComponent(
-            new TextInputBuilder()
-                .setCustomId(id)
-                .setStyle(TextInputStyle.Short)
-                .setPlaceholder(placeholder)
-                .setMaxLength(12)
-                .setRequired(true),
-        );
 
 const userField = (label: string) =>
     new LabelBuilder()
@@ -184,7 +174,11 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
         embed.setAuthor({ name: club.name, iconURL: crest.url });
         files.push(crest.file);
     }
-    const { budget, contracts, committed, season, activeBonus, pendingBonus, ledger } = await clubFinance(client.prisma, club, details);
+    const { budget, contracts, loans, committed, season, activeBonus, pendingBonus, ledger } = await clubFinance(
+        client.prisma,
+        club,
+        details,
+    );
     const lines = [
         quote(`Transferências: **${formatMoney(budget.transferBalance)}**`),
         quote(`Teto semanal: **${formatMoney(budget.weeklyWageCap)}**`),
@@ -198,8 +192,14 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
     if (pendingBonus > 0n) lines.push(quote(`Reservado para a próxima temporada: **+${formatMoney(pendingBonus)}/semana**.`));
     const contractTerms = (contract: (typeof contracts)[number]) => {
         const salary = `**${formatMoney(contract.weeklySalary)}**/semana`;
+        const clause = contract.releaseClause ? ` · multa ${formatMoney(contract.releaseClause)}` : "";
+        const loan = loans.find((row) => row.borrowerContractId === contract.uuid);
+        if (loan) {
+            const wage = contract.weeklySalary + loan.originWage;
+            return `${salary} deste clube · ${formatMoney(wage)}/semana no total · camisa ${contract.shirtNumber} · retorno <t:${Math.floor(loan.endsAt.getTime() / 1000)}:D>`;
+        }
         return contract.validUntil
-            ? `${salary} · camisa ${contract.shirtNumber} · vence <t:${Math.floor(contract.validUntil.getTime() / 1000)}:D>`
+            ? `${salary} · camisa ${contract.shirtNumber}${clause} · vence <t:${Math.floor(contract.validUntil.getTime() / 1000)}:D>`
             : salary;
     };
     if (details) {
@@ -220,17 +220,30 @@ async function financeEmbed(client: DreemyClient, club: Club, userId: string, de
     }
     const own = contracts.find((c) => c.discordId === userId);
     if (!details && own) lines.push(quote(`Seu contrato · ${contractTerms(own)}`));
+    for (const loan of loans.filter((row) => row.originClubId === club.uuid && (details || row.discordId === userId)))
+        lines.push(
+            quote(
+                `Emprestado · <@${loan.discordId}> · parcela deste clube ${formatMoney(loan.originWage)}/semana · retorno <t:${Math.floor(loan.endsAt.getTime() / 1000)}:D>`,
+            ),
+        );
     embed.setDescription(lines.join("\n").slice(0, 4096));
     return { embeds: [embed], files };
 }
 
 type Offer = PendingOffer;
 
+const MARKET_LABELS = { contract: "Contrato", transfer: "Transferência", loan: "Empréstimo", release: "Contratação pela multa" };
+
 function offerLine(o: Offer) {
-    const kind = o.kind === "transfer" ? "Transferência" : "Contrato";
+    const kind = MARKET_LABELS[marketKind(o.kind)];
     if (o.shirtNumber != null) {
-        const recipient = o.counterBy === o.discordId ? o.proposedBy : o.discordId;
-        return `> ***${kind}*** *· <@${o.discordId}>*\n> *${formatMoney(o.weeklySalary)}/semana · camisa ${o.shirtNumber} · 1 ano*\n> *Aguardando <@${recipient}>*`;
+        const awaiting = [
+            ...(!o.buyerAccepted ? [o.proposedBy] : []),
+            ...(!o.playerAccepted ? [o.discordId] : []),
+            ...(o.kind !== "release" && o.sellerOwnerId && !o.sellerAccepted ? [o.sellerOwnerId] : []),
+        ];
+        const duration = o.loanMonths ? `${o.loanMonths} mês(es) · destino ${o.borrowerShare}% do salário` : "1 ano";
+        return `> ***${kind}*** *· <@${o.discordId}>*\n> *${formatMoney(o.weeklySalary)}/semana · camisa ${o.shirtNumber} · ${duration}*\n> *Aguardando ${awaiting.map((id) => `<@${id}>`).join(", ")}*`;
     }
     const seller = o.sellerClubId ? ` · vendedor ${o.sellerAccepted ? "aceitou" : "pendente"}` : "";
     return `> ***${kind}*** *· <@${o.discordId}>*\n> *${formatMoney(o.weeklySalary)}/semana · taxa ${formatMoney(o.fee)} · jogador ${o.playerAccepted ? "aceitou" : "pendente"}${seller}*\n> \`${o.uuid}\``;
@@ -240,7 +253,7 @@ async function offerChoices(client: DreemyClient, offers: Offer[]) {
     return Promise.all(
         offers.map(async (o) => {
             const player = await client.users.fetch(o.discordId).catch(() => null);
-            const kind = o.kind === "transfer" ? "Transferência" : "Contrato";
+            const kind = MARKET_LABELS[marketKind(o.kind)];
             return {
                 label: `${kind} · ${player?.username ?? o.discordId}`.slice(0, 100),
                 value: o.uuid,
@@ -440,71 +453,77 @@ export default class extends Command {
                 return financeEmbed(client, club, userId, true);
             });
         }
-        if (action === "convidar" || action === "transferencia") {
-            const transfer = action === "transferencia";
-            const fields = [userField(transfer ? "Jogador de outro clube" : "Jogador (pode ser você)")];
-            if (transfer)
-                fields.push(
-                    textField("valor", "Taxa de transferência (R$)", `0 a ${FEE_MAX}`),
-                    textField("salario", "Salário semanal (R$)", `0 a ${SALARY_MAX}`),
-                );
-            else fields.push(...contractTermFields());
-            const submit = await ask(transfer ? "Propor transferência" : "Contrato de um ano", fields);
+        if (action === "convidar" || action === "transferencia" || action === "emprestimo" || action === "multa") {
+            const kind = { convidar: "contract", transferencia: "transfer", emprestimo: "loan", multa: "release" }[action] as
+                "contract" | "transfer" | "loan" | "release";
+            const label = kind === "contract" ? "Contrato de um ano" : MARKET_LABELS[kind];
+            const submit = await ask(label, [
+                userField(kind === "contract" ? "Jogador (pode ser você)" : "Jogador de outro clube"),
+                ...contractTermFields(kind),
+            ]);
             if (!submit) return;
             return done(submit, async () => {
                 const target = submit.fields.getSelectedUsers("usuario", true).first()!;
-                if (!transfer) {
-                    if (!submit.guildId || !submit.channel?.isSendable())
-                        throw new Error("Abra o painel em um canal onde o bot possa publicar.");
-                    const sendPermission = submit.channel.isThread()
-                        ? PermissionFlagsBits.SendMessagesInThreads
-                        : PermissionFlagsBits.SendMessages;
-                    if (
-                        !submit.appPermissions?.has([
-                            PermissionFlagsBits.ViewChannel,
-                            sendPermission,
-                            PermissionFlagsBits.EmbedLinks,
-                            PermissionFlagsBits.AttachFiles,
-                        ])
-                    )
-                        throw new Error("O bot precisa de permissão para enviar mensagens, imagens e embeds neste canal.");
-                    const { salary, shirtNumber } = readContractTerms(submit);
-                    const club = (await activeClubFor(client, userId))?.club;
-                    if (club?.ownerId !== userId) throw new Error("Só o dono do clube pode fazer isso.");
-                    const sendId = `${modalId}:enviar`;
-                    const preview = await submit.editReply({
-                        ...contractCard("Proposta pronta para envio", club.name, target.id, salary, shirtNumber),
-                        components: [
-                            new ActionRowBuilder<ButtonBuilder>().addComponents(
-                                new ButtonBuilder().setCustomId(sendId).setLabel("Publicar proposta").setStyle(ButtonStyle.Primary),
-                            ),
-                        ],
-                    });
-                    const send = await preview
-                        .awaitMessageComponent({
-                            componentType: ComponentType.Button,
-                            filter: (click) => click.customId === sendId && click.user.id === userId,
-                            time: MODAL_MS,
-                        })
-                        .catch(() => null);
-                    if (send) await send.deferUpdate();
-                    await submit.editReply({ components: [] });
-                    if (!send) return "Tempo esgotado. Abra o painel para preparar outra proposta.";
-                    if (await isUserBlacklisted(client, send.user.id)) throw new Error(MESSAGES.blacklisted);
-                    unwrap(
-                        await proposeOffer(client.prisma, userId, target.id, salary, undefined, {
-                            shirtNumber,
-                            guildId: submit.guildId,
-                            channelId: submit.channel.id,
-                            clubId: club.uuid,
-                        }),
-                    );
-                    return "Proposta registrada por 72h. O bot vai publicá-la neste canal. As partes também podem responder em **/clube → Propostas**.";
-                }
-                const salary = parseAmount(submit.fields.getTextInputValue("salario"), SALARY_MAX, "o salário");
-                const fee = parseAmount(submit.fields.getTextInputValue("valor"), FEE_MAX, "a taxa");
-                const offer = unwrap(await proposeOffer(client.prisma, userId, target.id, salary, fee));
-                return `Proposta \`${offer.uuid}\` criada, válida por 72h.\nSalário: **${formatMoney(offer.weeklySalary)}/semana**. Taxa: **${formatMoney(offer.fee)}**.\nO jogador ${offer.kind === "transfer" ? "e o dono vendedor aceitam" : "aceita"} em **/clube → Propostas**. Nenhum valor foi cobrado ainda.`;
+                if (!submit.guildId || !submit.channel?.isSendable())
+                    throw new Error("Abra o painel em um canal onde o bot possa publicar.");
+                const sendPermission = submit.channel.isThread()
+                    ? PermissionFlagsBits.SendMessagesInThreads
+                    : PermissionFlagsBits.SendMessages;
+                if (
+                    !submit.appPermissions?.has([
+                        PermissionFlagsBits.ViewChannel,
+                        sendPermission,
+                        PermissionFlagsBits.EmbedLinks,
+                        PermissionFlagsBits.AttachFiles,
+                    ])
+                )
+                    throw new Error("O bot precisa de permissão para enviar mensagens, imagens e embeds neste canal.");
+                const terms = readContractTerms(submit, kind);
+                const club = (await activeClubFor(client, userId))?.club;
+                if (club?.ownerId !== userId) throw new Error("Só o dono do clube pode fazer isso.");
+                const original = kind === "loan" || kind === "release" ? await marketOriginTerms(client.prisma, target.id) : null;
+                if (kind === "loan" && !original) throw new Error("O jogador precisa de um contrato de origem.");
+                if (kind === "release" && !original?.releaseClause) throw new Error("O contrato atual não possui multa rescisória.");
+                const fee = kind === "release" ? (original?.releaseClause ?? undefined) : terms.fee;
+                const salary = kind === "loan" ? original!.weeklySalary : terms.salary;
+                const sendId = `${modalId}:enviar`;
+                const preview = await submit.editReply({
+                    ...contractCard(`${label} · revisão`, club.name, target.id, salary, terms.shirtNumber, null, undefined, {
+                        ...terms,
+                        fee,
+                        kind,
+                    }),
+                    components: [
+                        new ActionRowBuilder<ButtonBuilder>().addComponents(
+                            new ButtonBuilder().setCustomId(sendId).setLabel("Publicar proposta").setStyle(ButtonStyle.Primary),
+                        ),
+                    ],
+                });
+                const send = await preview
+                    .awaitMessageComponent({
+                        componentType: ComponentType.Button,
+                        filter: (click) => click.customId === sendId && click.user.id === userId,
+                        time: MODAL_MS,
+                    })
+                    .catch(() => null);
+                if (send) await send.deferUpdate();
+                await submit.editReply({ components: [] });
+                if (!send) return "Tempo esgotado. Abra o painel para preparar outra proposta.";
+                if (await isUserBlacklisted(client, send.user.id)) throw new Error(MESSAGES.blacklisted);
+                unwrap(
+                    await proposeOffer(client.prisma, userId, target.id, salary, fee, {
+                        kind,
+                        shirtNumber: terms.shirtNumber,
+                        releaseClause: terms.releaseClause,
+                        loanMonths: terms.loanMonths,
+                        borrowerShare: terms.borrowerShare,
+                        sourceContractId: original?.uuid,
+                        guildId: submit.guildId,
+                        channelId: submit.channel.id,
+                        clubId: club.uuid,
+                    }),
+                );
+                return "Proposta registrada por 72h. O bot vai publicá-la neste canal. As partes também podem responder em **/clube → Propostas**.";
             });
         }
         if (action === "propostas") {
@@ -603,23 +622,37 @@ export default class extends Command {
             await select.deferReply({ flags: MessageFlags.Ephemeral });
             await render().catch(() => undefined);
             const confirmId = `clube:sair:${select.id}`;
+            const payment = await releasePayment(client.prisma, userId);
             const prompt = await select.editReply({
-                content: "Tem certeza que quer sair do clube?",
+                content: payment
+                    ? `Pagar **${formatMoney(payment.amount)}** da sua carteira para rescindir o contrato e sair do clube?`
+                    : "Tem certeza que quer sair do clube?",
                 components: [
                     new ActionRowBuilder<ButtonBuilder>().addComponents(
-                        new ButtonBuilder().setCustomId(confirmId).setLabel("Sair do clube").setStyle(ButtonStyle.Danger),
+                        new ButtonBuilder()
+                            .setCustomId(confirmId)
+                            .setLabel(payment ? "Pagar multa e sair" : "Sair do clube")
+                            .setStyle(ButtonStyle.Danger),
                     ),
                 ],
             });
             const click = await prompt
-                .awaitMessageComponent({ componentType: ComponentType.Button, time: 60_000, filter: (b) => b.customId === confirmId })
+                .awaitMessageComponent({
+                    componentType: ComponentType.Button,
+                    time: 60_000,
+                    filter: (b) => b.customId === confirmId && b.user.id === userId,
+                })
                 .catch(() => null);
             if (!click) {
                 await select.editReply({ content: "Saída cancelada.", components: [] });
                 return;
             }
             await click.deferUpdate();
-            const left = await leaveOwnClub(client.prisma, userId, select.guildId);
+            if (await isUserBlacklisted(client, click.user.id)) {
+                await select.editReply({ content: denyText(MESSAGES.blacklisted), components: [] });
+                return;
+            }
+            const left = await leaveOwnClub(client.prisma, userId, select.guildId, payment ?? undefined);
             if (!left.ok) {
                 await select.editReply({ content: denyText(left.cause), components: [] });
                 return;
