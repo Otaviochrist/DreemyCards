@@ -210,7 +210,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 ## 13. Deploy (produção)
 
-- **Hospedagem:** confirmar o manifesto real antes do deploy. Este snapshot não contém `squarecloud.app`; referências históricas a128MB não comprovam a memória da instância atual. A configuração discutida é1GB. Os scripts atuais de build/start estão no package.json; não alterar a memória de produção apenas pela documentação antiga.
+- **Hospedagem:** `squarecloud.app` declara `MEMORY=1024` desde 12/11/2026 (achado A-03 da auditoria beta: com 128 MB a primeira renderização de imagem encerra o processo; o mínimo medido é 512 MB). Confirmar no painel do host que a instância implantada usa esse valor e que o plano comporta 1 GB. Os scripts atuais de build/start estão no package.json; não alterar a memória de produção apenas pela documentação antiga.
 - Fluxo após mudanças: `git pull` → (se mudou o schema) `npm run prisma:push` no ambiente com o `DATABASE_URL` correto → `npm run build` → reiniciar → `npm run deploy` quando mudar a definição de um slash command (nome, subcomando ou opção). Menu interno de `/ficha` e de `/clube` não exige novo registro. `build` e `start` recusam Node abaixo de 24.
 
 ## 14. Cuidados antes de mexer
