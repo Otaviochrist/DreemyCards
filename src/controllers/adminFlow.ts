@@ -29,7 +29,7 @@ import { ADMIN_MONEY_MAX } from "../config/economy";
 import { NPC_DEFAULT_CONST } from "../config/rp";
 import { parseDice, parseTrained } from "../rp/store";
 import { audit } from "../security/audit";
-import { isAdminInteraction, isDiscordSnowflake } from "../security/authorization";
+import { isAdminInteraction, isDiscordSnowflake, setUserBlacklisted } from "../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, okText } from "../ui/theme";
 import { clearPlayerFromLineup } from "./economyManager";
 import { formatMatchLine, listMatchesForUser, listRecentMatches } from "./matchHistory";
@@ -301,8 +301,8 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             if (!isDiscordSnowflake(targetId)) return fail("ID de usuário inválido.");
             const add = parseAddRemove(field("acao"));
             if (add === null) return fail("Ação inválida: use adicionar ou remover.");
-            const updated = await client.prisma.dreemycards_users.updateMany({ where: { id: targetId }, data: { blacklist: add } });
-            if (updated.count === 0) return fail("Este usuário não possui um time criado.");
+            const changed = await setUserBlacklisted(client.prisma, targetId, add, actorId);
+            if (!changed) return fail(add ? "Este usuário já está na blacklist." : "Este usuário não está na blacklist.");
             await audit(client, { actorId, action: add ? "blacklist.add" : "blacklist.remove", targetId });
             return done(add ? "Usuário adicionado à blacklist." : "Usuário removido da blacklist.");
         }

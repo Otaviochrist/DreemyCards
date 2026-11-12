@@ -211,6 +211,13 @@ model dreemycards_audit {
   @@index([targetId, createdAt])
 }
 
+/// Bloqueio de acesso ao bot por Discord ID. Vale para cartas e RP, exista ou não time registrado.
+model dreemysecurity_blacklist {
+  discordId String   @id
+  actorId   String
+  createdAt DateTime @default(now())
+}
+
 model dreemyrp_sheets {
   uuid             String    @id @default(cuid())
   discordId        String    @unique

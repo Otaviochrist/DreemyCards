@@ -470,3 +470,15 @@ Valem para qualquer código novo ou alterado. Origem: auditoria beta de 12/11/20
 - Falha definitiva marca `failed` na hora. Canal apagado, servidor removido ou bot sem acesso/permissão (10003, 10004, 50001, 50013, canal não enviável) descartam todos os avisos pendentes daquele canal. Payload inválido ou edição apagada (P2025) descartam só o próprio aviso.
 - Linhas `failed` ficam no banco com `lastError`. Para reenviar depois de consertar o canal: `status = 'pending'`, `attempts = 0`, `nextAttemptAt = now()`.
 - Regressões em `tests/competition-outbox.test.ts`, com a fila simulada em memória. Sem mudança de slash commands.
+
+## Blacklist por Discord ID — correção do A-01 (12/11/2026)
+
+- Fonte única do bloqueio: tabela `dreemysecurity_blacklist` (`discordId`, `actorId`, `createdAt`). **Exige `npm run prisma:push`.** `isUserBlacklisted` lê só essa tabela; não depende de time de cartas, ficha ou carteira.
+- `setUserBlacklisted(prisma, targetId, bloquear, actorId)` em `src/security/authorization.ts` grava a tabela e mantém `dreemycards_users.blacklist` em dia na mesma transação. `/admin` → Blacklist usa essa função e aceita qualquer Discord ID válido.
+- `importLegacyBlacklist` roda na inicialização (`src/index.ts`) e copia bloqueios antigos do campo legado; é idempotente. Não escreva mais no campo legado diretamente.
+- O bloqueio barra interações; não encerra contrato nem suspende salário.
+- Regressões em `tests/blacklist.test.ts`.
+
+## Continuidade das correções do beta
+
+Andamento, pendências, decisões e passos de ativação da branch `fix/beta-blockers` ficam em `docs/auditoria-beta/correcoes.md`. Leia esse arquivo antes de continuar e atualize-o a cada commit.

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { initializeWallets } from "./economy/wallet";
 import { initializeClubs } from "./economy/clubs";
+import { importLegacyBlacklist } from "./security/authorization";
 import { GatewayIntentBits } from "discord.js";
 import path from "node:path";
 import DreemyClient from "./client";
@@ -22,6 +23,7 @@ async function main(): Promise<void> {
     await connect();
     await initializeWallets(prisma);
     await initializeClubs(prisma);
+    await importLegacyBlacklist(prisma);
     const client = new DreemyClient(
         {
             intents: [GatewayIntentBits.Guilds],
