@@ -15,7 +15,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-03 Memória | Feito no repositório | `ab76909` | `squarecloud.app` com `MEMORY=1024` |
 | A-02 Fila de avisos | Feito, falta validar em PostgreSQL real | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
 | A-01 Blacklist | Feito, falta validar em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
-| A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | ver `git log` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
+| A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 
 ## O que ainda falta
 
