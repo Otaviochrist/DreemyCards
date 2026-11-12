@@ -18,7 +18,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
 | A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
-| A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | (este commit) | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
+| A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 
 ## O que ainda falta
 
