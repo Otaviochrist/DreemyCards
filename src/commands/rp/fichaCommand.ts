@@ -196,7 +196,7 @@ export default class extends Command {
                 if (result.rolePending)
                     await source.followUp({
                         content:
-                            "Sua ficha e nacionalidade foram salvas, mas o cargo ficou pendente. Procure a staff para conferir as permissões e a posição dos cargos do bot.",
+                            "Sua ficha e nacionalidade foram salvas, mas o cargo ficou pendente. O bot vai tentar entregar de novo sozinho nos próximos minutos. Se o cargo não aparecer, procure a staff para conferir as permissões e a posição dos cargos do bot.",
                         flags: MessageFlags.Ephemeral,
                     });
             } catch (error) {

@@ -6,7 +6,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 - **Origem:** achados de [relatorio.md](relatorio.md), ordem definida em [prioridades.md](prioridades.md).
 - **Regras para o código:** seção "Regras de confiabilidade (SRE)" do `AGENTS.md`.
 - **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados. Depois deles a branch segue a ordem de `prioridades.md`, começando por A-04.
-- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 718 testes em 70 suítes aprovados.
+- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 729 testes em 70 suítes aprovados.
 
 ## Situação
 
@@ -19,6 +19,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
 | A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 | A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
+| A-10 Cargo de nacionalidade pendente | Feito e validado em PostgreSQL real | (este commit) | Nova tentativa automática com espera crescente em `src/rp/nationality.ts` |
 
 ## O que ainda falta
 
@@ -26,7 +27,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados** (A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
+5. **Demais achados** (A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
 ## Validação em PostgreSQL real — 12/11/2026
@@ -35,7 +36,7 @@ Banco Neon de teste, separado da produção, com o schema desta branch aplicado 
 
 - `authz.ts`: 15 de 15. A2.3 (staff bloqueia quem só tem ficha de RP) e A2.1 (blacklist aplicada depois de abrir a proposta bloqueia o aceite) passam.
 - `delivery.ts`: 7 de 8. D1.3 passa: avisos de canal apagado ou sem permissão são descartados e o aviso válido seguinte é entregue. D1.2 falha pelo motivo do item 2 acima.
-- `nationality.ts`: 5 de 5 depois do A-09. N1.1: 10 de 10 fichas simultâneas concluídas; N2.1: a última vaga vai para uma pessoa só e a seleção fecha em 25.
+- `nationality.ts`: 8 de 8 depois do A-09 e do A-10 (N3.3 a N3.5 cobrem a nova tentativa). N1.1: 10 de 10 fichas simultâneas concluídas; N2.1: a última vaga vai para uma pessoa só e a seleção fecha em 25.
 - Como rodar contra um banco que não é loopback: `AUDIT_ALLOWED_HOST=<host exato>` libera só aquele host em `lib.ts`; `AUDIT_TICK_MS=6000` dá ao ciclo da fila a janela que um banco remoto precisa. Nunca aponte para produção. `lib.ts` também fixa o `search_path` no schema isolado, porque no Neon o SQL cru caía em `public`.
 
 ## A-04 em números
@@ -85,6 +86,25 @@ Limites conhecidos:
 - Cargo de seleção dado ou tirado à mão pela staff leva até 10 s para entrar na conta.
 - Depois que uma seleção lota, a mensagem pode ser "entregas de cargo em andamento" em vez de "lotada" enquanto a última entrega não termina.
 - Com mais de um processo do bot, a fila em memória vale por processo; a ordem entre processos é a do lock do banco.
+
+## A-10: cargo de nacionalidade pendente
+
+Antes, um cargo de seleção que falhava na criação da ficha ficava pendente para sempre, e a falha ambígua segurava a última vaga da seleção até a staff agir.
+
+- **Nova tentativa automática** (`startNationalityRoleRetry`, no ready e a cada minuto, até 10 pendências por ciclo). A primeira acontece um minuto depois da criação; a espera dobra a cada falha até uma hora. Depois de 12 tentativas (cerca de 7 horas) o bot para e a pendência fica com a staff.
+- **Falha ambígua** (`uncertain`) ou criação interrompida (`issuing` há mais de 2 minutos): a vaga já está reservada, então o bot só entrega o cargo.
+- **Falha definitiva** (`failed`): não há reserva. O bot confere a vaga e reserva de novo, com a mesma regra da criação, antes de entregar. Se a seleção lotou, a pendência continua e o limite de 25 não é furado.
+- **Pessoa saiu do servidor:** libera a vaga reservada e para de tentar.
+- **Aviso à staff:** ao desistir, uma linha de log e uma em `dreemycards_audit` (`action = "nationality.role.blocked"`). Não há tela própria; isso é o item 21 de `prioridades.md`.
+- A mensagem ao jogador agora diz que o bot tenta de novo sozinho.
+- Campos novos em `sheets.stats`, sem schema: `nationalityRoleIssuedAt`, `nationalityRoleAttempts`, `nationalityRoleRetryAt`.
+- A fila de cargos `dreemyrp_role_sync` não foi reaproveitada: ela mantém a transação aberta durante a chamada ao Discord (A-15). A nova tentativa segue o desenho do A-09, sem transação aberta enquanto fala com o Discord.
+
+Limites conhecidos:
+
+- A busca das pendências filtra por campos do JSON, sem índice. Com milhares de fichas isso custa alguns milissegundos por minuto; rever se a tabela crescer muito.
+- Ficha antiga com cargo pendente e sem identificador de entrega sai da fila na primeira passada e é registrada na auditoria.
+- Para tentar de novo depois da desistência, zere `nationalityRoleAttempts` em `stats`.
 
 ## Mudanças de schema desta branch
 

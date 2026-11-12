@@ -1,6 +1,7 @@
 import { PLAYER_ROLE_GUILD } from "../src/config/playerRoles";
 import { Collection, type Guild } from "discord.js";
 import type { PrismaClient } from "@prisma/client";
+import type DreemyClient from "../src/client";
 import { NATIONALITIES, nationalityByCode, sheetNationality } from "../src/config/nationalities";
 import { RP_SKILLS } from "../src/config/rp";
 import {
@@ -12,6 +13,11 @@ import {
     NationalityError,
     OCCUPANCY_TTL_MS,
     resetNationalityOccupancy,
+    retryNationalityRole,
+    ROLE_RETRY_BASE_MS,
+    ROLE_RETRY_MAX_ATTEMPTS,
+    roleRetryDelayMs,
+    startNationalityRoleRetry,
     nationalityMenuIds,
     nationalityPayload,
 } from "../src/rp/nationality";
@@ -50,6 +56,7 @@ function scenario(count: number, alreadyHasRole = false) {
     const tx = {
         dreemyrp_role_sync: { upsert: jest.fn() },
         $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 5, used: false }), update: jest.fn() },
         dreemyrp_sheets: {
             findUnique: jest.fn().mockResolvedValue(null),
@@ -61,8 +68,15 @@ function scenario(count: number, alreadyHasRole = false) {
     const db = {
         $transaction: jest.fn(async (operation: (value: typeof tx) => Promise<unknown>) => operation(tx)),
         $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        dreemycards_audit: { create: jest.fn().mockResolvedValue({}) },
     };
     return { db: db as unknown as PrismaClient, guild: guild as unknown as Guild, rawGuild: guild, rawDb: db, tx, member };
+}
+
+/** Campos de entrega gravados em `stats` por uma chamada de $executeRaw (o JSON é o primeiro valor do SQL). */
+function savedFields(mock: jest.Mock, call = 0): Record<string, unknown> {
+    return JSON.parse(mock.mock.calls[call][1] as string) as Record<string, unknown>;
 }
 
 afterEach(() => {
@@ -158,7 +172,7 @@ it("keeps the saved nationality pending when the role cannot be granted", async 
     expect(s.tx.dreemyrp_sheets.create).toHaveBeenCalled();
     expect(s.member.roles.remove).not.toHaveBeenCalled();
     expect(s.tx.dreemyrp_sheets.update).not.toHaveBeenCalled();
-    expect(s.rawDb.$executeRaw.mock.calls[0]).toContain("failed");
+    expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({ nationalityRoleDeliveryState: "failed", nationalityRolePending: true });
 });
 
 it("does not create a sheet if a full member count cannot be fetched", async () => {
@@ -360,15 +374,19 @@ describe("surto de criação de fichas (A-09)", () => {
         jest.spyOn(console, "error").mockImplementation(() => undefined);
         const granted = scenario(24);
         await createNationalSheet(granted.db, granted.guild, brazil, input);
-        expect(granted.rawDb.$executeRaw.mock.calls[0]).toContain(true);
+        expect(savedFields(granted.rawDb.$executeRaw)).toMatchObject({
+            nationalityRoleDeliveryState: "done",
+            nationalityRolePending: false,
+            nationalityRoleDeliveredAt: expect.any(Number),
+        });
 
         resetNationalityOccupancy();
         const refused = scenario(24);
         refused.member.roles.add.mockRejectedValueOnce(Object.assign(new Error("Missing Permissions"), { status: 403 }));
         await createNationalSheet(refused.db, refused.guild, brazil, input);
-        const values = refused.rawDb.$executeRaw.mock.calls[0].slice(1);
-        expect(values).toContain("failed");
-        expect(values.filter((value: unknown) => value === false)).toHaveLength(1); // granted = false; rolePending = true
+        const fields = savedFields(refused.rawDb.$executeRaw);
+        expect(fields).toMatchObject({ nationalityRoleDeliveryState: "failed", nationalityRolePending: true });
+        expect(fields).not.toHaveProperty("nationalityRoleDeliveredAt");
     });
 });
 
@@ -423,7 +441,137 @@ it("leaves an uncertain delivery reserved when Discord's response is lost", asyn
     const s = scenario(24);
     s.member.roles.add.mockRejectedValueOnce(new Error("network disconnected"));
     await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: true });
-    expect(s.rawDb.$executeRaw.mock.calls[0]).toContain("uncertain");
+    expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({ nationalityRoleDeliveryState: "uncertain", nationalityRolePending: true });
+});
+
+describe("nova tentativa do cargo pendente (A-10)", () => {
+    const pending = (state: string, extra: Record<string, unknown> = {}) => ({
+        uuid: "sheet",
+        discordId: "player",
+        stats: {
+            nationality: "BR",
+            nationalityGuildId: "guild",
+            nationalityRolePending: true,
+            nationalityRoleDeliveryId: "delivery",
+            nationalityRoleDeliveryState: state,
+            nationalityRoleAttempts: 1,
+            ...extra,
+        },
+    });
+    const clientOf = (s: ReturnType<typeof scenario>) =>
+        ({ prisma: s.db, guilds: { cache: new Map([["guild", s.guild]]) } }) as unknown as DreemyClient;
+
+    beforeEach(() => jest.spyOn(console, "error").mockImplementation(() => undefined));
+
+    it("schedules the first automatic retry when creation cannot deliver the role", async () => {
+        const s = scenario(24);
+        s.member.roles.add.mockRejectedValueOnce(new Error("network disconnected"));
+        const before = Date.now();
+        await createNationalSheet(s.db, s.guild, brazil, input);
+        const fields = savedFields(s.rawDb.$executeRaw);
+        expect(fields.nationalityRoleAttempts).toBe(1);
+        expect(fields.nationalityRoleRetryAt).toBeGreaterThanOrEqual(before + ROLE_RETRY_BASE_MS);
+    });
+
+    it("delivers an uncertain role on the next cycle without reserving the slot again", async () => {
+        const s = scenario(24);
+        await expect(retryNationalityRole(clientOf(s), pending("uncertain"))).resolves.toBe("done");
+        expect(s.member.roles.add).toHaveBeenCalledWith(brazil.roleId, expect.any(String));
+        expect(s.rawDb.$transaction).not.toHaveBeenCalled();
+        expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({
+            nationalityRolePending: false,
+            nationalityRoleDeliveryState: "done",
+            nationalityRoleDeliveredAt: expect.any(Number),
+        });
+    });
+
+    it("reserves the slot again before retrying a role that was refused outright", async () => {
+        const s = scenario(24);
+        await expect(retryNationalityRole(clientOf(s), pending("failed"))).resolves.toBe("done");
+        expect(savedFields(s.tx.$executeRaw)).toMatchObject({
+            nationalityRoleDeliveryState: "issuing",
+            nationalityRoleIssuedAt: expect.any(Number),
+        });
+        expect(s.member.roles.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not exceed the limit: a refused role stays pending while the country is full", async () => {
+        const s = scenario(25);
+        const before = Date.now();
+        await expect(retryNationalityRole(clientOf(s), pending("failed"))).resolves.toBe("failed");
+        expect(s.member.roles.add).not.toHaveBeenCalled();
+        const fields = savedFields(s.rawDb.$executeRaw);
+        expect(fields).toMatchObject({ nationalityRolePending: true, nationalityRoleDeliveryState: "failed", nationalityRoleAttempts: 2 });
+        expect(fields.nationalityRoleRetryAt).toBeGreaterThanOrEqual(before + roleRetryDelayMs(2));
+    });
+
+    it("leaves alone a delivery that sheet creation may still be finishing", async () => {
+        const s = scenario(24);
+        await expect(retryNationalityRole(clientOf(s), pending("issuing", { nationalityRoleIssuedAt: Date.now() }))).resolves.toBeNull();
+        expect(s.rawGuild.members.fetch).not.toHaveBeenCalled();
+        expect(s.rawDb.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it("picks up a delivery left in issuing by a crash", async () => {
+        const s = scenario(24);
+        await expect(
+            retryNationalityRole(clientOf(s), pending("issuing", { nationalityRoleIssuedAt: Date.now() - 10 * 60_000 })),
+        ).resolves.toBe("done");
+    });
+
+    it("releases the reserved slot and stops when the person left the server", async () => {
+        const s = scenario(24);
+        s.rawGuild.members.fetch.mockRejectedValueOnce(Object.assign(new Error("Unknown Member"), { code: 10007, status: 404 }));
+        await expect(retryNationalityRole(clientOf(s), pending("uncertain"))).resolves.toBe("failed");
+        expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({
+            nationalityRoleDeliveryState: "failed",
+            nationalityRoleAttempts: ROLE_RETRY_MAX_ATTEMPTS,
+        });
+        expect(s.rawDb.dreemycards_audit.create).toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ action: "nationality.role.blocked", targetId: "player" }) }),
+        );
+    });
+
+    it("waits longer after each failure and hands over to staff at the last attempt", async () => {
+        expect([1, 2, 3, 7, 12].map(roleRetryDelayMs)).toEqual([60_000, 120_000, 240_000, 3_600_000, 3_600_000]);
+        const s = scenario(24);
+        s.member.roles.add.mockRejectedValue(Object.assign(new Error("Missing Permissions"), { status: 403 }));
+        await retryNationalityRole(clientOf(s), pending("uncertain", { nationalityRoleAttempts: 3 }));
+        expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({ nationalityRoleDeliveryState: "failed", nationalityRoleAttempts: 4 });
+        expect(s.rawDb.dreemycards_audit.create).not.toHaveBeenCalled();
+
+        await retryNationalityRole(clientOf(s), pending("uncertain", { nationalityRoleAttempts: ROLE_RETRY_MAX_ATTEMPTS - 1 }));
+        expect(s.rawDb.dreemycards_audit.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps counting a role that was granted even if removing the old one failed", async () => {
+        const s = scenario(24);
+        s.member.roles.remove.mockRejectedValueOnce(Object.assign(new Error("Missing Permissions"), { status: 403 }));
+        await expect(retryNationalityRole(clientOf(s), pending("uncertain"))).resolves.toBe("failed");
+        expect(savedFields(s.rawDb.$executeRaw)).toMatchObject({ nationalityRoleDeliveredAt: expect.any(Number) });
+    });
+
+    it("drops a legacy record without a delivery id from the queue", async () => {
+        const s = scenario(24);
+        const row = pending("uncertain");
+        delete (row.stats as Record<string, unknown>).nationalityRoleDeliveryId;
+        await expect(retryNationalityRole(clientOf(s), row)).resolves.toBeNull();
+        expect(s.member.roles.add).not.toHaveBeenCalled();
+        expect(savedFields(s.rawDb.$executeRaw)).toEqual({ nationalityRoleAttempts: ROLE_RETRY_MAX_ATTEMPTS });
+    });
+
+    it("one failing record does not stop the next one in the same cycle", async () => {
+        const s = scenario(24);
+        s.rawDb.$queryRaw.mockResolvedValueOnce([
+            pending("uncertain"),
+            { ...pending("uncertain"), uuid: "sheet-2", discordId: "player-2" },
+        ]);
+        s.rawDb.$executeRaw.mockRejectedValueOnce(new Error("banco fora do ar"));
+        startNationalityRoleRetry(clientOf(s));
+        for (let n = 0; n < 20; n++) await new Promise((resolve) => setImmediate(resolve));
+        expect(s.rawGuild.members.fetch).toHaveBeenCalledTimes(2);
+        expect(s.rawDb.$executeRaw).toHaveBeenCalledTimes(2);
+    });
 });
 
 it("commits the promise draw before allocation and consumes it only on successful creation", async () => {

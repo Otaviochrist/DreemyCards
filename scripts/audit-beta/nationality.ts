@@ -1,6 +1,7 @@
 /** Auditoria beta — TEST-007 (nacionalidade). Guild do Discord simulada com latência; PostgreSQL real. */
 import type { Guild } from "discord.js";
-import { createNationalSheet } from "../../src/rp/nationality";
+import type DreemyClient from "../../src/client";
+import { createNationalSheet, pendingNationalityRoles, retryNationalityRole } from "../../src/rp/nationality";
 import { NATIONALITIES, NATIONALITY_LIMIT } from "../../src/config/nationalities";
 import { RP_SKILLS } from "../../src/config/rp";
 import { finish, isolatedSchema, record, uid } from "./lib";
@@ -92,6 +93,24 @@ async function main() {
             const third = await createNationalSheet(a, fakeGuild(holders, 10).guild, country, input(u3)).then(() => "criou", (e: Error) => e.message.slice(0, 80));
             // u1 falhou de forma definitiva (não reserva); u2 ficou incerto (reserva a última vaga)
             record("N3.2", "falha ambígua (timeout) mantém a última vaga reservada até a staff resolver", r2.rolePending === true && s2.nationalityRoleDeliveryState === "uncertain" && third !== "criou", `estado=${String(s2.nationalityRoleDeliveryState)} · próxima tentativa: "${third}"`);
+
+            // A-10: nova tentativa automática. u1 (falha definitiva) não tem reserva; u2 (incerto) tem a última vaga.
+            const working = fakeGuild(holders, 10).guild;
+            const client = { prisma: a, guilds: { cache: new Map([[working.id, working]]) } } as unknown as DreemyClient;
+            const notYet = await pendingNationalityRoles(a);
+            const due = await pendingNationalityRoles(a, 10, Date.now() + 5 * 60_000);
+            const outcomes: Record<string, string | null> = {};
+            for (const row of due) outcomes[row.discordId] = await retryNationalityRole(client, row);
+            const after1 = (await a.dreemyrp_sheets.findUniqueOrThrow({ where: { discordId: u1 } })).stats as Record<string, unknown>;
+            const after2 = (await a.dreemyrp_sheets.findUniqueOrThrow({ where: { discordId: u2 } })).stats as Record<string, unknown>;
+            record("N3.3", "pendência só entra na fila depois do prazo; o cargo incerto chega no ciclo seguinte", notYet.length === 0 && due.length === 2 && outcomes[u2] === "done" && holders.has(u2) && after2.nationalityRolePending === false, `antes do prazo=${notYet.length} vencidas=${due.length} u2=${outcomes[u2]} pendente=${String(after2.nationalityRolePending)}`);
+            record("N3.4", "a falha definitiva não fura o limite: sem vaga, continua pendente com nova data", outcomes[u1] === "failed" && !holders.has(u1) && holders.size === NATIONALITY_LIMIT && after1.nationalityRoleAttempts === 2, `u1=${outcomes[u1]} titulares=${holders.size}/${NATIONALITY_LIMIT} tentativas=${String(after1.nationalityRoleAttempts)}`);
+            // abre uma vaga: a nova tentativa seguinte reserva e entrega
+            holders.delete([...holders][0]);
+            await sleep(10_500); // o retrato das vagas vale 10 s
+            const again = await pendingNationalityRoles(a, 10, Date.now() + 60 * 60_000);
+            const final = again.length === 1 ? await retryNationalityRole(client, again[0]) : null;
+            record("N3.5", "aberta uma vaga, a falha definitiva é reservada e entregue", final === "done" && holders.has(u1) && holders.size === NATIONALITY_LIMIT, `fila=${again.length} u1=${String(final)} titulares=${holders.size}/${NATIONALITY_LIMIT}`);
         }
     } finally {
         await env.drop();
