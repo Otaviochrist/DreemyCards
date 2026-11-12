@@ -16,7 +16,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-02 Fila de avisos | Feito; validado em PostgreSQL real, exceto D1.2 | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
 | A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
-| A-04 Redis fora do ar | Feito; falta ensaio com Redis real | (este commit) | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
+| A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
 
 ## O que ainda falta
 
