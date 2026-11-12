@@ -1,0 +1,157 @@
+{
+ "meta": {
+  "label": "misto-sem-poster",
+  "date": "2026-11-12T13:41:11.267Z",
+  "node": "v24.21.0",
+  "host": {
+   "cpus": 12,
+   "model": "12th Gen Intel(R) Core(TM) i5-1235U",
+   "totalMemMb": 31769,
+   "availableParallelism": 1
+  },
+  "declared": {
+   "cpuQuota": 1,
+   "memMb": 1024,
+   "pool": 5,
+   "profile": "mixed",
+   "cache": "mixed",
+   "discord": "ok",
+   "seed": 20261112,
+   "warmS": 30,
+   "measureS": 120
+  }
+ },
+ "run": {
+  "users": 32,
+  "rep": 1,
+  "soakSeconds": null,
+  "matches": 5,
+  "offered": 389,
+  "completed": 389,
+  "completedDuring": 389,
+  "doneAtStop": 487,
+  "throughput": 3.24,
+  "refused": 35,
+  "errors": 0,
+  "errorNotes": [],
+  "ack": {
+   "p50": 7.4,
+   "p95": 173.3,
+   "p99": 409.2
+  },
+  "service": {
+   "query": {
+    "n": 164,
+    "p50": 16.9,
+    "p95": 155.2,
+    "p99": 433.4
+   },
+   "image": {
+    "n": 66,
+    "p50": 253.2,
+    "p95": 488.8,
+    "p99": 1115.4
+   },
+   "match": {
+    "n": 72,
+    "p50": 30.7,
+    "p95": 275.6,
+    "p99": 399.9
+   },
+   "sheet": {
+    "n": 44,
+    "p50": 18.7,
+    "p95": 184.2,
+    "p99": 458.8
+   },
+   "market": {
+    "n": 43,
+    "p50": 26.5,
+    "p95": 135.5,
+    "p99": 1009.3
+   }
+  },
+  "peakRssMb": 306,
+  "rssAfterDrainMb": 306,
+  "externalAfterDrainMb": 14,
+  "maxCpu": 15.7,
+  "maxLagP99": 13,
+  "maxLag": 438,
+  "ackOver3s": 0,
+  "maxPg": 1,
+  "drainMs": 0,
+  "outboxLeft": 0,
+  "discordCalls": 191,
+  "violations": [],
+  "windows": [
+   {
+    "t": 30,
+    "lagMax": 435,
+    "lagP99": 12.9,
+    "cpu": 15.1,
+    "rssMb": 292,
+    "extMb": 10,
+    "inflight": 0,
+    "oldestMs": 0,
+    "outbox": 1,
+    "outboxAgeS": 20,
+    "pg": 1,
+    "offered": 98,
+    "done": 98,
+    "errors": 0,
+    "ackP99": 411.3
+   },
+   {
+    "t": 60,
+    "lagMax": 438,
+    "lagP99": 12.8,
+    "cpu": 11.2,
+    "rssMb": 298,
+    "extMb": 11,
+    "inflight": 0,
+    "oldestMs": 0,
+    "outbox": 1,
+    "outboxAgeS": 8,
+    "pg": 1,
+    "offered": 96,
+    "done": 96,
+    "errors": 0,
+    "ackP99": 403.1
+   },
+   {
+    "t": 90,
+    "lagMax": 435,
+    "lagP99": 12.7,
+    "cpu": 14.7,
+    "rssMb": 306,
+    "extMb": 13,
+    "inflight": 0,
+    "oldestMs": 0,
+    "outbox": 1,
+    "outboxAgeS": 2,
+    "pg": 1,
+    "offered": 94,
+    "done": 94,
+    "errors": 0,
+    "ackP99": 380.6
+   },
+   {
+    "t": 120,
+    "lagMax": 434,
+    "lagP99": 13,
+    "cpu": 15.7,
+    "rssMb": 306,
+    "extMb": 14,
+    "inflight": 0,
+    "oldestMs": 0,
+    "outbox": 0,
+    "outboxAgeS": 0,
+    "pg": 1,
+    "offered": 102,
+    "done": 102,
+    "errors": 0,
+    "ackP99": 289.9
+   }
+  ]
+ }
+}

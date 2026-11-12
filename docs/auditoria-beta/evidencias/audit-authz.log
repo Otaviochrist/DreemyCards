@@ -1,0 +1,20 @@
+PASS A1.1 · estranho clica em Aceitar da proposta pública · deferReply:{"flags":64} | editReply:{"content":"❌ **Apenas as partes que receberam estes termos podem aceitar a proposta.**","
+PASS A1.2 · estranho clica em Recusar · deferReply:{"flags":64} | editReply:{"content":"❌ **Você não participa desta proposta.**","embeds":[],"components":[],"files":
+PASS A1.3 · jogador correto, guild diferente · deferReply:{"flags":64} | editReply:{"content":"❌ **Esta proposta pertence a outro servidor.**","embeds":[],"components":[],"f
+PASS A1.4 · jogador correto, revisão trocada no customId · deferReply:{"flags":64} | editReply:{"content":"❌ **Os termos mudaram. Abra a proposta mais recente.**","embeds":[],"component
+PASS A1.5 · identificador de proposta trocado · deferReply:{"flags":64} | editReply:{"content":"❌ **Proposta inválida, encerrada ou expirada.**","embeds":[],"components":[],"
+PASS A1.6 · estranho envia modal de contraproposta · deferReply:{"flags":64} | editReply:{"content":"❌ **A contraproposta precisa vir de quem recebeu os últimos termos.**","embeds
+PASS A2.1 · blacklist aplicada após abrir a proposta bloqueia o aceite · reply:{"content":"❌ **Você está impedido de usar este bot.**","embeds":[],"components":[],"flags
+[playerRoles] Sincronização pendente: 900000000000000002 TypeError: Cannot read properties of undefined (reading 'get')
+PASS A2.2 · controle positivo: jogador legítimo aceita · deferReply:{"flags":64} | editReply:Contrato aceito e vínculo atualizado. O primeiro pagamento vence na próxima segunda-feira 
+FAIL A2.3 · staff consegue bloquear jogador que só tem ficha de RP · resposta: deferReply:{"flags":64} | editReply:{"content":"❌ **Este usuário não possui um time criado.**"} · isUserBlacklisted=false
+PASS A3.1 · modal admin:money enviado por não administrador · reply:{"content":"❌ **Você não tem permissão para usar este painel neste servidor.**","flags":64
+PASS A3.2 · modal admin:money por administrador de outro servidor · reply:{"content":"❌ **Você não tem permissão para usar este painel neste servidor.**","flags":64
+[audit] money.add -> [REDACTED]
+PASS A3.3 · controle positivo: administrador ajusta carteira com motivo, ledger e auditoria · deferReply:{"flags":64} | editReply:{"content":"✅ **Adicionado R$ 5.000.**"} · ledger.actor=500000000000000001 details={"reason":"auditoria"}
+PASS A3.4 · valores inválidos de dinheiro (negativo, decimal, gigante, notação) · saldo permanece 15000
+[admin] falha em money: Error: Saldo insuficiente.
+PASS A3.5 · remoção acima do saldo não deixa carteira negativa · deferReply:{"flags":64} | editReply:{"content":"❌ **Saldo insuficiente.**"}
+PASS A3.6 · confirmação por outro admin e por autor com permissão revogada não encerra a temporada · reply:{"content":"❌ **Este botão não é para você.**","flags":64} || reply:{"content":"❌ **Este botão não é para você.**","flags":64}
+
+authz: 15 verificações, 1 falha(s).

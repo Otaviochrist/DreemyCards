@@ -1,0 +1,29 @@
+{"info":0,"low":4,"moderate":22,"high":1,"critical":1,"total":28}
+moderate  @jest/core 
+moderate  @jest/expect 
+moderate  @jest/globals 
+moderate  @jest/reporters 
+moderate  @jest/transform 
+moderate  @typescript-eslint/eslint-plugin 
+moderate  @typescript-eslint/parser 
+moderate  @typescript-eslint/type-utils 
+moderate  @typescript-eslint/typescript-estree 
+moderate  @typescript-eslint/utils 
+moderate  babel-jest 
+moderate  babel-plugin-istanbul 
+low       deepmerge 
+moderate  glob 
+critical  handlebars 
+low       jest (direta)
+moderate  jest-circus 
+low       jest-cli 
+moderate  jest-config 
+moderate  jest-resolve-dependencies 
+moderate  jest-runner 
+moderate  jest-runtime 
+moderate  jest-snapshot 
+moderate  minimatch 
+moderate  test-exclude 
+low       ts-jest (direta)
+moderate  typescript-eslint (direta)
+high      undici 

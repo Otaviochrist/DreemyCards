@@ -1,0 +1,2 @@
+eventos "[ioredis] Unhandled error event" suprimidos: 28
+RESULT modo=redis-fora latências_ms=636,6288,20510,20452,20484,20497 permitido=101111 rajada_permitidas=1/20

@@ -1,0 +1,11 @@
+FAIL N1.1 · 10 fichas com nacionalidade concluídas ao mesmo tempo (API do Discord a 200 ms) · concluídas=1/10 em 790 ms · recusas: Outra ficha está sendo concluída. Tente confirmar sua habilidade novamente.
+PASS N1.2 · recusas do surto não deixam ficha parcial nem vaga consumida · fichas=1 cargos entregues=1
+PASS N2.1 · três pessoas disputam a última vaga da seleção (com novas tentativas) · resultados=["🇦🇷 Argentina está lotada (25/25). Escolha outra seleção.","ok","🇦🇷 Argentina está lotada (25/25). Escolha outra seleção."] · titulares=25/25
+[nationality] Ficha salva; sincronização do cargo pendente: Error: Missing Permissions
+  status: 403
+}
+PASS N3.1 · 403 ao entregar o cargo: ficha preservada, pendência registrada, vaga não fica presa · rolePending=true estado=failed
+[nationality] Ficha salva; sincronização do cargo pendente: Error: socket hang up
+PASS N3.2 · falha ambígua (timeout) mantém a última vaga reservada até a staff resolver · estado=uncertain · próxima tentativa: "As últimas vagas desta seleção têm entregas de cargo em andamento. Tente novamen"
+
+nationality: 5 verificações, 1 falha(s).

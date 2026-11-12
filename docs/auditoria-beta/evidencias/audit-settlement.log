@@ -1,0 +1,3 @@
+PASS S1.1 · liquidação concorrente (4×), repetida após reinício e corrigida pela staff concede XP e recuperação uma única vez · concorrentes ok=4/4 · xp=1,1,1 · lesão do reserva 2→1 · recibos=[["competition.recovery",1],["competition.xp",3]] · revisões do resultado=6 (fixture.revision=6)
+
+settlement: 1 verificações, 0 falha(s).

@@ -1,0 +1,9 @@
+
+> dreemycards@5.0.1 verify:economy
+> tsx scripts/verify-economy.ts
+
+Integração econômica aprovada: carteira, concorrência, cartas, contratos, três aceites, reserva anual, folha histórica, reinício e orçamento único.
+
+real	0m5,654s
+user	0m5,726s
+sys	0m0,856s

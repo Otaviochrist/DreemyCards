@@ -1,0 +1,2 @@
+RESULT soak u=22 rep=1 partidas=4 oferecida=1973 concluída=1973 tput=2.19/s ack p50/p95/p99=17/1672.9/2392.1ms ack>3s=0 img p95=2825.6ms match p95=2186.4ms cpu=41.6% lag99=31ms lagmax=3118ms rss=498MB erros=0 recusas=140 dreno=1ms VIOLAÇÕES: confirmação p99 ≥ 2 s em 2 janelas
+EXIT 3

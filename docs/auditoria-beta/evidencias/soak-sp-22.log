@@ -1,0 +1,2 @@
+RESULT soak-sem-poster u=22 rep=1 partidas=4 oferecida=1973 concluída=1973 tput=2.19/s ack p50/p95/p99=13.3/45/220.7ms ack>3s=0 img p95=296.5ms match p95=163.5ms cpu=10.4% lag99=13.4ms lagmax=341ms rss=314MB erros=0 recusas=139 dreno=2ms estável
+EXIT 0

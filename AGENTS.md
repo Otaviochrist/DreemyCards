@@ -403,3 +403,34 @@ Aliases mantidos: `parseDice` e `parseState` (`rp/store.ts`), `workflowOf` (`com
 - `configOf` (`competitions/config.ts`) ainda mescla com spread e cast; `validateConfig` só roda nas ações de staff.
 - `sheets.stats` (lido por `parseSheetLook` e pelos leitores de nacionalidade), `vantages`, `jogadores` e `functionalities` não foram revisados nesta etapa.
 - `src/config/economy.ts` já falhava em `prettier --check` no `HEAD`; não foi tocado.
+
+
+## Regras de confiabilidade (SRE) — 12/11/2026
+
+Valem para qualquer código novo ou alterado. Origem: auditoria beta de 12/11/2026 (`docs/auditoria-beta/`, achados A-01 a A-19). Ao propor uma mudança, diga como ela se comporta com o serviço externo lento ou fora do ar e qual o custo de memória e de event loop.
+
+### 1. Caminho triste primeiro
+
+- Nunca presuma que Discord, PostgreSQL ou Redis estão rápidos ou disponíveis.
+- Toda chamada externa tem limite de tempo explícito. Redis: 500 ms a 1 s, com queda imediata para o limite em memória (A-04).
+- Filas e workers tratam falha definitiva (canal apagado, permissão perdida, registro removido) com contador de tentativas, espera crescente e descarte do item. Um item que falha nunca pode segurar os seguintes nem ser repetido para sempre (A-02).
+- A falha de um registro não derruba o lote: isole, registre, avise a staff e siga (A-06).
+
+### 2. Limite de 3 segundos do Discord
+
+- Toda interação precisa ser confirmada em 3 s. Nenhum trecho síncrono pode chegar perto disso; a meta de confirmação é p99 abaixo de 2 s.
+- É proibido bloquear o event loop principal. Trabalho pesado (imagem no Canvas, cálculo longo) exige `deferReply` antes e, se passar de 100 ms de CPU, cache, `worker_threads` ou processamento em segundo plano (A-05).
+- Não faça chamada externa antes da confirmação da interação sem limite de tempo curto.
+
+### 3. Visão sistêmica
+
+- Antes de apagar ou encerrar um registro (jogador saindo do clube, reset de ficha, clube sem dono), verifique dependências em outras tabelas: empréstimos, contratos, folha, propostas, partidas.
+- Ações de staff alcançam qualquer Discord ID, tenha a pessoa time de cartas, ficha de RP ou os dois (A-01).
+- Escrita concorrente usa transação segura (`financialTransaction`, `Serializable`) e está preparada para conflito e deadlock: P2034, P2002 e o erro 40P01 do PostgreSQL, que chega sem código do Prisma (A-07).
+- Não mantenha transação aberta enquanto espera o Discord (A-09, A-15).
+
+### 4. Memória
+
+- Produção tem de 512 MB a 1 GB. Abaixo de 512 MB o processo não sustenta a renderização de imagens (A-03).
+- Evite carregar módulo pesado na inicialização; use carregamento tardio (`await import`) quando couber.
+- Use cache em memória com TTL e tamanho máximo para poupar idas ao banco e re-renderizações no Canvas. Cache sem limite é vazamento.

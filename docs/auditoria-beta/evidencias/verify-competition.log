@@ -1,0 +1,26 @@
+
+> dreemycards@5.0.1 verify:competition-workflow
+> tsx scripts/verify-competition-workflow.ts
+
+OK 1 · preparação aditiva sobre schema anterior é repetível e preserva saldo existente
+OK 2 · publicação bloqueada sem revisão das etapas
+OK 3 · progresso persistente e edição antiga rejeitada sem sobrescrever
+OK 4 · publicação de 380 jogos; confirmação vinculada ao autor/servidor e repetição idempotente
+OK 5 · início de partida futura bloqueado inclusive pelo serviço
+OK 6 · simulação em lote exclui clubes humanos offline e humano×humano pode atrasar uma rodada
+OK 7 · staff substitui capitão; rodada atual antes da atrasada; um jogo ativo por humano
+OK 8 · partida ativa exige interrupção explícita e motivo
+OK 9 · pendência da 1 impede concluir a 2 e abrir a 3 até resolução
+OK 10 · 38 rodadas completas; simulações não concedem XP nem efeitos individuais
+OK 11 · encerramento concorrente paga uma vez aos 20 clubes, inclusive bots, e reserva salário
+OK 12 · bônus salarial ativa uma vez na próxima temporada e expira preservando teto base
+OK 13 · correção pós-encerramento separa revisão do ajuste financeiro e não repete prêmios
+OK 14 · conciliação salarial ativa respeita contratos, redistribui só diferenças e expira sem alterar o teto base
+OK 15 · motivos administrativos ficam no histórico privado e não vazam nos avisos públicos
+OK 16 · telas serializam dentro dos limites Discord; progresso e classificação persistem no banco
+OK 17 · menu→modal→salvar→continuar funciona no controlador e retoma a etapa com outro cliente
+{"checks":17,"fixtures":380,"rounds":38,"isolated":true}
+
+real	1m15,095s
+user	1m0,393s
+sys	0m5,529s

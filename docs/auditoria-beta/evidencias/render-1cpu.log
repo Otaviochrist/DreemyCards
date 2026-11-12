@@ -1,0 +1,6 @@
+overview resumo (cache frio)       parede ms: 312,228,224,217,221,208,212,211 · maior bloqueio do event loop ms: 231,223,219,212,224,204,209,206 · cpu última=207ms · 245 KB
+overview resumo (cache quente)     parede ms: 209,0,0,0,0,0,0,0 · maior bloqueio do event loop ms: 204,2,1,1,0,1,0,0 · cpu última=0ms · 243 KB
+overview estatísticas (frio)       parede ms: 220,142,150,154,143,147,142,157 · maior bloqueio do event loop ms: 216,137,147,149,140,142,137,152 · cpu última=154ms · 130 KB
+overview eventos (frio)            parede ms: 179,174,177,188,183,181,168,190 · maior bloqueio do event loop ms: 175,170,172,184,178,177,164,187 · cpu última=189ms · 157 KB
+pôster da rodada                   parede ms: 2205,1945,2001,2021,2021,1964,1969,1941 · maior bloqueio do event loop ms: 2079,1847,1862,1892,1887,1830,1895,1836 · cpu última=1921ms · 1405 KB
+escalação /time (vazia)            parede ms: 91,67,58,52,56,102,55,71 · maior bloqueio do event loop ms: 27,6,4,4,1,16,4,1 · cpu última=70ms · 37 KB
