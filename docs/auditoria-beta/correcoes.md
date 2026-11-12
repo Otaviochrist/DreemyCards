@@ -17,7 +17,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
-| A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | (este commit) | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
+| A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 
 ## O que ainda falta
 
