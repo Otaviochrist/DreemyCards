@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { REST, Routes } from "discord.js";
+import { ApplicationCommandType, REST, Routes, type APIApplicationCommand } from "discord.js";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,6 +47,11 @@ async function main(): Promise<void> {
         const registered = await rest.put(Routes.applicationGuildCommands(clientId, guild.id), { body });
         console.log(`${Array.isArray(registered) ? registered.length : commands.length} comando(s) registrado(s).`);
     }
+
+    // Um registro global de uma implantação antiga sobrevive ao PUT por servidor.
+    const global = (await rest.get(Routes.applicationCommands(clientId))) as APIApplicationCommand[];
+    const retired = global.find((command) => command.type === ApplicationCommandType.ChatInput && command.name === "listar-ids-paises");
+    if (retired) await rest.delete(Routes.applicationCommand(clientId, retired.id));
 }
 
 main().catch((error: unknown) => {

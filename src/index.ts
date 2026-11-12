@@ -13,7 +13,8 @@ const { token } = validateRuntimeEnvironment();
 process.on("unhandledRejection", (reason: unknown) => {
     console.error("[process] promessa rejeitada sem tratamento:", reason);
 });
-process.on("uncaughtException", (error: Error) => {
+// Registra o diagnóstico sem impedir a saída fatal e o reinício pelo supervisor.
+process.on("uncaughtExceptionMonitor", (error: Error) => {
     console.error("[process] exceção não capturada:", error);
 });
 

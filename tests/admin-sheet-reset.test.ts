@@ -22,18 +22,19 @@ async function resetSheet(stats: unknown, archive = false) {
         promiseDiscounts: 2,
         stats,
     };
-    const update = jest.fn().mockResolvedValue({ ...sheet, position: "mc", skillId: null, trained: [], xp: 0 });
     const remove = jest.fn();
     const archiveCreate = jest.fn();
     const promiseUpsert = jest.fn();
+    const promiseDelete = jest.fn();
     const client = {
         prisma: {
-            dreemyrp_promise_rolls: { upsert: promiseUpsert },
+            dreemyrp_promise_rolls: { upsert: promiseUpsert, deleteMany: promiseDelete },
             dreemyrp_sheet_archive: { create: archiveCreate },
             dreemyrp_street_matches: { findMany: jest.fn().mockResolvedValue([]) },
             dreemycompetitions_fixtures: { findMany: jest.fn().mockResolvedValue([]) },
             $queryRaw: jest.fn(),
-            dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(sheet), update, delete: remove },
+            dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(sheet), delete: remove },
+            dreemyeconomy_loans: { findFirst: jest.fn().mockResolvedValue(null) },
             dreemyrp_members: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
             dreemyeconomy_contracts: { updateMany: jest.fn() },
             dreemyeconomy_offers: { updateMany: jest.fn() },
@@ -47,6 +48,7 @@ async function resetSheet(stats: unknown, archive = false) {
         reply: jest.fn(),
     };
     await handleAdminModal(client, modal as unknown as ModalSubmitInteraction);
+    expect(modal.reply.mock.calls[0][0].content).toContain("novo sorteio de Promessa");
     const confirmationId = modal.reply.mock.calls[0][0].components[0].components[0].data.custom_id;
     const button = {
         customId: confirmationId,
@@ -57,38 +59,24 @@ async function resetSheet(stats: unknown, archive = false) {
         editReply: jest.fn(),
     };
     await handleAdminButton(client, button as unknown as ButtonInteraction);
-    expect(promiseUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: { used: true } }));
+    expect(remove).toHaveBeenCalledWith({ where: { uuid: sheet.uuid } });
+    expect(promiseDelete).toHaveBeenCalledWith({ where: { discordId: sheet.discordId } });
+    expect(promiseUpsert).not.toHaveBeenCalled();
     if (archive) {
-        expect(update).not.toHaveBeenCalled();
         expect(archiveCreate).toHaveBeenCalledWith({ data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: sheet } });
-        expect(remove).toHaveBeenCalledWith({ where: { uuid: sheet.uuid } });
         expect(button.editReply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("ID interno: `sheet`") }));
         expect(JSON.stringify(button.followUp.mock.calls)).not.toContain("ID interno");
         return;
     }
-    expect(update).toHaveBeenCalledTimes(1);
-    return update.mock.calls[0][0].data;
+    expect(archiveCreate).not.toHaveBeenCalled();
 }
 
-it("preserves permanent player identity when staff resets a sheet, while clearing appearance and progression", async () => {
-    const identity = {
-        playerName: "Thiago Silva",
-        playerGender: "homem",
-        nationality: "BR",
-        nationalityGuildId: "guild",
-        nationalityRolePending: true,
-        nationalityRoleDeliveryId: "delivery",
-        nationalityRoleDeliveryState: "issuing",
-    };
-    const reset = await resetSheet({ ...identity, bannerUrl: "https://example.com/banner.png", embedColor: 0x123456, otherStats: 5 });
-    expect(reset.stats).toEqual(identity);
-    expect(reset).toMatchObject({ skillId: null, trained: [], xp: 0, position: "mc", promiseFaces: [], promiseDiscounts: 0 });
-});
-
-it.each([null, [], {}])("keeps legacy sheet resets working without saved identity (%j)", async (stats) => {
-    const reset = await resetSheet(stats);
-    expect(reset.stats).toEqual({});
-});
+it.each([null, [], {}, { playerName: "Thiago Silva", nationality: "BR" }])(
+    "deletes the sheet and its promise roll so the player can start over (%j)",
+    async (stats) => {
+        await resetSheet(stats);
+    },
+);
 
 it("archives a character without exposing the internal ID in the public notice", async () => {
     await resetSheet({ playerName: "Jogador antigo" }, true);

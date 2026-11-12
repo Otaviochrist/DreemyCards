@@ -57,9 +57,17 @@ it("asks for the name before choosing a position and persists it with the new sh
         values: [Object.keys(RP_SKILLS)[0]],
         deferUpdate: jest.fn(),
         followUp: jest.fn(),
-        isChatInputCommand: () => false,
+        editReply: jest.fn(),
     };
     await options.onCollect(skill as unknown as StringSelectMenuInteraction, { stop: jest.fn() });
+    const buttons = jest.mocked(collectButtons).mock.calls.at(-1)![0];
+    for (const index of [5, 6]) {
+        await buttons.onCollect(
+            { customId: buttons.customIds![index], isButton: () => true, editReply: jest.fn() } as unknown as ButtonInteraction,
+            { stop: jest.fn() },
+        );
+    }
+
     expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
             data: expect.objectContaining({ discordId: "player", stats: { playerName: "Thiago Silva", playerGender: "homem" } }),
@@ -84,13 +92,19 @@ it("requires nationality between name and position on the configured server and 
         roles: { fetch: jest.fn().mockResolvedValue(new Map([[country.roleId, {}]])) },
         members: { list: jest.fn().mockResolvedValue(new Map()) },
     };
-    const client = { prisma: { dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null) } } } as unknown as DreemyClient;
+    const client = {
+        prisma: {
+            dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null) },
+            dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 8, used: false }) },
+        },
+    } as unknown as DreemyClient;
     const command = new FichaCommand();
     const render = jest.spyOn(command as unknown as { replySheet: () => Promise<void> }, "replySheet").mockResolvedValue(undefined);
     const create = jest.spyOn(nationalityService, "createNationalSheet").mockResolvedValue({
-        sheet: {} as Awaited<ReturnType<typeof nationalityService.createNationalSheet>>["sheet"],
+        sheet: { fintas: 5 } as Awaited<ReturnType<typeof nationalityService.createNationalSheet>>["sheet"],
         rolePending: true,
-        rolled: null,
+        rolled: 8,
+        fintasRoll: 12,
     });
     try {
         const interaction = {
@@ -116,7 +130,13 @@ it("requires nationality between name and position on the configured server and 
             { stop: jest.fn() },
         );
         expect(submitted.editReply.mock.calls[0][0].components).toHaveLength(1);
-        const skill = { customId: options.customIds![1], values: [Object.keys(RP_SKILLS)[0]], deferUpdate: jest.fn(), followUp: jest.fn() };
+        const skill = {
+            customId: options.customIds![1],
+            values: [Object.keys(RP_SKILLS)[0]],
+            deferUpdate: jest.fn(),
+            followUp: jest.fn(),
+            editReply: jest.fn(),
+        };
         await options.onCollect(skill as unknown as StringSelectMenuInteraction, { stop: jest.fn() });
         expect(create).not.toHaveBeenCalled();
         await options.onCollect(
@@ -132,6 +152,24 @@ it("requires nationality between name and position on the configured server and 
         await buttons.onCollect(position as unknown as ButtonInteraction, { stop: jest.fn() });
         expect(position.editReply).toHaveBeenCalledTimes(1);
         await options.onCollect(skill as unknown as StringSelectMenuInteraction, { stop: jest.fn() });
+        expect(create).not.toHaveBeenCalled();
+        expect(skill.editReply.mock.lastCall?.[0].embeds[0].toJSON().image.url).toBe("attachment://ficha-promise.png");
+        const roll = async (index: number) => {
+            const button = {
+                customId: buttons.customIds![index],
+                isButton: () => true,
+                editReply: jest.fn(),
+                followUp: jest.fn(),
+            };
+            await buttons.onCollect(button as unknown as ButtonInteraction, { stop: jest.fn() });
+            return button;
+        };
+        const promise = await roll(5);
+        expect(promise.editReply.mock.lastCall?.[0].embeds[0].toJSON().image.url).toBe("attachment://ficha-fintas.png");
+        expect(create).not.toHaveBeenCalled();
+        const fintas = await roll(6);
+        expect(fintas.editReply.mock.lastCall?.[0].embeds[0].toJSON().description).toContain("5★");
+        await roll(7);
         expect(create).toHaveBeenCalledWith(
             client.prisma,
             guild,
@@ -139,7 +177,7 @@ it("requires nationality between name and position on the configured server and 
             expect.objectContaining({ discordId: "player", name: "Thiago Silva", gender: "mulher", position: "gk" }),
         );
         expect(render).toHaveBeenCalled();
-        expect(skill.followUp).toHaveBeenLastCalledWith(
+        expect(fintas.followUp).toHaveBeenLastCalledWith(
             expect.objectContaining({ content: expect.stringContaining("cargo ficou pendente") }),
         );
     } finally {

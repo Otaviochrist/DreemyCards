@@ -1,7 +1,8 @@
-import { readLineup } from "../competitions/json";
+import { resetCharacter } from "../rp/sheetService";
+import { readMatchState, readStreetState } from "../rp/stateJson";
 import { careerBySheet } from "../competitions/career";
-import { assertFreeForMatch, MatchParticipationError } from "../rp/participation";
-import { queuePlayerRoles, ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
+import { MatchParticipationError } from "../rp/participation";
+import { ROLES_PENDING, syncPlayerRoles } from "../rp/playerRoles";
 import { beginPreseason, WIZARD_PREFIX } from "./competitionWizard";
 import { showCompetitionAdminMenu } from "./competitionAdminPanel";
 import { validateCompetitionChannel } from "../competitions/channels";
@@ -21,20 +22,19 @@ import {
 } from "discord.js";
 import { randomUUID } from "node:crypto";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
-import { closeSeason, ensureClubBudget, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
-import { financialTransaction, ledger, moveWallet } from "../economy/wallet";
+import { closeSeason, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
+import { financialTransaction, moveWallet } from "../economy/wallet";
 import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
-import { NPC_DEFAULT_CONST, starsFromCreationRoll } from "../config/rp";
-import { rollDie } from "../rp/dice";
+import { NPC_DEFAULT_CONST } from "../config/rp";
 import { parseDice, parseTrained } from "../rp/store";
-import { emptyDice } from "../rp/types";
 import { audit } from "../security/audit";
 import { isAdminInteraction, isDiscordSnowflake } from "../security/authorization";
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, okText } from "../ui/theme";
 import { clearPlayerFromLineup } from "./economyManager";
 import { formatMatchLine, listMatchesForUser, listRecentMatches } from "./matchHistory";
 import { cards2client } from "./playersManager";
+import { listRoleIds } from "./countryRoles";
 import { ADMIN_ACTIONS, ADMIN_CANCEL_PREFIX, ADMIN_CONFIRM_PREFIX, ADMIN_MODAL_PREFIX, adminModalFor, type AdminAction } from "./adminUi";
 
 const DENIED = "Você não tem permissão para usar este painel neste servidor.";
@@ -101,6 +101,10 @@ export async function handleAdminSelect(client: DreemyClient, interaction: Strin
 
         return;
     }
+    if (action === "cargos_ids" || action === "cargos_paises_ids") {
+        await listRoleIds(interaction, action === "cargos_paises_ids");
+        return;
+    }
     // catalogo_recarregar: sem input, executa na hora.
     try {
         await cards2client(client);
@@ -141,9 +145,13 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
                 return;
             }
             const archive = action === "ficha_encerrar";
-            const activeSheet = archive
-                ? await client.prisma.dreemyrp_sheets.findUnique({ where: { discordId: targetId }, select: { uuid: true, skillId: true } })
-                : null;
+            const activeSheet =
+                action !== "partida_resetar"
+                    ? await client.prisma.dreemyrp_sheets.findUnique({
+                          where: { discordId: targetId },
+                          select: { uuid: true, skillId: true },
+                      })
+                    : null;
             if (archive && !activeSheet?.skillId) {
                 await interaction.reply({ content: denyText("Nenhum personagem ativo para encerrar."), flags: MessageFlags.Ephemeral });
                 return;
@@ -157,7 +165,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const question =
                 action === "partida_resetar"
                     ? `Apagar ${target === "all" ? "todo o histórico de partidas" : `o histórico de <@${target}>`}?`
-                    : `${archive ? "Arquivar a ficha sem possibilidade de reativação" : "Resetar a ficha"} de <@${target}> e removê-la do clube? O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
+                    : `${archive ? "Arquivar a ficha para consulta da staff, sem possibilidade de reativação" : "Apagar definitivamente a ficha, sem arquivá-la"} de <@${target}> e removê-la do clube? Será possível criar outro personagem com um novo sorteio de Promessa. O contrato atual será encerrado. Se for dona, o cargo passa ao membro mais antigo; caso o salário desse sucessor ultrapasse 40% do teto, o contrato dele também será encerrado e precisará ser renegociado. Sem outros membros, o clube e os jogos em aberto serão encerrados.`;
             await interaction.reply({
                 content: `⚠️ **Confirma?** ${question}`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
@@ -237,7 +245,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             if (!season) return fail("Não há temporada aberta.");
             const token = createConfirmation(actorId, { kind: "seasonClose", seasonId: season.uuid });
             await interaction.editReply({
-                content: `Encerrar **${season.name}**? Isso paga folhas vencidas, encerra contratos e liquida despesas reservadas.`,
+                content: `Encerrar **${season.name}**? Isso paga folhas vencidas, encerra contratos por temporada e liquida despesas reservadas. Os contratos anuais mantêm o vencimento acordado.`,
                 components: [confirmRow(`${ADMIN_CONFIRM_PREFIX}${token}`, `${ADMIN_CANCEL_PREFIX}${token}`)],
             });
             return;
@@ -398,29 +406,32 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             await financialTransaction(client.prisma, async (tx) => {
                 const live = await tx.dreemyrp_lives.findUnique({ where: { uuid: id } });
                 if (!live) throw new Error("Jogo ao vivo não encontrado.");
-                const state = live.state as Record<string, unknown>;
+                const state = readMatchState(live.state, `lives:${live.uuid}`);
+                if (!state) throw new Error("Estado da partida inválido.");
                 if (state.phase === "ended") throw new Error("Esta partida já foi encerrada.");
                 const ended = { ...state, phase: "ended", endedReason: "wo" };
                 if (typeof state.bridgeStreetId === "string") {
                     const row = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
                     if (!row || row.status !== "live") throw new Error("Partida já encerrada ou indisponível.");
+                    const streetState = readStreetState(row.state, `street:${row.uuid}`);
+                    if (!streetState) throw new Error("Estado da partida inválido.");
                     await tx.dreemyrp_street_matches.update({
                         where: { uuid: row.uuid },
                         data: {
                             status: "done",
                             state: {
-                                ...(row.state as Record<string, unknown>),
+                                ...streetState,
                                 phase: "ended",
                                 endedReason: "wo",
                                 pendingAction: null,
                                 pendingControllerId: null,
                                 pendingSide: null,
                                 pendingSince: null,
-                            } as InputJsonValue,
+                            } as unknown as InputJsonValue,
                         },
                     });
                 }
-                await tx.dreemyrp_lives.update({ where: { uuid: id }, data: { state: ended as InputJsonValue } });
+                await tx.dreemyrp_lives.update({ where: { uuid: id }, data: { state: ended as unknown as InputJsonValue } });
                 await tx.dreemyrp_fixtures.update({ where: { uuid: live.fixtureId }, data: { status: "wo" } });
             });
             await audit(client, { actorId, action: "rp.wo", targetId: id });
@@ -486,7 +497,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         if (action.kind === "seasonClose") {
             const season = await closeSeason(client.prisma, interaction.user.id, action.seasonId);
             await interaction.editReply({
-                content: okText(`Temporada ${season.name} encerrada. Contratos expirados e despesas liquidadas.`),
+                content: okText(`Temporada ${season.name} encerrada. Contratos da temporada encerrados e despesas liquidadas.`),
                 components: [],
             });
             return;
@@ -557,177 +568,12 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         }
 
         if (action.kind === "sheetReset") {
-            const fintas = starsFromCreationRoll(rollDie(12));
-            const reset = await financialTransaction(client.prisma, async (tx) => {
-                const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId: action.targetId } });
-                if (!sheet || (action.archive && (sheet.uuid !== action.sheetId || !sheet.skillId))) return null;
-                if (action.archive) {
-                    await assertFreeForMatch(tx, [action.targetId]);
-                    const lobbies = await tx.dreemycompetitions_fixtures.findMany({
-                        where: { status: "lobby", readyDeadline: { gt: new Date() } },
-                        select: { lineup: true },
-                    });
-                    for (const fixture of lobbies) {
-                        const lineup = readLineup(fixture.lineup);
-                        if ([...(lineup.home?.sheets ?? []), ...(lineup.away?.sheets ?? [])].some((view) => view.id === sheet.uuid))
-                            throw new MatchParticipationError(action.targetId);
-                    }
-                }
-                await tx.dreemyrp_promise_rolls.upsert({
-                    where: { discordId: action.targetId },
-                    create: { discordId: action.targetId, used: true },
-                    update: { used: true },
-                });
-
-                await tx.dreemyeconomy_contracts.updateMany({
-                    where: { discordId: action.targetId, endedAt: null },
-                    data: { endedAt: new Date() },
-                });
-                await tx.dreemyeconomy_offers.updateMany({
-                    where: { discordId: action.targetId, status: "pending" },
-                    data: { status: "cancelled" },
-                });
-                let clubEffect: "none" | "left" | "transferred" | "closed" = "none";
-                let successorContractEnded: string | null = null;
-                const membership = await tx.dreemyrp_members.findFirst({
-                    where: { discordId: action.targetId, leftAt: null },
-                    orderBy: { joinedAt: "desc" },
-                });
-                if (membership) {
-                    const club = await tx.dreemyrp_clubs.findUnique({ where: { uuid: membership.clubId } });
-                    if (club?.ownerId === action.targetId) {
-                        const successor = await tx.dreemyrp_members.findFirst({
-                            where: { clubId: club.uuid, discordId: { not: action.targetId }, leftAt: null },
-                            orderBy: { joinedAt: "asc" },
-                        });
-                        if (successor) {
-                            const budget = await ensureClubBudget(tx, club.name);
-                            const ended = await tx.dreemyeconomy_contracts.updateMany({
-                                where: {
-                                    clubId: club.uuid,
-                                    discordId: successor.discordId,
-                                    endedAt: null,
-                                    weeklySalary: { gt: (budget.weeklyWageCap * 40n) / 100n },
-                                },
-                                data: { endedAt: new Date() },
-                            });
-                            if (ended.count) {
-                                successorContractEnded = successor.discordId;
-                                await ledger(tx, "contract.owner-limit", `user:${successor.discordId}`, 0n, interaction.user.id, {
-                                    clubId: club.uuid,
-                                    resetPlayerId: action.targetId,
-                                    reason: "Sucessão de dono no reset: salário excedia 40% do teto.",
-                                });
-                            }
-                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: successor.discordId } });
-                            await tx.dreemyrp_members.updateMany({
-                                where: { clubId: club.uuid, discordId: action.targetId, leftAt: null },
-                                data: { leftAt: new Date(), role: "player" },
-                            });
-                            await tx.dreemyrp_members.update({ where: { uuid: successor.uuid }, data: { role: "owner" } });
-                            await tx.dreemyrp_invites.updateMany({
-                                where: { clubId: club.uuid, fromId: action.targetId, status: "pending" },
-                                data: { status: "cancelled" },
-                            });
-                            clubEffect = "transferred";
-                        } else {
-                            const lives = await tx.dreemyrp_lives.findMany({ where: { clubId: club.uuid } });
-                            for (const live of lives) {
-                                const state = live.state as Record<string, unknown>;
-                                if (typeof state.bridgeStreetId === "string") {
-                                    const match = await tx.dreemyrp_street_matches.findUnique({ where: { uuid: state.bridgeStreetId } });
-                                    if (match?.status === "live")
-                                        await tx.dreemyrp_street_matches.update({
-                                            where: { uuid: match.uuid },
-                                            data: {
-                                                status: "done",
-                                                state: {
-                                                    ...(match.state as Record<string, unknown>),
-                                                    phase: "ended",
-                                                    endedReason: "cancelled",
-                                                    pendingAction: null,
-                                                    pendingControllerId: null,
-                                                    pendingSide: null,
-                                                    pendingSince: null,
-                                                } as InputJsonValue,
-                                            },
-                                        });
-                                }
-                                await tx.dreemyrp_lives.update({
-                                    where: { uuid: live.uuid },
-                                    data: { state: { ...state, phase: "ended", endedReason: "cancelled" } as InputJsonValue },
-                                });
-                            }
-                            await tx.dreemyrp_fixtures.updateMany({
-                                where: { clubId: club.uuid, status: { in: ["open", "live"] } },
-                                data: { status: "cancelled" },
-                            });
-                            await tx.dreemyrp_invites.updateMany({
-                                where: { clubId: club.uuid, status: "pending" },
-                                data: { status: "cancelled" },
-                            });
-                            await tx.dreemyrp_members.updateMany({
-                                where: { clubId: club.uuid, leftAt: null },
-                                data: { leftAt: new Date() },
-                            });
-                            await tx.dreemyrp_clubs.update({ where: { uuid: club.uuid }, data: { ownerId: "" } });
-                            clubEffect = "closed";
-                        }
-                    } else {
-                        await tx.dreemyrp_members.updateMany({
-                            where: { clubId: membership.clubId, discordId: action.targetId, leftAt: null },
-                            data: { leftAt: new Date() },
-                        });
-                        clubEffect = "left";
-                    }
-                }
-
-                await ledger(tx, "sheet.reset", `user:${action.targetId}`, 0n, interaction.user.id);
-                const before = `d${parseDice(sheet.dice).chute} chute · ${parseTrained(sheet.trained).length} treinos · ${sheet.fintas}★ · ${sheet.xp} XP`;
-                // Reset clears progression and appearance, while the chosen identity remains permanent.
-                const identityKeys = new Set([
-                    "playerName",
-                    "playerGender",
-                    "nationality",
-                    "nationalityGuildId",
-                    "nationalityRolePending",
-                    "nationalityRoleDeliveryId",
-                    "nationalityRoleDeliveryState",
-                ]);
-                const identity =
-                    sheet.stats && typeof sheet.stats === "object" && !Array.isArray(sheet.stats)
-                        ? Object.fromEntries(Object.entries(sheet.stats).filter(([key]) => identityKeys.has(key)))
-                        : {};
-                if (action.archive) {
-                    await tx.dreemyrp_sheet_archive.create({
-                        data: { uuid: sheet.uuid, discordId: sheet.discordId, snapshot: JSON.parse(JSON.stringify(sheet)) },
-                    });
-                    await tx.dreemyrp_sheets.delete({ where: { uuid: sheet.uuid } });
-                    await queuePlayerRoles(tx, interaction.guildId, action.targetId, true);
-                    return { before, next: null, sheet, clubEffect, successorContractEnded };
-                }
-                const next = await tx.dreemyrp_sheets.update({
-                    where: { uuid: sheet.uuid },
-                    data: {
-                        position: "mc",
-                        dice: emptyDice() as unknown as InputJsonValue,
-                        fintas,
-                        skillId: null,
-                        trained: [],
-                        xp: 0,
-                        xpDay: "",
-                        xpToday: 0,
-                        lastOfficialAt: null,
-                        injuryGames: 0,
-                        respecs: 0,
-                        promiseFaces: [],
-                        promiseDiscounts: 0,
-                        officialStreak: 0,
-                        stats: identity as InputJsonValue,
-                    },
-                });
-                await queuePlayerRoles(tx, interaction.guildId, action.targetId);
-                return { before, next, sheet, clubEffect, successorContractEnded };
+            const reset = await resetCharacter(client.prisma, {
+                discordId: action.targetId,
+                expectedSheetId: action.sheetId,
+                actorId: interaction.user.id,
+                guildId: interaction.guildId,
+                mode: action.archive ? "archive" : "delete",
             });
             if (!reset) {
                 await interaction.editReply({ content: denyText("Sem ficha."), components: [] });
@@ -746,15 +592,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                         fintas: reset.sheet.fintas,
                     },
                     sheetId: reset.sheet.uuid,
-                    after: reset.next
-                        ? {
-                              position: reset.next.position,
-                              skillId: reset.next.skillId,
-                              trained: reset.next.trained,
-                              xp: reset.next.xp,
-                              fintas: reset.next.fintas,
-                          }
-                        : null,
+                    after: null,
                     clubEffect: reset.clubEffect,
                     successorContractEnded: reset.successorContractEnded,
                 },
@@ -772,13 +610,9 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 .setDescription(
                     [
                         `> *Ficha de <@${action.targetId}> ${action.archive ? "arquivada" : "resetada"}.*`,
-                        `> *Antes: ${reset.before}.*`,
-                        ...(action.archive
-                            ? ["> *A ficha anterior só pode ser consultada pela staff.*"]
-                            : [
-                                  "> *Agora: atributos em d12, sem treinos, XP, lesão, sequência ou visual salvo.*",
-                                  "> *Use `/ficha` para escolher posição e habilidade novamente.*",
-                              ]),
+                        `> *Antes: d${parseDice(reset.sheet.dice).chute} chute · ${parseTrained(reset.sheet.trained).length} treinos · ${reset.sheet.fintas}★ · ${reset.sheet.xp} XP.*`,
+                        ...(action.archive ? ["> *A ficha anterior só pode ser consultada pela staff.*"] : []),
+                        "> *Use `/ficha` → **Criar ficha** para criar outro personagem, com um novo sorteio de Promessa.*",
                         `> *Clube: ${clubMessage}.*`,
                         ...(rolesSynced ? [] : [ROLES_PENDING]),
                         ...(reset.successorContractEnded
@@ -816,7 +650,7 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
         await interaction.editReply({
             content: denyText(
                 error instanceof MatchParticipationError
-                    ? "Encerre a participação em partida ou lobby antes de arquivar a ficha."
+                    ? "Encerre a participação em partida ou lobby antes de resetar ou arquivar a ficha."
                     : MESSAGES.generic,
             ),
             embeds: [],

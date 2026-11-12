@@ -2,6 +2,7 @@ import { controllerFor } from "./narration";
 import { currentActionSample } from "./rollRandom";
 import { type RpAttr, type RpPosition } from "../config/rp";
 import { isSentOff } from "./discipline";
+import { lastActivityAt } from "./matchState";
 import { activeHumans, activeBots, botDefender, characterSheet } from "./streetRoster";
 import {
     applyHeaderSave,
@@ -215,6 +216,7 @@ export function withPending(
 ): StreetMatchState {
     return {
         ...state,
+        lastActionAt: action.kind === "headerSave" ? state.lastActionAt : Math.max(state.lastActionAt, now),
         pendingControllerId: controllerFor(state, defender.sheet.discordId) ?? defender.sheet.discordId,
         pendingDefenderId: defender.sheet.discordId,
         pendingSide: defender.side,
@@ -276,7 +278,7 @@ export function resolveStreetPending(
     attacker = pending.attacker ?? attacker;
     target = pending.target === undefined ? target : pending.target;
     const attackingSide = otherSide(state.pendingSide);
-    const cleared = clearPending(state);
+    const cleared = { ...clearPending(state), lastActionAt: lastActivityAt(state) };
     const rawView = toSideView(cleared, attackingSide);
     const view =
         streetCanRepeatRotation(cleared, attackingSide) ||

@@ -15,13 +15,13 @@ const started = new WeakSet<DreemyClient>();
 export async function advanceFriendlyBots(client: DreemyClient, uuid: string): Promise<void> {
     const row = await client.prisma.dreemyrp_street_matches.findUnique({ where: { uuid } });
     if (!row || !["live", "done"].includes(row.status) || row.competitionFixtureId) return;
+    if (row.status === "live" && (await settleIfOverdue(client, row))) return;
     const pendingDelivery = streetStateOf(row)?.botDelivery;
     if (pendingDelivery?.status === "pending") {
         await publishBotDelivery(client, uuid);
         return;
     }
     if (row.status !== "live") return;
-    await settleIfOverdue(client, row);
     const state = streetStateOf(row);
     if (
         !state ||

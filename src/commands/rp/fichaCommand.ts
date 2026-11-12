@@ -9,6 +9,7 @@ import {
     ChatInputCommandInteraction,
     MessageFlags,
     type Message,
+    type ButtonInteraction,
     type ModalMessageModalSubmitInteraction,
     type StringSelectMenuInteraction,
     type MessageComponentInteraction,
@@ -29,6 +30,7 @@ import {
     confirmRow,
     confirmThirdSlot,
     createSkillSelect,
+    creationRollPayload,
     createSkillStepEmbed,
     fichaHubBannerAttachment,
     fichaResetBannerAttachment,
@@ -47,8 +49,8 @@ import {
     trainingResultEmbed,
     type FichaHubAction,
 } from "../../rp/sheetUi";
-import { applyTrainPoint, getSheet, resolveTraining } from "../../rp/store";
-import { PromiseAllocationRequired } from "../../rp/promise";
+import { applyTrainPoint, getSheet, initialSheetProgress, resolveTraining } from "../../rp/store";
+import { allocatePromise, getOrCreatePromiseRoll, isPromiseRoll, PromiseAllocationRequired } from "../../rp/promise";
 import { respecSheet } from "../../rp/sheetService";
 import { replySceneError } from "../../ui/theme";
 
@@ -131,9 +133,32 @@ export default class extends Command {
         let leftHub = false;
 
         const allocationId = randomUUID();
+        const promiseId = randomUUID();
+        const fintasId = randomUUID();
+        const finishId = randomUUID();
+        let creationRoll: { stage: "promise" | "fintas"; skill: string; faces?: string[] } | undefined;
+
+        const showFintas = async (
+            source: ButtonInteraction | ModalMessageModalSubmitInteraction,
+            skill: string,
+            result: string,
+            faces?: string[],
+        ) => {
+            creationRoll = { stage: "fintas", skill, faces };
+            await source.editReply(
+                creationRollPayload(
+                    "fintas",
+                    `${result}
+
+> *Role um d12 para descobrir quantas estrelas de fintas seu jogador terá.*
+> **1–4:** 2★ · **5–8:** 3★ · **9–11:** 4★ · **12:** 5★`,
+                    [confirmRow(fintasId, ids.respecCancel, "Roletar")],
+                ),
+            );
+        };
         let allocation: { kind: "create"; skill: string } | { kind: "respec"; sheetId: string; faces: string[] } | undefined;
         const finishCreation = async (
-            source: StringSelectMenuInteraction | ModalMessageModalSubmitInteraction,
+            source: StringSelectMenuInteraction | ModalMessageModalSubmitInteraction | ButtonInteraction,
             skill: string,
             faces?: string[],
         ) => {
@@ -154,13 +179,19 @@ export default class extends Command {
                     promiseFaces: faces,
                 });
                 const rolesSynced = await syncPlayerRoles(client, interaction.guildId, interaction.user.id);
-                leftHub = true;
-                await this.replySheet(client, source, interaction.user.id, message, true);
-                if (result.rolled && !faces)
-                    await source.followUp({
-                        content: `🎲 Sorteio de Promessa: **${result.rolled}** no d12. Promessa sai com 11 ou 12.`,
-                        flags: MessageFlags.Ephemeral,
-                    });
+                creationRoll = undefined;
+                if (source.isButton() && source.customId === fintasId && result.fintasRoll !== null) {
+                    await source.editReply(
+                        creationRollPayload(
+                            "fintas",
+                            `> *Você tirou **${result.fintasRoll}** no d12 e ficou com **${result.sheet.fintas}★ de fintas**.*`,
+                            [confirmRow(finishId, ids.respecCancel, "Ver ficha")],
+                        ),
+                    );
+                } else {
+                    leftHub = true;
+                    await this.replySheet(client, source, interaction.user.id, message, true);
+                }
                 if (!rolesSynced) await source.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
                 if (result.rolePending)
                     await source.followUp({
@@ -171,13 +202,13 @@ export default class extends Command {
             } catch (error) {
                 if (error instanceof PromiseAllocationRequired) {
                     allocation = { kind: "create", skill };
-                    await source.editReply({
-                        content: `🎲 Você tirou **${error.roll}** no d12 e ganhou **Promessa**! Distribua três faces, respeitando os três slots de treino e o atributo da posição.`,
-                        embeds: [],
-                        files: [],
-                        attachments: [],
-                        components: [confirmRow(allocationId, ids.respecCancel, "Distribuir faces")],
-                    });
+                    await source.editReply(
+                        creationRollPayload(
+                            "promise",
+                            `> *Você tirou **${error.roll}** no d12 e ganhou **Promessa**! Distribua as três faces entre seus atributos treináveis.*`,
+                            [confirmRow(allocationId, ids.respecCancel, "Distribuir faces")],
+                        ),
+                    );
                     return;
                 }
                 if (!(error instanceof NationalityError)) throw error;
@@ -188,6 +219,7 @@ export default class extends Command {
                     needsNationality &&
                     !sheetNationality((await getSheet(client, interaction.user.id))?.stats)
                 ) {
+                    creationRoll = undefined;
                     pendingCountry = null;
                     pendingPosition = null;
                     await source.editReply({
@@ -374,7 +406,20 @@ export default class extends Command {
                 }
                 if (select.customId === ids.skillId) {
                     await select.deferUpdate();
-                    await finishCreation(select, select.values[0]);
+                    if (!pendingPosition || !pendingName || !pendingGender || (needsNationality && !pendingCountry)) return;
+                    const skill = select.values[0];
+                    if (await getSheet(client, interaction.user.id)) {
+                        await finishCreation(select, skill);
+                        return;
+                    }
+                    creationRoll = { stage: "promise", skill };
+                    await select.editReply(
+                        creationRollPayload(
+                            "promise",
+                            "> *Role um d12 para descobrir se seu jogador é **Promessa**. Com **11 ou 12**, você ganha três faces extras e paga **4 XP** nas três próximas melhorias.*",
+                            [confirmRow(promiseId, ids.respecCancel, "Roletar")],
+                        ),
+                    );
                 }
             },
             onEnd: async () => {
@@ -429,7 +474,19 @@ export default class extends Command {
                 if (leftHub || allocation !== request) return;
                 const faces = [0, 1, 2].map((index) => submitted.fields.getStringSelectValues(`face${index}`)[0] ?? "");
                 if (request.kind === "create") {
-                    await finishCreation(submitted, request.skill, faces);
+                    if (!pendingPosition) return;
+                    const error = allocatePromise(initialSheetProgress(pendingPosition), faces);
+                    if (error) {
+                        await submitted.followUp({ content: error, flags: MessageFlags.Ephemeral });
+                        return;
+                    }
+                    allocation = undefined;
+                    await showFintas(
+                        submitted,
+                        request.skill,
+                        "> *Você ganhou **Promessa** e escolheu onde distribuir as três faces.*",
+                        faces,
+                    );
                     return;
                 }
                 const result = await respecSheet(client.prisma, interaction.user.id, faces, request.sheetId);
@@ -446,10 +503,52 @@ export default class extends Command {
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.positionPrevious, ids.positionConfirm, ids.positionNext, ids.respecConfirm, ids.respecCancel],
+            customIds: [
+                ids.positionPrevious,
+                ids.positionConfirm,
+                ids.positionNext,
+                ids.respecConfirm,
+                ids.respecCancel,
+                promiseId,
+                fintasId,
+                finishId,
+            ],
             time: 180_000,
             multiple: true,
             onCollect: async (button) => {
+                if (leftHub) return;
+                if (button.customId === promiseId) {
+                    if (creationRoll?.stage !== "promise") return;
+                    const { skill } = creationRoll;
+                    const account = await getOrCreatePromiseRoll(client.prisma, interaction.user.id);
+                    if (!account.used && isPromiseRoll(account.roll)) {
+                        creationRoll = undefined;
+                        allocation = { kind: "create", skill };
+                        await button.editReply(
+                            creationRollPayload(
+                                "promise",
+                                `> *Você tirou **${account.roll}** no d12 e ganhou **Promessa**! Distribua as três faces entre seus atributos treináveis.*`,
+                                [confirmRow(allocationId, ids.respecCancel, "Distribuir faces")],
+                            ),
+                        );
+                    } else {
+                        const result = account.used
+                            ? "> *Seu personagem já usou o sorteio de Promessa.*"
+                            : `> *Você tirou **${account.roll}** no d12. Seu jogador não ganhou Promessa.*`;
+                        await showFintas(button, skill, result);
+                    }
+                    return;
+                }
+                if (button.customId === fintasId) {
+                    if (creationRoll?.stage !== "fintas") return;
+                    await finishCreation(button, creationRoll.skill, creationRoll.faces);
+                    return;
+                }
+                if (button.customId === finishId) {
+                    leftHub = true;
+                    await this.replySheet(client, button, interaction.user.id, message, true);
+                    return;
+                }
                 if (button.customId === ids.positionPrevious || button.customId === ids.positionNext) {
                     const direction = button.customId === ids.positionPrevious ? -1 : 1;
                     positionIndex = Math.max(0, Math.min(RP_POSITIONS.length - 1, positionIndex + direction));
@@ -474,6 +573,7 @@ export default class extends Command {
                 }
                 if (button.customId === ids.respecCancel) {
                     allocation = undefined;
+                    creationRoll = undefined;
                     const sheet = await getSheet(client, interaction.user.id);
                     await button.editReply({
                         content: "",

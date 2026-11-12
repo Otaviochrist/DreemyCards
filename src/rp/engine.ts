@@ -622,6 +622,11 @@ export function validateAction(state: MatchState, action: import("./types").Stre
     return null;
 }
 
+function expiredMatch(state: MatchState): EngineResult | null {
+    const expired = woIfStale(state, Date.now(), WO_MS);
+    return expired !== state ? { ok: true, state: expired, text: narrate(expired, LINES.wo()) } : null;
+}
+
 function guarded(
     state: MatchState,
     action: import("./types").StreetAction,
@@ -629,6 +634,8 @@ function guarded(
     opponent: SheetView | null | undefined,
     run: () => EngineResult,
 ): EngineResult {
+    const expired = expiredMatch(state);
+    if (expired) return expired;
     const error = validateAction(state, action);
     if (error) return { ok: false, state, error };
     const result = finishAdvantage(run());
@@ -652,11 +659,15 @@ export const applyHeader = (...a: Parameters<typeof performHeader>): EngineResul
 export const applySetPiece = (...a: Parameters<typeof performSetPiece>): EngineResult =>
     guarded(a[0], { kind: "setPiece", piece: a[2] }, a[1], a[4], () => performSetPiece(...a));
 export const applyDefend = (...a: Parameters<typeof performDefend>): EngineResult => {
+    const expired = expiredMatch(a[0]);
+    if (expired) return expired;
     const result = performDefend(...a);
     return result.ok ? settleResult(a[0], { ...result, state: recordLegacyDefense(a[0], result.state, a[1].discordId) }) : result;
 };
 
 export function applyKeeperAngle(state: MatchState, sheet: SheetView, random: () => number = actionRandom): EngineResult {
+    const expired = expiredMatch(state);
+    if (expired) return expired;
     if (isSentOff(state, sheet.discordId)) return { ok: false, state, error: "Você foi expulso." };
     if (sheet.position !== "gk") return { ok: false, state, error: "Apenas o goleiro pode fechar o ângulo." };
     if (state.phase === "ended" || state.phase === "penalties" || state.deadBall || state.possession !== "npc" || state.sector < 6)
@@ -679,6 +690,9 @@ export function applyHeaderSave(
     random: () => number,
     opponent: SheetView | null,
 ): EngineResult {
+    const expired = expiredMatch(state);
+    if (expired) return expired;
+    if (state.phase === "ended" || state.phase === "penalties") return { ok: false, state, error: "A partida não aceita esta defesa." };
     const keeper = oppose(sheet, "defesaGk", state, opponent);
     const save = totalRoll(keeper.faces, keeper.bonus + keeperAngleBonus(state), random).total;
     const raw = finishAdvantage({

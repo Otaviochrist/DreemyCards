@@ -1,5 +1,6 @@
 import { ACTIONS_PER_HALF, KICKOFF_SECTOR, MINIMA, SECTORS } from "../config/rp";
 import { hitsMin, mirrorSector, resolveGk, resolvePass } from "./dice";
+import { isStreetState } from "./stateJson";
 import type { ActorRef, MatchState, Side } from "./types";
 import { actorKey } from "./types";
 
@@ -266,9 +267,16 @@ export function legalHeader(state: MatchState): boolean {
     return Boolean(state.needsControl && (state.aerial || state.hybridReception));
 }
 
+export function lastActivityAt(state: MatchState): number {
+    // Older saved attacks may only have a timestamp on the pending duel.
+    if (isStreetState(state) && state.pendingAction && typeof state.pendingSince === "number" && Number.isFinite(state.pendingSince))
+        return Math.max(state.lastActionAt, state.pendingSince);
+    return state.lastActionAt;
+}
+
 export function woIfStale(state: MatchState, now: number, woMs: number): MatchState {
     if (state.competition) return state;
     if (state.phase === "ended") return state;
-    if (now - state.lastActionAt < woMs) return state;
+    if (now - lastActivityAt(state) < woMs) return state;
     return { ...state, phase: "ended", endedReason: "wo" };
 }

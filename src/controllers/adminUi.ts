@@ -21,7 +21,7 @@ export const ADMIN_ACTIONS = {
     competicao_criar: { label: "Criar competição", description: "Escolher uma competição predefinida no código" },
     competicao_gerenciar: { label: "Gerenciar competições", description: "Configurar por etapas, rodadas, partidas e encerramento" },
     competicao_npc: { label: "Cadastrar clube NPC", description: "Clube estrangeiro com escudo, sem orçamento" },
-    economia_temporada: { label: "Temporada financeira", description: "Abrir ou encerrar temporada e contratos" },
+    economia_temporada: { label: "Temporada financeira", description: "Abrir ou encerrar a temporada de pagamentos" },
     economia_janela: { label: "Janela de transferências", description: "Abrir ou fechar negociações entre clubes" },
     economia_aporte: { label: "Aporte ao clube", description: "Adicionar verba de transferências com motivo" },
     economia_relatorio: { label: "Relatório econômico", description: "Circulação, emissão e histórico financeiro" },
@@ -36,8 +36,10 @@ export const ADMIN_ACTIONS = {
     lesao: { label: "Ajustar lesão", description: "Ajustar os jogos de lesão de um jogador" },
     ficha_encerrar: { label: "Encerrar personagem", description: "Arquivar a ficha e encerrar o personagem (pede confirmação)" },
     ficha_consultar: { label: "Consultar ficha por ID", description: "Consultar ficha ativa ou arquivada em privado" },
-    ficha_resetar: { label: "Resetar ficha", description: "Zerar dados e treinos da ficha (pede confirmação)" },
+    ficha_resetar: { label: "Resetar ficha", description: "Apagar a ficha e permitir um novo personagem (pede confirmação)" },
     catalogo_recarregar: { label: "Recarregar catálogo", description: "Recarregar os jogadores do catálogo em memória" },
+    cargos_ids: { label: "Listar IDs de cargos", description: "Copiar nomes e IDs de todos os cargos do servidor" },
+    cargos_paises_ids: { label: "Listar IDs de países", description: "Copiar nomes e IDs apenas dos cargos de países" },
 } as const;
 
 export type AdminAction = keyof typeof ADMIN_ACTIONS;
@@ -49,6 +51,7 @@ const ADMIN_GROUPS = [
     { name: "Partidas de cartas", actions: ["partida_listar", "partida_remover", "partida_resetar"] },
     { name: "Roleplay", actions: ["agendar", "wo", "lesao", "ficha_resetar", "ficha_encerrar", "ficha_consultar"] },
     { name: "Catálogo", actions: ["catalogo_recarregar"] },
+    { name: "Cargos", actions: ["cargos_ids", "cargos_paises_ids"] },
 ] satisfies { name: string; actions: AdminAction[] }[];
 
 export function adminEmbed(mention: string): EmbedBuilder {
@@ -166,6 +169,8 @@ export function adminModalFor(action: AdminAction): ModalBuilder | null {
         case "ficha_resetar":
             return modal(action, "Resetar ficha", [input("usuario", "ID do usuário")]);
         case "catalogo_recarregar":
+        case "cargos_ids":
+        case "cargos_paises_ids":
             return null;
     }
 }

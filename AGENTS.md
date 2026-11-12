@@ -349,11 +349,13 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 - `/ficha` pede nome e Homem/Mulher no mesmo modal. `stats.playerGender` é preservado pelo reset comum e volta pré-selecionado na reconfiguração. O campo ainda não concede cargo de gênero. Carreira exige ficha configurada.
 - O menu de nacionalidade usa o banner `assets/position-banners/ficha-nationality.png`, agrupa seleções por continente e oculta as lotadas, exceto para quem já tem o cargo. O aceite revalida o limite.
-- `/listar-ids-paises` lista todos os cargos por padrão, inclusive `@everyone`. A opção `apenas-paises:Sim` aplica o filtro anterior. A resposta e os arquivos TXT são privados.
+- A listagem passou para `/admin` em **Listar IDs de cargos** ou **Listar IDs de países**. O primeiro inclui `@everyone`. A resposta e os arquivos TXT são privados.
 - `src/rp/playerRoles.ts` sincroniza 46 cargos de registro, posição, habilidade, fintas e clube no servidor configurado em `src/config/playerRoles.ts`. Enfileira na transação da criação, do reset ou da mudança de vínculo, tenta depois do commit e retoma pendências no ready e a cada 15 segundos. Abrir a ficha sem configuração também agenda a atualização. Não há sincronização retroativa. Nacionalidade usa a entrega separada em `src/rp/nationality.ts`.
 - A tabela `dreemyrp_role_sync` já foi aplicada ao banco de runtime usado nesta sessão após o erro P2021. Em outros bancos, use `npm run prisma:push` antes do build e reinício. Falhas de entrega preservam a pendência. A versão do registro protege contra a remoção de uma atualização posterior.
-- `/previa-contratacao` simula a contratação de jogador sem clube. Formulário e revisão privados. Proposta, contraproposta e desfecho usam uma mensagem pública no canal, com botões restritos a quem iniciou. Saldo, salário, duração de um ano, camisa e multa opcional são fictícios. O fluxo real de `/clube` continua com propostas privadas, contrato por temporada e sem contraproposta. Compra e empréstimo estão fora desta prévia.
-- A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.
+- `/clube` → **Contratar ou renovar** revisa salário e camisa em privado antes de publicar. Proposta, contraproposta e aceite são entregues pela fila no canal de origem. Cada revisão só pode ser aceita por quem recebeu os termos. Contratos anuais mantêm o vencimento entre temporadas financeiras, com pagamento semanal nas temporadas abertas. Propostas e contratos antigos preservam o regime por temporada. `/previa-contratacao` continua disponível para simulação.
+- Compra definitiva, empréstimo e contratação pela multa usam o mesmo fluxo público de revisão. O jogador pode pagar a multa da própria carteira ao confirmar a saída. Outro clube pode pagar a multa integral ao clube de origem durante a janela, com aceite do jogador.
+- Empréstimos duram de um a seis meses dentro do contrato anual de origem. As partes aprovam a divisão do salário original. O clube de origem reserva vaga e o salário original no teto para garantir o retorno. A folha registra a divisão e o bot restaura o vínculo de origem no vencimento.
+- Para ativar a contratação real, aplicar o schema com `npm run prisma:push` antes de compilar e reiniciar. Rodar `npm run deploy` para retirar o slash antigo de IDs dos registros do Discord.
 
 
 ## Refatoração de arquitetura — 05/11/2026
@@ -404,6 +406,31 @@ Aliases mantidos: `parseDice` e `parseState` (`rp/store.ts`), `workflowOf` (`com
 - `sheets.stats` (lido por `parseSheetLook` e pelos leitores de nacionalidade), `vantages`, `jogadores` e `functionalities` não foram revisados nesta etapa.
 - `src/config/economy.ts` já falhava em `prettier --check` no `HEAD`; não foi tocado.
 
+## Ciclo de vida da ficha — 09/11/2026
+
+- Decisão do usuário: Promessa é uma oportunidade por **personagem**, não por conta. Reabrir o cadastro não altera o resultado pendente. Redistribuir não cria outro personagem nem renova descontos.
+- **Resetar ficha** apaga definitivamente a ficha, sem snapshot, e permite cadastro completo com novo sorteio. **Encerrar personagem** guarda snapshot para consulta da staff e também permite novo personagem com novo sorteio. Essa regra substitui a restrição histórica de consumo por conta após arquivamento.
+- `src/rp/sheetService.ts` → `resetCharacter` coordena as mutações em `financialTransaction`, sem receber interação Discord. Mantém UUID esperado, bloqueio de participação, contratos, sucessão, ledger e fila de cargos na mesma transação. O painel apenas autoriza, confirma e apresenta.
+- `getOrCreatePromiseRoll` preserva sorteio não consumido e renova marca antiga consumida somente na ausência de ficha ativa. Reset/arquivamento apagam o marcador do personagem anterior.
+- Router verifica blacklist dos componentes persistentes e modais, inclusive aparência. Collectors locais mantêm sua guarda própria; não adicionar uma segunda resposta do router aos seus IDs.
+- Reset e W.O. usam leitores de estado; jogos já encerrados não são cancelados novamente ao fechar clube. `uncaughtExceptionMonitor` registra falha fatal sem impedir a saída padrão do Node; o host deve supervisionar o reinício.
+- Continuidade: `docs/auditoria-arquitetura-2026-11-09.md`. Sem schema ou definição nova de slash command; ativação exige build e reinício. Esta entrega é local, sem deploy ou alteração de dados de produção.
+- Validação local deste lote: `npm run check` aprovou typecheck, lint e 650 testes em 65 suítes; formatação dos arquivos TypeScript alterados aprovada.
+
+## W.O. de amistoso por inatividade — 09/11/2026
+
+- `engine.ts` verifica expiração antes de validar/executar a ação: W.O. retorna estado encerrado persistível, inclusive em drible/domínio, em vez de somente uma mensagem de erro com estado ativo.
+- `streetPlay.ts` → `settleIfOverdue` encerra partidas de rua sem competição após `WO_MS`, com releitura e atualização concorrente em `mutateStreetMatch`. Limpa defesa, timers e anúncio ofensivo pendente. Retorna `true` quando conclui o encerramento.
+- `streetRuntime.ts` verifica W.O. antes de entrega de anúncio e antes de aguardar jogador humano. Recupera também registros `status=live` cujo estado já contém `endedReason=wo`; o próximo ciclo após ativação libera os participantes. Prazo conta de `lastActionAt`, não da criação ou atualização da linha.
+- A regra das competições permanece: após 24h, aviso à staff e jogo pendente; sem W.O. automático.
+- Regressões em `tests/rp-engine.test.ts` e `tests/rp-street-flow.test.ts`: drible expirado, liberação dos dois participantes, defesa/anúncio pendentes, recuperação idempotente, limite de 24h, retomada concorrente e exclusão de competição. `npm run check`: 657 testes em 65 suítes, typecheck e lint aprovados. Sem schema ou registro de comandos novo; ativação exige build/reinício. Nenhum dado de produção foi alterado nesta correção.
+
+## Validação conectada de partidas — 09/11/2026
+
+- Matriz e limites: `docs/validacao-ciclos-partidas-2026-11-09.md`. `tests/rp-lifecycle.test.ts` percorre 12 cenários com os serviços reais e fronteiras Prisma/Discord simuladas. Inclui amistoso e liga completos, falha de conclusão oficial, carreira, recuperação de lesão/XP, retomada de prorrogação/pênaltis, W.O., defesa após reinício e status. Não há teste contra PostgreSQL real; usuário pediu para não acessar produção.
+- `liveForUser` não retorna pontes ou estados encerrados como partida ativa. `/partida status` ordena os registros legados e identifica encerramento na apresentação.
+- `engine.ts` aplica expiração também a defesa, saída do goleiro e defesa de cabeceio. `mutateStreetMatch` normaliza estados encerrados para status terminal e limpa oposições pendentes, preservando cancelamento explícito. Não remover esse comportamento supondo que todos os handlers fornecem `status`.
+- `npm run check`: typecheck, lint e 672 testes em 66 suítes aprovados; compilação TypeScript e formatação dos arquivos alterados aprovadas. Ativação: build/reinício, sem schema ou novo registro de comandos. Sem deploy nesta entrega.
 
 ## Regras de confiabilidade (SRE) — 12/11/2026
 

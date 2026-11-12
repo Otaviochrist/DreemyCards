@@ -176,7 +176,7 @@ it("rejects competing confirmations when another process holds the guild capacit
     expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
 });
 
-it("prevents replacing an existing nationality even after a sheet reset", async () => {
+it("prevents replacing the nationality of an existing incomplete sheet", async () => {
     const s = scenario(0);
     s.tx.dreemyrp_sheets.findUnique.mockResolvedValueOnce({ uuid: "old", skillId: null, stats: { nationality: "AR" } });
     await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("não pode ser alterada");
@@ -249,7 +249,7 @@ it("commits the promise draw before allocation and consumes it only on successfu
         }),
     });
     expect(s.tx.dreemyrp_promise_rolls.update).toHaveBeenCalledWith({ where: { discordId: input.discordId }, data: { used: true } });
-    s.tx.dreemyrp_promise_rolls.upsert.mockResolvedValue({ roll: 11, used: true });
-    await expect(createNationalSheet(s.db, null, null, input)).resolves.toMatchObject({ rolled: null });
-    expect(s.tx.dreemyrp_sheets.create.mock.calls.at(-1)?.[0].data).not.toHaveProperty("promiseFaces");
+    s.tx.dreemyrp_sheets.findUnique.mockResolvedValue({ uuid: "sheet", skillId: input.skillId });
+    await expect(createNationalSheet(s.db, null, null, input)).rejects.toThrow("já tem ficha");
+    expect(s.tx.dreemyrp_sheets.create).toHaveBeenCalledTimes(1);
 });
