@@ -197,7 +197,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 
 - Blacklist (`users.blacklist`) bloqueia todos os comandos (check no `interactionCreate` e no collector).
 - `/admin`: somente em guild de staff (`DISCORD_GUILD_ID` + `ADMIN_GUILD_IDS`) **e** com permissão Administrator (`isAdminInteraction`, aceita comandos, botões, selects e modais); a resposta é efêmera.
-- Anti-spam: `rateLimit.redis.ts` usa Redis compartilhado quando `REDIS_URL` está definido; sem Redis ou diante de falha, usa memória local. Cooldowns configurados: `/time` 10s e `/match` 15s; falhas antecipadas liberam o cooldown local via `rateLimit.ts`.
+- Anti-spam: `rateLimit.redis.ts` usa Redis compartilhado quando `REDIS_URL` está definido; sem Redis ou diante de falha, usa memória local. Comando Redis tem limite de 500 ms, conexão de 1 s e disjuntor de 5 s; o Redis só entra no caminho com a conexão pronta (A-04). Cooldowns configurados: `/time` 10s e `/match` 15s; falhas antecipadas liberam o cooldown local via `rateLimit.ts`.
 - Ações administrativas passam por `audit()` → `dreemycards_audit` (falha de gravação não bloqueia a ação).
 - Banner da ficha: apenas URL `https` (`parseBannerUrl`).
 - Nenhum segredo em código; `allowedMentions` global vazio (sem pings por menção).

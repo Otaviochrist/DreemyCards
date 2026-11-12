@@ -5,26 +5,56 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 - **Branch:** `fix/beta-blockers`, criada a partir de `main` depois de trazer `e10f4b3`. Nada foi enviado ao remoto (`push`) nem implantado.
 - **Origem:** achados de [relatorio.md](relatorio.md), ordem definida em [prioridades.md](prioridades.md).
 - **Regras para o código:** seção "Regras de confiabilidade (SRE)" do `AGENTS.md`.
-- **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados.
-- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 699 testes em 70 suítes aprovados.
+- **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados. Depois deles a branch segue a ordem de `prioridades.md`, começando por A-04.
+- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 704 testes em 70 suítes aprovados.
 
 ## Situação
 
 | Achado | Situação | Commit | O que foi feito |
 | --- | --- | --- | --- |
 | A-03 Memória | Feito no repositório | `ab76909` | `squarecloud.app` com `MEMORY=1024` |
-| A-02 Fila de avisos | Feito, falta validar em PostgreSQL real | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
-| A-01 Blacklist | Feito, falta validar em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
+| A-02 Fila de avisos | Feito; validado em PostgreSQL real, exceto D1.2 | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
+| A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
+| A-04 Redis fora do ar | Feito; falta ensaio com Redis real | (este commit) | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
 
 ## O que ainda falta
 
 1. **Novo ensaio de carga (próximo passo):** repetir o ensaio de 15 minutos com o pôster no perfil, a 22 e a 32 usuários. Sem isso, o limite de 22 usuários continua sendo estimativa (`capacidade.md`). Os scripts estão em `evidencias/scripts-audit-beta.tar.gz`.
-2. **Validação em PostgreSQL real** de A-02 e A-01. Os testes atuais usam banco simulado em memória. Os reprodutores da auditoria são `delivery.ts` (D1.3) e `authz.ts` (A2.3), no mesmo pacote de scripts.
+2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados** (A-04 e os de severidade média e baixa): fora desta branch; seguem a ordem de `prioridades.md`.
+5. **Demais achados** (A-06, A-09, A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
+
+## Validação em PostgreSQL real — 12/11/2026
+
+Banco Neon de teste, separado da produção, com o schema desta branch aplicado por `prisma:push`. Os reprodutores estão versionados em `scripts/audit-beta/`; cada um cria um schema `audit_*` próprio e o apaga ao terminar.
+
+- `authz.ts`: 15 de 15. A2.3 (staff bloqueia quem só tem ficha de RP) e A2.1 (blacklist aplicada depois de abrir a proposta bloqueia o aceite) passam.
+- `delivery.ts`: 7 de 8. D1.3 passa: avisos de canal apagado ou sem permissão são descartados e o aviso válido seguinte é entregue. D1.2 falha pelo motivo do item 2 acima.
+- Como rodar contra um banco que não é loopback: `AUDIT_ALLOWED_HOST=<host exato>` libera só aquele host em `lib.ts`; `AUDIT_TICK_MS=6000` dá ao ciclo da fila a janela que um banco remoto precisa. Nunca aponte para produção.
+
+## A-04 em números
+
+Medido em 12/11/2026 com `scripts/audit-beta/ratelimit-outage.ts`, que usa um servidor Redis falso em loopback.
+
+| Situação | Antes | Depois |
+| --- | --- | --- |
+| Redis fora do ar, seis chamadas seguidas | 0,7 s, 6,3 s e depois 20 s cada | 0 ms cada |
+| Redis aceita a conexão e não responde | sem limite de tempo | 0,5 s na primeira chamada, 0 ms nas seguintes |
+| Redis volta | — | usado de novo sem reinício, em até 5 s |
+
+O que mudou:
+
+- **Limites de tempo:** 500 ms por comando e 1 s para conectar.
+- **Sem fila offline e sem reenvio:** comando emitido com a conexão caída falha na hora; comando sem resposta não é repetido na reconexão, porque a memória já respondeu por ele.
+- **Só usa o Redis com a conexão pronta.** Fora disso a checagem vai direto para o limite em memória.
+- **Disjuntor de 5 s** depois de qualquer falha de comando ou erro da conexão.
+- **Listener de erro:** acaba o `Unhandled error event` contínuo. O log registra uma linha na queda e uma na volta.
+- A reconexão segue em segundo plano, com espera de até 5 s entre tentativas.
+
+Limite conhecido: durante a queda cada processo conta por conta própria, e o que foi contado em memória não é copiado para o Redis na volta. Um usuário pode ganhar um uso extra de `/time` ou `/match` na transição. Não foi ensaiado com um Redis real.
 
 ## Mudanças de schema desta branch
 
