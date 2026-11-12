@@ -31,6 +31,8 @@ export async function isolatedSchema(prefix: string, clients = 2, poolSize = 10)
     const url = baseUrl();
     url.searchParams.set("schema", schema);
     url.searchParams.set("connection_limit", String(poolSize));
+    // SQL cru (UPDATE ... dreemyrp_sheets) precisa cair no schema isolado; em alguns hosts o parâmetro schema não muda o search_path.
+    url.searchParams.set("options", `-c search_path=${schema}`);
     const push = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--skip-generate"], {
         env: { ...process.env, DATABASE_URL: url.toString() },
         encoding: "utf8",

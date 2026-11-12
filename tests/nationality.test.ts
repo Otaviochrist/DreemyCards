@@ -7,6 +7,11 @@ import {
     availableNationalityPayload,
     countryRoleCount,
     createNationalSheet,
+    CREATION_QUEUE_MAX,
+    CREATION_QUEUE_WAIT_MS,
+    NationalityError,
+    OCCUPANCY_TTL_MS,
+    resetNationalityOccupancy,
     nationalityMenuIds,
     nationalityPayload,
 } from "../src/rp/nationality";
@@ -60,7 +65,10 @@ function scenario(count: number, alreadyHasRole = false) {
     return { db: db as unknown as PrismaClient, guild: guild as unknown as Guild, rawGuild: guild, rawDb: db, tx, member };
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+    jest.restoreAllMocks();
+    resetNationalityOccupancy();
+});
 
 it("offers exactly the 40 approved nationalities grouped by continent", () => {
     expect(NATIONALITIES).toHaveLength(40);
@@ -85,7 +93,8 @@ it("hides full countries and empty continents but keeps a player's existing role
     expect(full.embeds[0].data.description).toContain("lotadas");
     const available = await availableNationalityPayload(s.guild, "player", ids);
     expect(available.components.map((row) => row.components[0].toJSON().placeholder)).toEqual(["América"]);
-    expect(s.rawGuild.members.list).toHaveBeenCalledTimes(2);
+    // o retrato das vagas vale por alguns segundos: a segunda abertura não lista os membros de novo
+    expect(s.rawGuild.members.list).toHaveBeenCalledTimes(1);
 });
 
 it("counts all REST pages rather than a partial cached list", async () => {
@@ -168,12 +177,199 @@ it("explains the Portal setting when Discord forbids member listing", async () =
     expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
 });
 
-it("rejects competing confirmations when another process holds the guild capacity lock", async () => {
-    const s = scenario(24);
-    s.tx.$queryRaw.mockResolvedValueOnce([{ locked: false }]);
-    await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("Outra ficha");
-    expect(s.rawGuild.members.list).not.toHaveBeenCalled();
-    expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
+describe("surto de criação de fichas (A-09)", () => {
+    it("waits for its turn on the guild capacity lock instead of refusing", async () => {
+        const s = scenario(24);
+        await createNationalSheet(s.db, s.guild, brazil, input);
+        const statements = s.tx.$queryRaw.mock.calls.map((call) => (call[0] as string[]).join("?"));
+        expect(statements.some((sql) => sql.includes("lock_timeout"))).toBe(true);
+        expect(statements.some((sql) => sql.includes("pg_advisory_xact_lock("))).toBe(true);
+        expect(statements.some((sql) => sql.includes("pg_try_advisory_xact_lock"))).toBe(false);
+    });
+
+    it.each([
+        [
+            "lock_timeout do PostgreSQL",
+            Object.assign(new Error("Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`"), {
+                code: "P2010",
+                meta: { code: "55P03" },
+            }),
+        ],
+        [
+            "transação sem conexão disponível",
+            Object.assign(new Error("Unable to start a transaction in the given time."), { code: "P2028" }),
+        ],
+    ])("asks to try again when the wait runs out: %s", async (_name, failure) => {
+        const s = scenario(24);
+        s.rawDb.$transaction.mockRejectedValueOnce(failure);
+        const attempt = createNationalSheet(s.db, s.guild, brazil, input);
+        await expect(attempt).rejects.toBeInstanceOf(NationalityError);
+        await expect(attempt).rejects.toThrow("Muitas fichas");
+        expect(s.member.roles.add).not.toHaveBeenCalled();
+    });
+
+    it("never calls Discord while the database transaction is open", async () => {
+        const s = scenario(24);
+        let open = false;
+        s.rawDb.$transaction.mockImplementationOnce(async (operation) => {
+            open = true;
+            try {
+                return await operation(s.tx);
+            } finally {
+                open = false;
+            }
+        });
+        const outside = async () => {
+            expect(open).toBe(false);
+            return new Map(NATIONALITIES.map((country) => [country.roleId, {}]));
+        };
+        s.rawGuild.roles.fetch.mockImplementation(outside);
+        const members = await s.rawGuild.members.list();
+        s.rawGuild.members.list.mockClear();
+        s.rawGuild.members.list.mockImplementation(async () => {
+            expect(open).toBe(false);
+            return members;
+        });
+        await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: false });
+        expect(s.rawGuild.members.list).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets ten simultaneous confirmations share one member listing", async () => {
+        const s = scenario(0);
+        const results = await Promise.all(
+            Array.from({ length: 10 }, (_, i) => createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: `new-${i}` })),
+        );
+        expect(results.every((result) => result.rolePending === false)).toBe(true);
+        expect(s.rawGuild.members.list).toHaveBeenCalledTimes(1);
+        expect(s.rawGuild.roles.fetch).toHaveBeenCalledTimes(1);
+        expect(s.tx.dreemyrp_sheets.create).toHaveBeenCalledTimes(10);
+    });
+
+    /** Transação simulada que demora e registra quantas rodam ao mesmo tempo. */
+    function slowTransactions(s: ReturnType<typeof scenario>, ms: number) {
+        const stats = { running: 0, peak: 0, order: [] as string[] };
+        s.rawDb.$transaction.mockImplementation(async (operation) => {
+            stats.peak = Math.max(stats.peak, ++stats.running);
+            try {
+                await new Promise((resolve) => setTimeout(resolve, ms));
+                return await operation(s.tx);
+            } finally {
+                stats.running--;
+            }
+        });
+        s.tx.dreemyrp_sheets.create.mockImplementation(async ({ data }: { data: { discordId: string } }) => {
+            stats.order.push(data.discordId);
+            return { uuid: `sheet-${data.discordId}` };
+        });
+        return stats;
+    }
+
+    it("opens one transaction at a time per country, in arrival order", async () => {
+        const s = scenario(0);
+        const stats = slowTransactions(s, 5);
+        const ids = Array.from({ length: 6 }, (_, i) => `queued-${i}`);
+        await Promise.all(ids.map((discordId) => createNationalSheet(s.db, s.guild, brazil, { ...input, discordId })));
+        expect(stats.peak).toBe(1);
+        expect(stats.order).toEqual(ids);
+    });
+
+    it("does not make different countries wait for each other", async () => {
+        const s = scenario(0);
+        const stats = slowTransactions(s, 20);
+        await Promise.all([
+            createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "br" }),
+            createNationalSheet(s.db, s.guild, argentina, { ...input, discordId: "ar" }),
+        ]);
+        expect(stats.peak).toBe(2);
+    });
+
+    it("gives up after the queue wait without holding back whoever comes next", async () => {
+        jest.useFakeTimers();
+        try {
+            const s = scenario(0);
+            let finishFirst!: () => void;
+            s.rawDb.$transaction.mockImplementationOnce(async (operation) => {
+                await new Promise<void>((resolve) => (finishFirst = resolve));
+                return operation(s.tx);
+            });
+            const first = createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "first" });
+            const second = createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "second" });
+            const refused = expect(second).rejects.toThrow("Muitas fichas");
+            await jest.advanceTimersByTimeAsync(CREATION_QUEUE_WAIT_MS + 1);
+            await refused;
+            const third = createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "third" });
+            finishFirst();
+            await expect(first).resolves.toMatchObject({ rolePending: false });
+            await expect(third).resolves.toMatchObject({ rolePending: false });
+            expect(s.rawDb.$transaction).toHaveBeenCalledTimes(2); // a segunda nunca abriu transação
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("refuses at once when the queue is already at its cap", async () => {
+        const s = scenario(0);
+        let finish!: () => void;
+        s.rawDb.$transaction.mockImplementationOnce(async (operation) => {
+            await new Promise<void>((resolve) => (finish = resolve));
+            return operation(s.tx);
+        });
+        const queued = Array.from({ length: CREATION_QUEUE_MAX }, (_, i) =>
+            createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: `cap-${i}` }),
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+        await expect(createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "overflow" })).rejects.toThrow("Muitas fichas");
+        finish();
+        await expect(Promise.all(queued)).resolves.toHaveLength(CREATION_QUEUE_MAX);
+    });
+
+    it("lists members again once the snapshot expires", async () => {
+        jest.useFakeTimers();
+        try {
+            const s = scenario(0);
+            await createNationalSheet(s.db, s.guild, brazil, input);
+            jest.advanceTimersByTime(OCCUPANCY_TTL_MS + 1);
+            await createNationalSheet(s.db, s.guild, brazil, { ...input, discordId: "later" });
+            expect(s.rawGuild.members.list).toHaveBeenCalledTimes(2);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("does not keep a failed Discord lookup in the snapshot", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const s = scenario(0);
+        s.rawGuild.members.list.mockRejectedValueOnce(new Error("timeout"));
+        await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("conferir as vagas");
+        await expect(createNationalSheet(s.db, s.guild, brazil, input)).resolves.toMatchObject({ rolePending: false });
+    });
+
+    it("counts roles delivered after the snapshot, so a stale count cannot exceed the limit", async () => {
+        const s = scenario(24);
+        // outra ficha recebeu o cargo depois do retrato: o Discord ainda mostra 24, o banco sabe do 25º
+        s.tx.dreemyrp_sheets.findMany.mockResolvedValueOnce([
+            { discordId: "just-delivered", stats: { nationalityRoleDeliveryState: "done", nationalityRoleDeliveredAt: Date.now() } },
+        ]);
+        await expect(createNationalSheet(s.db, s.guild, brazil, input)).rejects.toThrow("lotada (25/25)");
+        expect(s.tx.dreemyrp_sheets.create).not.toHaveBeenCalled();
+        const where = JSON.stringify(s.tx.dreemyrp_sheets.findMany.mock.calls[0][0].where);
+        expect(where).toContain("nationalityRoleDeliveredAt");
+    });
+
+    it("stamps the delivery time only when the role was actually granted", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const granted = scenario(24);
+        await createNationalSheet(granted.db, granted.guild, brazil, input);
+        expect(granted.rawDb.$executeRaw.mock.calls[0]).toContain(true);
+
+        resetNationalityOccupancy();
+        const refused = scenario(24);
+        refused.member.roles.add.mockRejectedValueOnce(Object.assign(new Error("Missing Permissions"), { status: 403 }));
+        await createNationalSheet(refused.db, refused.guild, brazil, input);
+        const values = refused.rawDb.$executeRaw.mock.calls[0].slice(1);
+        expect(values).toContain("failed");
+        expect(values.filter((value: unknown) => value === false)).toHaveLength(1); // granted = false; rolePending = true
+    });
 });
 
 it("prevents replacing the nationality of an existing incomplete sheet", async () => {

@@ -6,7 +6,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 - **Origem:** achados de [relatorio.md](relatorio.md), ordem definida em [prioridades.md](prioridades.md).
 - **Regras para o código:** seção "Regras de confiabilidade (SRE)" do `AGENTS.md`.
 - **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados. Depois deles a branch segue a ordem de `prioridades.md`, começando por A-04.
-- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 706 testes em 70 suítes aprovados.
+- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 718 testes em 70 suítes aprovados.
 
 ## Situação
 
@@ -18,6 +18,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
 | A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
+| A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | (este commit) | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 
 ## O que ainda falta
 
@@ -25,7 +26,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados** (A-09, A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
+5. **Demais achados** (A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
 ## Validação em PostgreSQL real — 12/11/2026
@@ -34,7 +35,8 @@ Banco Neon de teste, separado da produção, com o schema desta branch aplicado 
 
 - `authz.ts`: 15 de 15. A2.3 (staff bloqueia quem só tem ficha de RP) e A2.1 (blacklist aplicada depois de abrir a proposta bloqueia o aceite) passam.
 - `delivery.ts`: 7 de 8. D1.3 passa: avisos de canal apagado ou sem permissão são descartados e o aviso válido seguinte é entregue. D1.2 falha pelo motivo do item 2 acima.
-- Como rodar contra um banco que não é loopback: `AUDIT_ALLOWED_HOST=<host exato>` libera só aquele host em `lib.ts`; `AUDIT_TICK_MS=6000` dá ao ciclo da fila a janela que um banco remoto precisa. Nunca aponte para produção.
+- `nationality.ts`: 5 de 5 depois do A-09. N1.1: 10 de 10 fichas simultâneas concluídas; N2.1: a última vaga vai para uma pessoa só e a seleção fecha em 25.
+- Como rodar contra um banco que não é loopback: `AUDIT_ALLOWED_HOST=<host exato>` libera só aquele host em `lib.ts`; `AUDIT_TICK_MS=6000` dá ao ciclo da fila a janela que um banco remoto precisa. Nunca aponte para produção. `lib.ts` também fixa o `search_path` no schema isolado, porque no Neon o SQL cru caía em `public`.
 
 ## A-04 em números
 
@@ -65,6 +67,24 @@ Limite conhecido: durante a queda cada processo conta por conta própria, e o qu
 - **Clube de origem sem dono** também deixa o empréstimo pendente em vez de parar a folha. O retorno acontece sozinho quando o clube voltar a ter gestão.
 - **Reparo manual:** corrigido o vínculo, o ciclo seguinte encerra o empréstimo. Se o jogador não deve voltar, marque `returnedAt` no empréstimo e `endedAt` no contrato do clube de destino.
 - Limite conhecido: enquanto o empréstimo estiver pendente, o jogador não recebe o salário do clube de origem, e essas semanas não são pagas depois do reparo.
+
+## A-09: surto de criação de fichas
+
+Antes, 1 de 10 confirmações simultâneas concluía: o lock era por servidor, sem espera, e a transação ficava aberta enquanto listava os membros no Discord.
+
+- **Discord fora da transação.** As vagas são consultadas antes de abrir a transação. Nenhuma conexão do banco espera a API.
+- **Retrato das vagas por 10 s** (`OCCUPANCY_TTL_MS`), compartilhado entre o menu de seleções e a confirmação. Dez confirmações juntas fazem uma listagem de membros em vez de dez. Falha na consulta não fica guardada.
+- **O limite de 25 continua exato com o retrato velho.** Sob o lock, o banco soma ao retrato as entregas em andamento e os cargos entregues depois que ele foi tirado. Para isso a ficha passa a guardar `stats.nationalityRoleDeliveredAt` (milissegundos) quando o cargo é concedido. É campo de JSON; não muda o schema.
+- **Fila por seleção dentro do processo.** Uma conclusão por vez para cada seleção, em ordem de chegada; seleções diferentes não esperam umas pelas outras. Quem espera não abre transação, então o surto não ocupa o pool. Espera máxima de 30 s e até 40 na fila; acima disso a resposta é "Muitas fichas estão sendo concluídas agora".
+- **Lock entre processos** agora é por seleção e espera até 8 s (`lock_timeout`) em vez de recusar na hora.
+
+Medido no Neon de teste a partir desta máquina: 10 fichas da mesma seleção em 20 s, cerca de 2 s por transação por causa da latência até o banco. Na hospedagem o tempo depende da distância até o Neon.
+
+Limites conhecidos:
+
+- Cargo de seleção dado ou tirado à mão pela staff leva até 10 s para entrar na conta.
+- Depois que uma seleção lota, a mensagem pode ser "entregas de cargo em andamento" em vez de "lotada" enquanto a última entrega não termina.
+- Com mais de um processo do bot, a fila em memória vale por processo; a ordem entre processos é a do lock do banco.
 
 ## Mudanças de schema desta branch
 

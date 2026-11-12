@@ -9,6 +9,7 @@ import { RP_SKILLS, starsFromCreationRoll, type RpPosition } from "../config/rp"
 import { initialSheetProgress } from "./store";
 import { rollDie } from "./dice";
 import { withPlayerName, type PlayerGender } from "./sheetIdentity";
+import { isFiniteNumber, isRecord } from "../functions/jsonGuards";
 
 export class NationalityError extends Error {
     constructor(
@@ -96,6 +97,85 @@ export async function countryRoleCount(guild: Guild, roleId: string): Promise<{ 
     return { count: holders.size, holders };
 }
 
+/** Retrato dos cargos de seleção de um servidor, tirado fora de qualquer transação. */
+type Occupancy = { startedAt: number; roleIds: ReadonlySet<string>; holders: Map<string, Set<string>> };
+
+/** A listagem de membros é paginada e cara; o retrato vale por este tempo para o menu e para a confirmação. */
+export const OCCUPANCY_TTL_MS = 10_000;
+/** Folga para a listagem do Discord ainda não refletir um cargo recém-entregue. */
+const OCCUPANCY_LAG_MS = 5_000;
+/** Espera máxima pelo lock entre processos; a transação não chama o Discord, então ela é curta. */
+const CREATION_LOCK_TIMEOUT_MS = 8_000;
+/** Espera máxima na fila do processo. A interação já foi adiada, então há folga além dos 3 s do Discord. */
+export const CREATION_QUEUE_WAIT_MS = 30_000;
+/** Acima disto a fila recusa na hora, para não acumular promessas sem limite. */
+export const CREATION_QUEUE_MAX = 40;
+const BUSY_MESSAGE = "Muitas fichas estão sendo concluídas agora. Tente confirmar sua habilidade novamente em instantes.";
+const creationQueues = new Map<string, { tail: Promise<void>; waiting: number }>();
+
+/**
+ * Uma conclusão por vez para cada seleção, em ordem de chegada. Quem espera não abre transação,
+ * então um surto de fichas não ocupa o pool de conexões do banco.
+ */
+async function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const queue = creationQueues.get(key) ?? { tail: Promise.resolve(), waiting: 0 };
+    if (queue.waiting >= CREATION_QUEUE_MAX) throw new NationalityError(BUSY_MESSAGE);
+    creationQueues.set(key, queue);
+    const previous = queue.tail;
+    let release!: () => void;
+    queue.tail = previous.then(() => new Promise<void>((resolve) => (release = resolve)));
+    queue.waiting++;
+    let timer: NodeJS.Timeout | undefined;
+    const arrived = await Promise.race([
+        previous.then(() => true),
+        new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), CREATION_QUEUE_WAIT_MS))),
+    ]);
+    clearTimeout(timer);
+    try {
+        // Quem desiste libera a própria vez; os seguintes continuam esperando quem está na frente.
+        if (!arrived) throw new NationalityError(BUSY_MESSAGE);
+        return await work();
+    } finally {
+        // `release` só existe depois que a vez anterior terminou; até lá a liberação fica agendada.
+        void previous.then(() => release());
+        if (--queue.waiting === 0 && creationQueues.get(key) === queue) creationQueues.delete(key);
+    }
+}
+const occupancyCache = new Map<string, { expiresAt: number; value: Promise<Occupancy> }>();
+
+async function loadOccupancy(guild: Guild): Promise<Occupancy> {
+    const startedAt = Date.now();
+    const roles = await guild.roles.fetch();
+    const roleIds = NATIONALITIES.filter((country) => roles.has(country.roleId)).map((country) => country.roleId);
+    return { startedAt, roleIds: new Set(roleIds), holders: await countryRoleHolders(guild, roleIds) };
+}
+
+/** Pedidos simultâneos compartilham uma única consulta ao Discord; falha não fica guardada. */
+function guildOccupancy(guild: Guild): Promise<Occupancy> {
+    const now = Date.now();
+    const cached = occupancyCache.get(guild.id);
+    if (cached && cached.expiresAt > now) return cached.value;
+    for (const [id, entry] of occupancyCache) if (entry.expiresAt <= now) occupancyCache.delete(id);
+    const value = loadOccupancy(guild);
+    occupancyCache.set(guild.id, { expiresAt: now + OCCUPANCY_TTL_MS, value });
+    value.catch(() => {
+        if (occupancyCache.get(guild.id)?.value === value) occupancyCache.delete(guild.id);
+    });
+    return value;
+}
+
+export function resetNationalityOccupancy(): void {
+    occupancyCache.clear();
+    creationQueues.clear();
+}
+
+function isLockTimeout(error: unknown): boolean {
+    const text = error instanceof Error ? error.message : "";
+    const code = isRecord(error) && isRecord(error.meta) ? error.meta.code : undefined;
+    // 55P03: lock_timeout do PostgreSQL. P2028: a transação não conseguiu conexão ou estourou o próprio limite.
+    return code === "55P03" || text.includes("55P03") || text.includes("lock timeout") || (isRecord(error) && error.code === "P2028");
+}
+
 function vacancyError(error: unknown): string {
     const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
     return status === 403
@@ -105,13 +185,9 @@ function vacancyError(error: unknown): string {
 
 export async function availableNationalityPayload(guild: Guild, discordId: string, ids: readonly string[]) {
     try {
-        const roles = await guild.roles.fetch();
-        const countries = NATIONALITIES.filter((country) => roles.has(country.roleId));
-        const holders = await countryRoleHolders(
-            guild,
-            countries.map((country) => country.roleId),
-        );
-        const available = countries.filter(({ roleId }) => {
+        const { roleIds, holders } = await guildOccupancy(guild);
+        const available = NATIONALITIES.filter(({ roleId }) => {
+            if (!roleIds.has(roleId)) return false;
             const users = holders.get(roleId)!;
             return users.size < NATIONALITY_LIMIT || users.has(discordId);
         });
@@ -134,102 +210,122 @@ type Creation = {
 export async function createNationalSheet(db: PrismaClient, guild: Guild | null, country: Nationality | null, input: Creation) {
     if (!Object.hasOwn(RP_SKILLS, input.skillId)) throw new NationalityError("Escolha uma habilidade válida.");
     const deliveryId = country ? randomUUID() : null;
-    const result = await db.$transaction(
-        async (tx) => {
-            if (country) {
-                if (!guild) throw new NationalityError("Escolha sua seleção no servidor do Dreemy.");
-                // Serialize capacity checks and durable delivery reservations across processes.
-                // No Discord role mutation happens before this transaction commits.
-                const locks = await tx.$queryRaw<
-                    { locked: boolean }[]
-                >`SELECT pg_try_advisory_xact_lock(hashtext('dreemy:nationality'), hashtext(${guild.id})) AS locked`;
-                if (!locks[0]?.locked)
-                    throw new NationalityError("Outra ficha está sendo concluída. Tente confirmar sua habilidade novamente.");
-            }
-            const existing = await tx.dreemyrp_sheets.findUnique({ where: { discordId: input.discordId } });
-            if (existing?.skillId) throw new NationalityError("Você já tem ficha neste Discord.");
-            const previous = sheetNationality(existing?.stats);
-            if (previous && previous.code !== country?.code)
-                throw new NationalityError("A nacionalidade da sua ficha não pode ser alterada.");
-            const account = !existing ? await getOrCreatePromiseRoll(tx, input.discordId) : null;
-            const promise = account && !account.used && isPromiseRoll(account.roll);
-            const progress = initialSheetProgress(input.position);
-            if (promise) {
-                if (!input.promiseFaces) return { promiseRoll: account.roll! } as const;
-                const error = allocatePromise(progress, input.promiseFaces);
-                if (error) throw new NationalityError(error);
-            }
-            if (country && guild) {
-                const roles = await guild.roles.fetch();
-                if (!NATIONALITIES.some((option) => roles.has(option.roleId)))
-                    throw new NationalityError("Essas seleções pertencem a outro servidor.");
-                let occupancy;
-                try {
-                    occupancy = await countryRoleCount(guild, country.roleId);
-                } catch (error) {
-                    console.error("[nationality] Falha ao consultar os membros:", error);
-                    throw new NationalityError(vacancyError(error));
-                }
-                if (!occupancy.holders.has(input.discordId)) {
-                    if (occupancy.count >= NATIONALITY_LIMIT)
-                        throw new NationalityError(
-                            `${nationalityLabel(country)} está lotada (${NATIONALITY_LIMIT}/${NATIONALITY_LIMIT}). Escolha outra seleção.`,
-                            true,
-                        );
-                    const deliveries = await tx.dreemyrp_sheets.findMany({
-                        where: {
-                            AND: [
-                                { stats: { path: ["nationalityGuildId"], equals: guild.id } },
-                                { stats: { path: ["nationality"], equals: country.code } },
-                                {
-                                    OR: [
-                                        { stats: { path: ["nationalityRoleDeliveryState"], equals: "issuing" } },
-                                        { stats: { path: ["nationalityRoleDeliveryState"], equals: "uncertain" } },
+    if (country && !guild) throw new NationalityError("Escolha sua seleção no servidor do Dreemy.");
+    // O Discord é consultado antes da transação: nenhuma conexão do banco fica presa esperando a API.
+    let occupancy: Occupancy | null = null;
+    if (country && guild) {
+        try {
+            occupancy = await guildOccupancy(guild);
+        } catch (error) {
+            if (error instanceof NationalityError) throw error;
+            console.error("[nationality] Falha ao consultar os membros:", error);
+            throw new NationalityError(vacancyError(error));
+        }
+        if (!occupancy.roleIds.size) throw new NationalityError("Essas seleções pertencem a outro servidor.");
+    }
+    // O limite é por seleção, então a vez também é: seleções diferentes não esperam umas pelas outras.
+    const turn = country && guild ? `${guild.id}:${country.code}` : null;
+    const save = () =>
+        db
+            .$transaction(
+                async (tx) => {
+                    if (turn) {
+                        // Serialize capacity checks and durable delivery reservations across processes.
+                        // No Discord role mutation happens before this transaction commits.
+                        // A fila do processo já ordenou as conclusões; este lock cobre outro processo do bot.
+                        await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${CREATION_LOCK_TIMEOUT_MS}ms`}, true)`;
+                        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('dreemy:nationality'), hashtext(${turn}))`;
+                    }
+                    const existing = await tx.dreemyrp_sheets.findUnique({ where: { discordId: input.discordId } });
+                    if (existing?.skillId) throw new NationalityError("Você já tem ficha neste Discord.");
+                    const previous = sheetNationality(existing?.stats);
+                    if (previous && previous.code !== country?.code)
+                        throw new NationalityError("A nacionalidade da sua ficha não pode ser alterada.");
+                    const account = !existing ? await getOrCreatePromiseRoll(tx, input.discordId) : null;
+                    const promise = account && !account.used && isPromiseRoll(account.roll);
+                    const progress = initialSheetProgress(input.position);
+                    if (promise) {
+                        if (!input.promiseFaces) return { promiseRoll: account.roll! } as const;
+                        const error = allocatePromise(progress, input.promiseFaces);
+                        if (error) throw new NationalityError(error);
+                    }
+                    if (country && guild && occupancy) {
+                        const holders = occupancy.holders.get(country.roleId) ?? new Set<string>();
+                        if (!holders.has(input.discordId)) {
+                            const full = new NationalityError(
+                                `${nationalityLabel(country)} está lotada (${NATIONALITY_LIMIT}/${NATIONALITY_LIMIT}). Escolha outra seleção.`,
+                                true,
+                            );
+                            if (holders.size >= NATIONALITY_LIMIT) throw full;
+                            // O retrato do Discord pode ter até OCCUPANCY_TTL_MS. O banco completa a conta, sob o lock:
+                            // entregas em andamento e cargos entregues depois que o retrato foi tirado.
+                            const since = occupancy.startedAt - OCCUPANCY_LAG_MS;
+                            const deliveries = await tx.dreemyrp_sheets.findMany({
+                                where: {
+                                    AND: [
+                                        { stats: { path: ["nationalityGuildId"], equals: guild.id } },
+                                        { stats: { path: ["nationality"], equals: country.code } },
+                                        {
+                                            OR: [
+                                                { stats: { path: ["nationalityRoleDeliveryState"], equals: "issuing" } },
+                                                { stats: { path: ["nationalityRoleDeliveryState"], equals: "uncertain" } },
+                                                { stats: { path: ["nationalityRoleDeliveredAt"], gte: since } },
+                                            ],
+                                        },
                                     ],
                                 },
-                            ],
-                        },
-                        select: { discordId: true },
-                    });
-                    const inFlight = deliveries.filter(
-                        (delivery) => delivery.discordId !== input.discordId && !occupancy.holders.has(delivery.discordId),
-                    ).length;
-                    if (occupancy.count + inFlight >= NATIONALITY_LIMIT)
-                        throw new NationalityError(
-                            "As últimas vagas desta seleção têm entregas de cargo em andamento. Tente novamente ou procure a staff.",
-                        );
-                }
-            }
-            const stats = { ...withPlayerName(existing?.stats, input.name), playerGender: input.gender };
-            if (country)
-                Object.assign(stats, {
-                    nationality: country.code,
-                    nationalityGuildId: guild!.id,
-                    nationalityRolePending: true,
-                    nationalityRoleDeliveryId: deliveryId,
-                    nationalityRoleDeliveryState: "issuing",
-                });
-            const data = {
-                position: input.position,
-                skillId: input.skillId,
-                dice: progress.dice as unknown as Prisma.InputJsonValue,
-                trained: progress.trained,
-                ...(promise ? { promiseFaces: [...input.promiseFaces!], promiseDiscounts: PROMISE_DISCOUNTS } : {}),
-                stats: stats as unknown as Prisma.InputJsonValue,
-            };
-            const fintasRoll = existing ? null : rollDie(12);
-            const sheet = existing
-                ? await tx.dreemyrp_sheets.update({ where: { uuid: existing.uuid }, data })
-                : await tx.dreemyrp_sheets.create({
-                      data: { ...data, discordId: input.discordId, fintas: starsFromCreationRoll(fintasRoll!) },
-                  });
-            if (account && !account.used)
-                await tx.dreemyrp_promise_rolls.update({ where: { discordId: input.discordId }, data: { used: true } });
-            await queuePlayerRoles(tx, guild?.id, input.discordId);
-            return { sheet, fintasRoll, rolled: account && !account.used ? account.roll : null } as const;
-        },
-        { timeout: 60_000, maxWait: 5_000 },
-    );
+                                select: { discordId: true, stats: true },
+                            });
+                            const uncounted = deliveries.filter(
+                                (delivery) => delivery.discordId !== input.discordId && !holders.has(delivery.discordId),
+                            );
+                            const delivered = uncounted.filter((delivery) => {
+                                const stats = isRecord(delivery.stats) ? delivery.stats : {};
+                                const state = stats.nationalityRoleDeliveryState;
+                                return state !== "issuing" && state !== "uncertain" && isFiniteNumber(stats.nationalityRoleDeliveredAt);
+                            }).length;
+                            if (holders.size + delivered >= NATIONALITY_LIMIT) throw full;
+                            if (holders.size + uncounted.length >= NATIONALITY_LIMIT)
+                                throw new NationalityError(
+                                    "As últimas vagas desta seleção têm entregas de cargo em andamento. Tente novamente ou procure a staff.",
+                                );
+                        }
+                    }
+                    const stats = { ...withPlayerName(existing?.stats, input.name), playerGender: input.gender };
+                    if (country)
+                        Object.assign(stats, {
+                            nationality: country.code,
+                            nationalityGuildId: guild!.id,
+                            nationalityRolePending: true,
+                            nationalityRoleDeliveryId: deliveryId,
+                            nationalityRoleDeliveryState: "issuing",
+                        });
+                    const data = {
+                        position: input.position,
+                        skillId: input.skillId,
+                        dice: progress.dice as unknown as Prisma.InputJsonValue,
+                        trained: progress.trained,
+                        ...(promise ? { promiseFaces: [...input.promiseFaces!], promiseDiscounts: PROMISE_DISCOUNTS } : {}),
+                        stats: stats as unknown as Prisma.InputJsonValue,
+                    };
+                    const fintasRoll = existing ? null : rollDie(12);
+                    const sheet = existing
+                        ? await tx.dreemyrp_sheets.update({ where: { uuid: existing.uuid }, data })
+                        : await tx.dreemyrp_sheets.create({
+                              data: { ...data, discordId: input.discordId, fintas: starsFromCreationRoll(fintasRoll!) },
+                          });
+                    if (account && !account.used)
+                        await tx.dreemyrp_promise_rolls.update({ where: { discordId: input.discordId }, data: { used: true } });
+                    await queuePlayerRoles(tx, guild?.id, input.discordId);
+                    return { sheet, fintasRoll, rolled: account && !account.used ? account.roll : null } as const;
+                },
+                { timeout: 20_000, maxWait: CREATION_LOCK_TIMEOUT_MS },
+            )
+            .catch((error: unknown) => {
+                if (!isLockTimeout(error)) throw error;
+                throw new NationalityError(BUSY_MESSAGE);
+            });
+    const result = turn ? await inTurn(turn, save) : await save();
     if ("promiseRoll" in result && result.promiseRoll !== undefined) throw new PromiseAllocationRequired(result.promiseRoll);
     const { sheet, fintasRoll, rolled } = result;
     if (!country || !guild) return { sheet, rolePending: false, rolled, fintasRoll };
@@ -260,6 +356,9 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
             SET stats = stats::jsonb || jsonb_build_object(
                 'nationalityRolePending', ${rolePending}::boolean,
                 'nationalityRoleDeliveryState', ${deliveryState}::text)
+                || CASE WHEN ${granted}::boolean
+                    THEN jsonb_build_object('nationalityRoleDeliveredAt', ${Date.now()}::bigint)
+                    ELSE '{}'::jsonb END
             WHERE uuid = ${sheet.uuid} AND stats->>'nationalityRoleDeliveryId' = ${deliveryId}`;
         if (updated !== 1) rolePending = true;
     } catch (error) {
