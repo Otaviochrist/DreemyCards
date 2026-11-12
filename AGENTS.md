@@ -482,3 +482,12 @@ Valem para qualquer código novo ou alterado. Origem: auditoria beta de 12/11/20
 ## Continuidade das correções do beta
 
 Andamento, pendências, decisões e passos de ativação da branch `fix/beta-blockers` ficam em `docs/auditoria-beta/correcoes.md`. Leia esse arquivo antes de continuar e atualize-o a cada commit.
+
+## Pôster da rodada sem bloquear o processo — correção do A-05 (12/11/2026)
+
+- `src/ui/roundPoster.ts`: `roundPoster` e `preseasonPoster` passam por `cachedPoster` (chave por rodada, clubes, URLs de escudo e placares; TTL de 10 min; até 24 entradas) e por uma fila que renderiza uma imagem por vez. Placar novo gera chave nova.
+- A codificação usa `canvas.encode` (fora do event loop). **Não volte a usar `canvas.toBuffer` em imagem grande.** O pôster da rodada sai em JPEG (`ROUND_POSTER_FILE = "rodada.jpg"`); a pré-temporada continua em PNG.
+- Escudos brancos (`preparedCrest`, até 96) e o fundo com título (`drawRoundBase`) ficam em memória. `clearPosterCache()` esvazia tudo; use nos testes.
+- Medido em 1 CPU: de 2,1 s de bloqueio por abertura para cerca de 50 ms (rodada nova) e 0 ms (repetida). Números e limites em `docs/auditoria-beta/correcoes.md`.
+- Sem `worker_threads`, sem schema e sem mudança de slash commands. Regressões em `tests/round-poster.test.ts`.
+- Pendente: repetir o ensaio de carga de 15 minutos com o pôster no perfil antes de tratar o limite de 22 usuários como validado.

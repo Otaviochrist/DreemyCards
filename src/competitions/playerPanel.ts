@@ -32,7 +32,7 @@ import type { StreetMatchState } from "../rp/types";
 import { competitionError, isPreseason, statusLabel } from "./config";
 import { snapshot } from "./service";
 import { tablePayload } from "./ui";
-import { preseasonPoster, roundPoster } from "../ui/roundPoster";
+import { preseasonPoster, ROUND_POSTER_FILE, roundPoster } from "../ui/roundPoster";
 
 export const PLAYER_PANEL_PREFIX = "competicao:hub:";
 const LEGACY_PREFIX = "competicao:help:";
@@ -354,7 +354,9 @@ async function render(client: DreemyClient, s: Session): Promise<PanelPayload> {
             button(s, "poster-next", "→").setDisabled(posterPage + 1 >= totalPages),
             button(s, "poster-mode", results ? "Calendário" : "Resultados"),
         );
-        const fileName = preseason ? `pre-temporada-${results ? "resultados" : "calendario"}-${round}-${posterPage + 1}.png` : "rodada.png";
+        const fileName = preseason
+            ? `pre-temporada-${results ? "resultados" : "calendario"}-${round}-${posterPage + 1}.png`
+            : ROUND_POSTER_FILE;
         const embed = new EmbedBuilder().setColor(preseason ? 0xe5a629 : COMPETITION_TABLE_COLOR).setImage(`attachment://${fileName}`);
         return {
             content: "",

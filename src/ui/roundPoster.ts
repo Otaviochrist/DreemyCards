@@ -1,4 +1,5 @@
-import { createCanvas, GlobalFonts, loadImage, type Image, type SKRSContext2D } from "@napi-rs/canvas";
+import { createCanvas, GlobalFonts, loadImage, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ensureFonts, FONT, loadRemoteImage } from "./canvas";
@@ -40,9 +41,104 @@ function ensurePosterFonts(): void {
 let background: Promise<Image | null> | null = null;
 let icon: Promise<Image | null> | null = null;
 
+let crestIndexCache: Record<string, string> | null = null;
 function crestIndex(): Record<string, string> {
+    if (crestIndexCache) return crestIndexCache;
     const file = path.join(CREST_DIR, "index.json");
-    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+    crestIndexCache = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+    return crestIndexCache;
+}
+
+/** Nome do anexo do pôster da rodada. JPEG: codifica em ~70 ms contra ~1,6 s do PNG e pesa 7× menos. */
+export const ROUND_POSTER_FILE = "rodada.jpg";
+const ROUND_POSTER_QUALITY = 92;
+
+/** Pôsteres prontos, por conteúdo. Evita renderizar de novo a cada navegação do calendário. */
+export const POSTER_CACHE_TTL_MS = 10 * 60_000;
+export const POSTER_CACHE_MAX = 24;
+/** Escudos já convertidos para branco. O maior (220 px) ocupa cerca de 190 KB. */
+const CREST_CACHE_MAX = 96;
+
+type PosterEntry = { expires: number; image: Promise<Buffer> };
+const posterCache = new Map<string, PosterEntry>();
+const crestCache = new Map<string, Canvas>();
+let renderQueue: Promise<unknown> = Promise.resolve();
+
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * Devolve o pôster do cache ou o renderiza. Pedidos iguais simultâneos compartilham a mesma renderização,
+ * e renderizações diferentes entram em fila: no máximo uma tela de 2048×1152 (9 MB) viva por vez.
+ */
+function cachedPoster(parts: unknown, render: () => Promise<Buffer>): Promise<Buffer> {
+    const key = createHash("sha1").update(JSON.stringify(parts)).digest("hex");
+    const now = Date.now();
+    const hit = posterCache.get(key);
+    if (hit && hit.expires > now) {
+        posterCache.delete(key);
+        posterCache.set(key, hit);
+        return hit.image;
+    }
+    posterCache.delete(key);
+    const image = renderQueue.then(render);
+    renderQueue = image.catch(() => undefined);
+    posterCache.set(key, { expires: now + POSTER_CACHE_TTL_MS, image });
+    // Uma falha não fica guardada: o próximo pedido tenta de novo.
+    image.catch(() => {
+        if (posterCache.get(key)?.image === image) posterCache.delete(key);
+    });
+    for (const [oldKey, entry] of posterCache) {
+        if (posterCache.size <= POSTER_CACHE_MAX && entry.expires > now) break;
+        posterCache.delete(oldKey);
+    }
+    return image;
+}
+
+/** Esvazia os caches de pôster e de escudo (testes e recarga manual). */
+export function clearPosterCache(): void {
+    posterCache.clear();
+    crestCache.clear();
+    crestIndexCache = null;
+    roundBase = null;
+}
+
+const matchKey = (m: RoundPosterMatch) => [
+    m.home,
+    m.away,
+    m.homeCrest ?? null,
+    m.awayCrest ?? null,
+    m.score?.home ?? null,
+    m.score?.away ?? null,
+];
+
+/** Escudo branco no tamanho pedido, do cache ou calculado agora. Cede o event loop depois de cada cálculo. */
+async function preparedCrest(name: string, url: string | null | undefined, size: number): Promise<Canvas | null> {
+    const key = `${name}|${url ?? ""}|${Math.round(size)}`;
+    const hit = crestCache.get(key);
+    if (hit) {
+        crestCache.delete(key);
+        crestCache.set(key, hit);
+        return hit;
+    }
+    const crest = await crestOf(name, url, crestIndex());
+    if (!crest) return null;
+    const white = whiteCrest(crest, size, name);
+    crestCache.set(key, white);
+    for (const oldKey of crestCache.keys()) {
+        if (crestCache.size <= CREST_CACHE_MAX) break;
+        crestCache.delete(oldKey);
+    }
+    await yieldToEventLoop();
+    return white;
+}
+
+/** Prepara os escudos em sequência, para que o trabalho pesado nunca se acumule num único bloco síncrono. */
+async function preparedCrests(matches: RoundPosterMatch[], size: number): Promise<(readonly [Canvas | null, Canvas | null])[]> {
+    const pairs: (readonly [Canvas | null, Canvas | null])[] = [];
+    for (const m of matches) {
+        pairs.push([await preparedCrest(m.home, m.homeCrest, size), await preparedCrest(m.away, m.awayCrest, size)] as const);
+    }
+    return pairs;
 }
 
 async function crestOf(name: string, url: string | null | undefined, index: Record<string, string>): Promise<Image | null> {
@@ -129,11 +225,16 @@ function clearShadow(ctx: SKRSContext2D): void {
     ctx.shadowOffsetY = 0;
 }
 
-export async function roundPoster(round: number, matches: RoundPosterMatch[]): Promise<Buffer> {
-    ensurePosterFonts();
+/** Pôster "Jogos da rodada" em JPEG (`ROUND_POSTER_FILE`). Usa cache por rodada, clubes, escudos e placares. */
+export function roundPoster(round: number, matches: RoundPosterMatch[]): Promise<Buffer> {
+    return cachedPoster(["round", round, matches.map(matchKey)], () => renderRoundPoster(round, matches));
+}
+
+/** Fundo, véu, marca e título: iguais em toda rodada. Desenhados uma vez (o título com sombra custa ~80 ms) e reaproveitados. */
+let roundBase: Promise<Canvas> | null = null;
+async function drawRoundBase(): Promise<Canvas> {
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext("2d");
-
     const bg = await (background ??= loadImage(path.join(ASSETS, "competition", "rodada-bg.jpg")).catch(() => null));
     if (bg) {
         const ratio = Math.max(W / bg.width, H / bg.height);
@@ -164,6 +265,18 @@ export async function roundPoster(round: number, matches: RoundPosterMatch[]): P
     fitText(ctx, "JOGOS DA RODADA", (size) => `${size}px ${DISPLAY}`, 104 * S, 566 * S);
     ctx.fillText("JOGOS DA RODADA", 512 * S, 152 * S);
     clearShadow(ctx);
+    return canvas;
+}
+
+async function renderRoundPoster(round: number, matches: RoundPosterMatch[]): Promise<Buffer> {
+    ensurePosterFonts();
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext("2d");
+    roundBase ??= drawRoundBase();
+    roundBase.catch(() => (roundBase = null));
+    ctx.drawImage(await roundBase, 0, 0);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
 
     const label = `${round}ª RODADA`;
     ctx.font = `${27 * S}px ${DISPLAY_ITALIC}`;
@@ -181,23 +294,23 @@ export async function roundPoster(round: number, matches: RoundPosterMatch[]): P
     ctx.fillStyle = "#101010";
     ctx.fillText(label, 507 * S, 186 * S);
 
-    const index = crestIndex();
-    const crests = await Promise.all(
-        matches.map(async (m) => [await crestOf(m.home, m.homeCrest, index), await crestOf(m.away, m.awayCrest, index)] as const),
-    );
     const rows = Math.max(1, Math.ceil(matches.length / 2));
     const step = rows > 1 ? Math.min(63, 252 / (rows - 1)) : 0;
     const crestSize = Math.min(52, step ? step - 8 : 52);
+    const crests = await preparedCrests(matches, crestSize * S);
     const spread = matches.some((m) => m.score) ? 66 : 51;
     const columns = [
         { home: 276 - spread, x: 276, away: 276 + spread, homeWidth: 170 - (spread - 51), awayWidth: 150 - (spread - 51) },
         { home: 773 - spread, x: 773, away: 773 + spread, homeWidth: 190 - (spread - 51), awayWidth: 140 - (spread - 51) },
     ];
-    matches.forEach((match, i) => {
+    // O cabeçalho e cada par de linhas são desenhados em fatias, com o event loop livre entre elas.
+    await yieldToEventLoop();
+    for (const [i, match] of matches.entries()) {
+        if (i > 0 && i % 4 === 0) await yieldToEventLoop();
         const col = columns[i % 2];
         const y = (242 + Math.floor(i / 2) * step) * S;
-        drawCrest(ctx, crests[i][0], col.home * S, y, crestSize * S, match.home);
-        drawCrest(ctx, crests[i][1], col.away * S, y, crestSize * S, match.away);
+        drawCrest(ctx, crests[i][0], col.home * S, y);
+        drawCrest(ctx, crests[i][1], col.away * S, y);
         shadow(ctx, 4, 2);
         ctx.fillStyle = YELLOW;
         ctx.textAlign = "center";
@@ -225,19 +338,32 @@ export async function roundPoster(round: number, matches: RoundPosterMatch[]): P
         ctx.fillText(away, (col.away + 46) * S, y);
         clearShadow(ctx);
         ctx.textBaseline = "alphabetic";
-    });
-    return canvas.toBuffer("image/png");
+    }
+    // `encode` comprime fora do event loop; a versão síncrona bloqueava o processo durante toda a compressão.
+    return canvas.encode("jpeg", ROUND_POSTER_QUALITY);
 }
 
-function drawCrest(ctx: SKRSContext2D, crest: Image | null, cx: number, cy: number, size: number, name: string): void {
-    if (!crest) return;
-    const white = whiteCrest(crest, size, name);
+function drawCrest(ctx: SKRSContext2D, white: Canvas | null, cx: number, cy: number): void {
+    if (!white) return;
     shadow(ctx, 4, 2);
     ctx.drawImage(white, cx - white.width / 2, cy - white.height / 2);
     clearShadow(ctx);
 }
 
-export async function preseasonPoster(
+/** Pôster da pré-temporada em PNG. Usa o mesmo cache e a mesma fila do pôster da rodada. */
+export function preseasonPoster(
+    round: number,
+    matches: RoundPosterMatch[],
+    results: boolean,
+    page: number,
+    totalPages: number,
+): Promise<Buffer> {
+    return cachedPoster(["preseason", round, matches.map(matchKey), results, page, totalPages], () =>
+        renderPreseasonPoster(round, matches, results, page, totalPages),
+    );
+}
+
+async function renderPreseasonPoster(
     round: number,
     matches: RoundPosterMatch[],
     results: boolean,
@@ -309,37 +435,31 @@ export async function preseasonPoster(
     }
     ctx.stroke();
 
-    const index = crestIndex();
-    await Promise.all(
-        matches.map(async (match, i) => {
-            const [home, away] = await Promise.all([
-                crestOf(match.home, match.homeCrest, index),
-                crestOf(match.away, match.awayCrest, index),
-            ]);
-            const lastUnpaired = matches.length === 3 && i === 2;
-            const cx = lastUnpaired ? width / 2 : left + ((i % columns) + 0.5) * cellWidth;
-            const cy = top + Math.floor(i / columns) * cellHeight + cellHeight / 2;
-            const crestY = cy - 15;
-            const spread = rows === 1 && columns === 1 ? 235 : 178;
-            const crestSize = rows === 1 ? 220 : 178;
-            const nameY = crestY + crestSize / 2 + 31;
-            drawCrest(ctx, home, cx - spread, crestY, crestSize, match.home);
-            drawCrest(ctx, away, cx + spread, crestY, crestSize, match.away);
-            ctx.fillStyle = "#fffdf5";
-            ctx.textBaseline = "middle";
-            const score = results && match.score ? `${match.score.home} × ${match.score.away}` : "X";
-            fitText(ctx, score, (size) => `900 ${size}px ${FONT}`, 70, 166);
-            ctx.fillText(score, cx, crestY);
-            for (const [name, x] of [
-                [match.home, cx - spread],
-                [match.away, cx + spread],
-            ] as const) {
-                const label = name.toLocaleUpperCase("pt-BR");
-                fitText(ctx, label, (size) => `900 ${size}px ${FONT}`, 30, 290);
-                ctx.fillText(label, x, nameY);
-            }
-        }),
-    );
+    const crestSize = rows === 1 ? 220 : 178;
+    const crests = await preparedCrests(matches, crestSize);
+    matches.forEach((match, i) => {
+        const lastUnpaired = matches.length === 3 && i === 2;
+        const cx = lastUnpaired ? width / 2 : left + ((i % columns) + 0.5) * cellWidth;
+        const cy = top + Math.floor(i / columns) * cellHeight + cellHeight / 2;
+        const crestY = cy - 15;
+        const spread = rows === 1 && columns === 1 ? 235 : 178;
+        const nameY = crestY + crestSize / 2 + 31;
+        drawCrest(ctx, crests[i][0], cx - spread, crestY);
+        drawCrest(ctx, crests[i][1], cx + spread, crestY);
+        ctx.fillStyle = "#fffdf5";
+        ctx.textBaseline = "middle";
+        const score = results && match.score ? `${match.score.home} × ${match.score.away}` : "X";
+        fitText(ctx, score, (size) => `900 ${size}px ${FONT}`, 70, 166);
+        ctx.fillText(score, cx, crestY);
+        for (const [name, x] of [
+            [match.home, cx - spread],
+            [match.away, cx + spread],
+        ] as const) {
+            const label = name.toLocaleUpperCase("pt-BR");
+            fitText(ctx, label, (size) => `900 ${size}px ${FONT}`, 30, 290);
+            ctx.fillText(label, x, nameY);
+        }
+    });
     if (!matches.length) {
         ctx.font = `700 34px ${FONT}`;
         ctx.fillText(results ? "Nenhum resultado nesta rodada" : "Nenhum jogo pendente nesta rodada", width / 2, top + gridHeight / 2);
@@ -347,5 +467,5 @@ export async function preseasonPoster(
     ctx.font = `700 24px ${FONT}`;
     ctx.textBaseline = "alphabetic";
     ctx.fillText(`${round}ª RODADA${totalPages > 1 ? `  ·  ${page + 1}/${totalPages}` : ""}`, width / 2, 885);
-    return canvas.toBuffer("image/png");
+    return canvas.encode("png");
 }
