@@ -23,6 +23,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { closeSeason, grantClub, openSeason, setTransferWindow } from "../economy/clubs";
+import { overdueLoans } from "../economy/loans";
 import { financialTransaction, moveWallet } from "../economy/wallet";
 import DreemyClient from "../client";
 import { ADMIN_MONEY_MAX } from "../config/economy";
@@ -268,7 +269,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
             const club = field("clube");
             if (id && !isDiscordSnowflake(id)) return fail("ID de usuário inválido.");
             const account = id ? `user:${id}` : club ? `club:${club}` : undefined;
-            const [wallets, budgets, issuance, spending, salaries, season, entries] = await Promise.all([
+            const [wallets, budgets, issuance, spending, salaries, season, entries, overdue] = await Promise.all([
                 client.prisma.dreemyeconomy_wallets.aggregate({ _sum: { balance: true }, _count: true }),
                 client.prisma.dreemyeconomy_clubs.aggregate({ _sum: { transferBalance: true, expenseReserve: true, weeklyWageCap: true } }),
                 client.prisma.dreemyeconomy_ledger.aggregate({
@@ -289,8 +290,13 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
                     orderBy: { createdAt: "desc" },
                     take: 12,
                 }),
+                overdueLoans(client.prisma),
             ]);
-            const text = `Temporada: ${season?.name ?? "nenhuma"}\nCarteiras: ${wallets._count} · circulação pessoal ${formatMoney(wallets._sum.balance ?? 0n)}\nEntradas pessoais: ${formatMoney(issuance._sum.amount ?? 0n)} · gastos: ${formatMoney(-(spending._sum.amount ?? 0n))}\nSalários emitidos nos últimos 7 dias: ${formatMoney(salaries._sum.amount ?? 0n)} (inclui recuperação de folhas atrasadas)\nClubes: ${formatMoney(budgets._sum.transferBalance ?? 0n)} · reserva de despesas ${formatMoney(budgets._sum.expenseReserve ?? 0n)}\nTetos salariais somados: ${formatMoney(budgets._sum.weeklyWageCap ?? 0n)}/semana\n\n${entries.map((e) => `${e.account} · ${e.kind} · ${formatMoney(e.amount)}\n${JSON.stringify(e.details).slice(0, 150)}`).join("\n")}`;
+            // Empréstimo vencido que o agendador não conseguiu encerrar: a folha segue, mas o jogador depende de reparo manual.
+            const pending = overdue.length
+                ? `⚠️ Empréstimos vencidos sem retorno (${overdue.length}${overdue.length === 10 ? "+" : ""}): ${overdue.map((loan) => `<@${loan.discordId}> \`${loan.uuid}\``).join(", ")}\n`
+                : "";
+            const text = `${pending}Temporada: ${season?.name ?? "nenhuma"}\nCarteiras: ${wallets._count} · circulação pessoal ${formatMoney(wallets._sum.balance ?? 0n)}\nEntradas pessoais: ${formatMoney(issuance._sum.amount ?? 0n)} · gastos: ${formatMoney(-(spending._sum.amount ?? 0n))}\nSalários emitidos nos últimos 7 dias: ${formatMoney(salaries._sum.amount ?? 0n)} (inclui recuperação de folhas atrasadas)\nClubes: ${formatMoney(budgets._sum.transferBalance ?? 0n)} · reserva de despesas ${formatMoney(budgets._sum.expenseReserve ?? 0n)}\nTetos salariais somados: ${formatMoney(budgets._sum.weeklyWageCap ?? 0n)}/semana\n\n${entries.map((e) => `${e.account} · ${e.kind} · ${formatMoney(e.amount)}\n${JSON.stringify(e.details).slice(0, 150)}`).join("\n")}`;
             await interaction.editReply({
                 embeds: [new EmbedBuilder().setTitle("Relatório econômico").setColor(COLORS.brand).setDescription(text.slice(0, 4096))],
             });

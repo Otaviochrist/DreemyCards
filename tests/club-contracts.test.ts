@@ -9,7 +9,7 @@ import {
     releasePayment,
     setTransferWindow,
 } from "../src/economy/clubs";
-import { processLoans } from "../src/economy/loans";
+import { overdueLoans, processLoans } from "../src/economy/loans";
 import { annualContractEnd } from "../src/economy/contractTerms";
 import { contractNoticePayload, readContractNotice } from "../src/rp/clubOfferUi";
 import { lifecycleHarness } from "./helpers/rpLifecycleHarness";
@@ -172,4 +172,56 @@ it("gets consent on the latest loan terms, splits pay and restores the original 
     const roster = h.rows("dreemyrp_members").filter((member) => member.discordId === "player" && member.leftAt === null);
     expect(roster).toMatchObject([{ clubId: "origin", joinedAt: endsAt }]);
     expect(h.rows("dreemyeconomy_ledger").filter((row) => row.kind === "loan.return")).toHaveLength(1);
+});
+
+it("keeps paying everyone else when one overdue loan is inconsistent (A-06)", async () => {
+    const errors = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+        const { h, db } = await market();
+        h.player("mate");
+        const hired = await proposeContract(db, "origin-owner", "mate", 1_000n, undefined, { ...terms, shirtNumber: 7, clubId: "origin" });
+        await acceptOffer(db, "mate", hired.uuid, terms.guildId, undefined, 0);
+        const offer = await proposeContract(db, "owner", "player", 0n, 0n, { ...terms, kind: "loan", loanMonths: 2, borrowerShare: 40 });
+        await acceptOffer(db, "player", offer.uuid, terms.guildId, undefined, 0);
+        await acceptOffer(db, "origin-owner", offer.uuid, terms.guildId, undefined, 0);
+        const [loan] = h.rows("dreemyeconomy_loans");
+        // corrupção: o vínculo no clube de destino foi encerrado por fora do fluxo
+        h.patch("dreemyrp_members", String(loan.borrowerMemberId), { leftAt: new Date("2026-02-01T00:00:00Z") });
+
+        const after = new Date("2026-03-09T03:00:00Z");
+        expect(await processPayroll(db, after)).toBeGreaterThan(0);
+        expect(await processPayroll(db, after)).toBe(0);
+        const paid = h.rows("dreemyeconomy_ledger").filter((row) => row.kind === "salary" && row.account === "user:mate");
+        expect(paid.length).toBeGreaterThan(0);
+        expect(h.rows("dreemyeconomy_loans")).toMatchObject([{ uuid: loan.uuid, returnedAt: null }]);
+
+        // uma linha de log e uma de auditoria, mesmo com o agendador repetindo a cada ciclo
+        const reports = errors.mock.calls.filter((call) => String(call[0]).includes(String(loan.uuid)));
+        expect(reports).toHaveLength(1);
+        expect(h.rows("dreemycards_audit").filter((row) => row.action === "loan.blocked")).toMatchObject([
+            { actorId: "system", targetId: "player", details: { loanId: loan.uuid } },
+        ]);
+        expect(await overdueLoans(db, after)).toMatchObject([{ uuid: loan.uuid, discordId: "player" }]);
+
+        // reparado o vínculo, o ciclo seguinte encerra o empréstimo
+        h.patch("dreemyrp_members", String(loan.borrowerMemberId), { leftAt: null });
+        expect(await processLoans(db, after)).toEqual([]);
+        expect(h.rows("dreemyeconomy_loans")).toMatchObject([{ uuid: loan.uuid, returnedAt: loan.endsAt }]);
+        expect(await overdueLoans(db, after)).toEqual([]);
+    } finally {
+        errors.mockRestore();
+    }
+});
+
+it("still stops the payroll cycle on a database failure while returning loans", async () => {
+    const { h, db } = await market();
+    const offer = await proposeContract(db, "owner", "player", 0n, 0n, { ...terms, kind: "loan", loanMonths: 2, borrowerShare: 40 });
+    await acceptOffer(db, "player", offer.uuid, terms.guildId, undefined, 0);
+    await acceptOffer(db, "origin-owner", offer.uuid, terms.guildId, undefined, 0);
+    h.failNext("dreemyrp_members.findUnique");
+    const after = new Date("2026-03-09T03:00:00Z");
+    await expect(processPayroll(db, after)).rejects.toThrow("Injected failure");
+    expect(h.rows("dreemyeconomy_ledger").filter((row) => row.kind === "salary")).toHaveLength(0);
+    expect(await processPayroll(db, after)).toBeGreaterThan(0);
+    expect(h.rows("dreemyeconomy_loans")[0]?.returnedAt).not.toBeNull();
 });

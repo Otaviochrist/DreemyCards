@@ -6,7 +6,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 - **Origem:** achados de [relatorio.md](relatorio.md), ordem definida em [prioridades.md](prioridades.md).
 - **Regras para o código:** seção "Regras de confiabilidade (SRE)" do `AGENTS.md`.
 - **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados. Depois deles a branch segue a ordem de `prioridades.md`, começando por A-04.
-- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 704 testes em 70 suítes aprovados.
+- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 706 testes em 70 suítes aprovados.
 
 ## Situação
 
@@ -17,6 +17,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
+| A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | (este commit) | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 
 ## O que ainda falta
 
@@ -24,7 +25,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados** (A-06, A-09, A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
+5. **Demais achados** (A-09, A-10, A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
 ## Validação em PostgreSQL real — 12/11/2026
@@ -55,6 +56,15 @@ O que mudou:
 - A reconexão segue em segundo plano, com espera de até 5 s entre tentativas.
 
 Limite conhecido: durante a queda cada processo conta por conta própria, e o que foi contado em memória não é copiado para o Redis na volta. Um usuário pode ganhar um uso extra de `/time` ou `/match` na transição. Não foi ensaiado com um Redis real.
+
+## A-06: empréstimo inconsistente
+
+- `processLoans` trata cada empréstimo vencido em separado. Registro que não fecha com o vínculo, o contrato ou o clube de origem (`LoanInconsistencyError`) fica pendente, e a folha e o fechamento de temporada seguem.
+- **Erro de banco continua interrompendo o ciclo**, como antes. Motivo: a folha avança a semana; se ela rodasse com um retorno que falhou por erro passageiro, o jogador perderia o salário do clube de origem daquela semana. Com a interrupção, a folha atrasada é recuperada no minuto seguinte.
+- **Aviso à staff:** uma linha de log e uma linha em `dreemycards_audit` (`action = "loan.blocked"`) por empréstimo e por processo. O relatório econômico do `/admin` mostra no topo os empréstimos vencidos há mais de 5 minutos, com jogador e identificador. Não existe canal de staff configurável; por isso o aviso não é uma mensagem no Discord.
+- **Clube de origem sem dono** também deixa o empréstimo pendente em vez de parar a folha. O retorno acontece sozinho quando o clube voltar a ter gestão.
+- **Reparo manual:** corrigido o vínculo, o ciclo seguinte encerra o empréstimo. Se o jogador não deve voltar, marque `returnedAt` no empréstimo e `endedAt` no contrato do clube de destino.
+- Limite conhecido: enquanto o empréstimo estiver pendente, o jogador não recebe o salário do clube de origem, e essas semanas não são pagas depois do reparo.
 
 ## Mudanças de schema desta branch
 
