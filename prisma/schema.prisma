@@ -438,8 +438,12 @@ model dreemycompetitions_outbox {
   createdAt DateTime @default(now())
   sentAt DateTime?
   claimedAt DateTime?
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastError String?
 
   @@index([status, createdAt])
+  @@index([status, nextAttemptAt])
 }
 
 model dreemyrp_role_sync {

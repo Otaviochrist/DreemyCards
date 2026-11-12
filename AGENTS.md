@@ -461,3 +461,12 @@ Valem para qualquer código novo ou alterado. Origem: auditoria beta de 12/11/20
 - Produção tem de 512 MB a 1 GB. Abaixo de 512 MB o processo não sustenta a renderização de imagens (A-03).
 - Evite carregar módulo pesado na inicialização; use carregamento tardio (`await import`) quando couber.
 - Use cache em memória com TTL e tamanho máximo para poupar idas ao banco e re-renderizações no Canvas. Cache sem limite é vazamento.
+
+## Fila de avisos de competição — correção do A-02 (12/11/2026)
+
+- `src/competitions/outbox.ts` concentra a fila `dreemycompetitions_outbox`: `drainOutbox` (um ciclo), `deliverOutboxItem` (envio ao Discord), `classifyDeliveryError` e `retryDelayMs`. `runtime.ts` só chama `drainOutbox`.
+- Colunas novas: `attempts`, `nextAttemptAt`, `lastError`, com índice `[status, nextAttemptAt]`. **Exige `npm run prisma:push` antes do build e reinício**; as linhas existentes recebem os padrões e são tentadas normalmente.
+- Cada reivindicação soma uma tentativa. Falha transitória reagenda com espera de 30 s dobrando até 30 min; a oitava tentativa marca `failed`. Entrega sem resposta é cortada em 20 s.
+- Falha definitiva marca `failed` na hora. Canal apagado, servidor removido ou bot sem acesso/permissão (10003, 10004, 50001, 50013, canal não enviável) descartam todos os avisos pendentes daquele canal. Payload inválido ou edição apagada (P2025) descartam só o próprio aviso.
+- Linhas `failed` ficam no banco com `lastError`. Para reenviar depois de consertar o canal: `status = 'pending'`, `attempts = 0`, `nextAttemptAt = now()`.
+- Regressões em `tests/competition-outbox.test.ts`, com a fila simulada em memória. Sem mudança de slash commands.
