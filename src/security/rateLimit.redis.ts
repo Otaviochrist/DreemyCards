@@ -50,6 +50,11 @@ function usableRedis(): Redis | null {
     if (!redis || redis.status !== "ready" || Date.now() < breakerUntil) return null;
     return redis;
 }
+/** Encerramento limpo: fecha a conexão sem esperar resposta pendente. Sem Redis configurado, não faz nada. */
+export function closeRateLimitRedis(): void {
+    redis?.disconnect();
+}
+
 const memory = new Map<string, { timestamps: number[]; expiresAt: number }>();
 let lastPrune = 0;
 export interface RateLimitConfig {

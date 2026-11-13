@@ -8,6 +8,8 @@ import DreemyClient from "./client";
 import { connect, prisma } from "./controllers/databaseProvider";
 import { cards2client } from "./controllers/playersManager";
 import { validateRuntimeEnvironment } from "./security/env";
+import { closeRateLimitRedis } from "./security/rateLimit.redis";
+import { installShutdown } from "./shutdown";
 
 const { token } = validateRuntimeEnvironment();
 
@@ -35,6 +37,11 @@ async function main(): Promise<void> {
     await cards2client(client);
     await client.loadDiscordEvents(path.resolve(__dirname, "events"));
     await client.loadDiscordCommands(path.resolve(__dirname, "commands"));
+    installShutdown([
+        { name: "Discord", run: () => client.destroy() },
+        { name: "Redis", run: closeRateLimitRedis },
+        { name: "banco de dados", run: () => prisma.$disconnect() },
+    ]);
     await client.login(token);
 }
 
