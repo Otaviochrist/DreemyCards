@@ -47,9 +47,21 @@ async function main() {
         await add("crash-1", "100", t + 1);
         await tick();
         mode = "ok";
+        // A falha agenda a nova tentativa com espera crescente: o ciclo seguinte não reenvia na hora.
+        const waiting = await db.dreemycompetitions_outbox.findFirst({ where: { sourceKey: "crash-1" } });
+        const scheduled = Boolean(waiting) && waiting!.status === "pending" && waiting!.attempts === 1 && waiting!.nextAttemptAt.getTime() > Date.now();
+        await tick();
+        const early = sent.filter((s) => s.channel === "100").length - 1; // envios do aviso, sem contar o ok-1
+        // Passada a espera, o reenvio acontece e repete o mesmo nonce.
+        await db.dreemycompetitions_outbox.updateMany({ where: { sourceKey: "crash-1" }, data: { nextAttemptAt: new Date(Date.now() - 1000) } });
         await tick();
         const crash = sent.filter((s) => s.channel === "100").slice(1);
-        record("D1.2", "falha entre envio e confirmação: reenvio repete o mesmo nonce (deduplicação depende da janela do Discord)", crash.length === 2 && crash[0].nonce === crash[1].nonce, `envios=${crash.length} nonces iguais=${crash[0]?.nonce === crash[1]?.nonce}`);
+        record(
+            "D1.2",
+            "falha entre envio e confirmação: reenvio só depois da espera e com o mesmo nonce",
+            scheduled && early === 1 && crash.length === 2 && crash[0].nonce === crash[1].nonce,
+            `reagendado=${scheduled} envios antes da espera=${early} envios depois=${crash.length} nonces iguais=${crash[0]?.nonce === crash[1]?.nonce}`,
+        );
 
         // 12 avisos mais antigos para canal apagado + 1 aviso válido depois
         for (let n = 0; n < 12; n++) await add(`dead-${n}`, n % 2 ? "404-canal-apagado" : "403-sem-permissao", t + 10 + n);
