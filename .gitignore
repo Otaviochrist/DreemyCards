@@ -11,3 +11,8 @@ dist
 # Instaladores locais; nao fazem parte do codigo do bot
 atualizar-dreemy.cjs
 ajustar-leandro.cjs
+
+# Artefatos acidentais (saida de npm sem aspas) e pacotes de atualizacao locais
+dreemycards@*
+tsx
+updates/*.zip

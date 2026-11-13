@@ -34,7 +34,7 @@ Não há monorepo, Docker, Kotlin/etc. Projeto single-package.
 - `REDIS_URL` — opcional (`redis://` ou `rediss://`); usa Redis para rate limits. Sem Redis, o controle volta para memória local.
 - `EMOJI_DENY` / `EMOJI_OK` / `EMOJI_ARROW` — emojis de aplicação `<:nome:id>`; sem eles usa Unicode
 
-`src/security/env.ts` valida `REDIS_URL`, mas `.env.example` ainda não documenta essa variável e menciona `/reloadplayers`, que não existe no código atual. O comentário em `src/config/economy.ts` também ainda descreve os cooldowns como apenas em memória.
+`src/security/env.ts` valida `REDIS_URL`, documentada em `.env.example` (A-12). O comentário em `src/config/economy.ts` ainda descreve os cooldowns como apenas em memória.
 
 Intents: **apenas `Guilds`** (`src/index.ts`) — o bot não opera em DM. A nacionalidade consulta membros pela API REST e requer Server Members Intent no Portal.
 
@@ -220,7 +220,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **Fallback de rate limit**: sem `REDIS_URL` ou se Redis falhar, o limite é por processo e reinício do bot zera os registros. Timers do amistoso de rua (`streetPlay.ts`) também ficam em memória; `settleIfOverdue` cobre lances vencidos no próximo comando.
 - **Sem migrations**: toda mudança de schema exige `npm run prisma:push` no banco alvo antes de publicar código que leia/escreva a coluna nova. O schema atual inclui `dailyTrainingDay`; banco sem essa coluna causa Prisma P2022 ao buscar fichas.
 - **Catálogo em uma linha** (`fdc="1"`): scripts de seed upsertam nela; o painel `/admin` ("Recarregar catálogo") recarrega o `client.catalog`.
-- **Comentários de configuração desatualizados**: `.env.example` cita `/reloadplayers` e omite `REDIS_URL`; `src/config/economy.ts` descreve cooldowns em memória embora `interactionCreate` use o wrapper Redis com fallback.
+- **Comentário de configuração desatualizado**: `src/config/economy.ts` descreve cooldowns em memória embora `interactionCreate` use o wrapper Redis com fallback.
 - Coesão de partida: "uma partida por vez" vale para match de cartas (`matchLock`) e para o RP (`busyElsewhere` nos street matches).
 - `package.json` aponta o repo `flaxeeydeveloper/DreemyCards`, mas o remote atual é `Otaviochrist/DreemyCards` — projeto de colaboração (ajuda lista os dois: flaxeey + christ).
 
