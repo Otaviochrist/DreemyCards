@@ -287,7 +287,7 @@ export async function renderOverview(state: MatchState, view: OverviewView, page
             );
         } else events(ctx, state, assets, { x: 48, y: 382, width: 864, height: height - 460 }, page, true);
         footer(ctx, state, width, height, preview, compact);
-        return canvas.toBuffer("image/png");
+        return await canvas.encode("png");
     } finally {
         canvas.width = 1;
         canvas.height = 1;

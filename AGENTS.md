@@ -492,3 +492,5 @@ Andamento, pendências, decisões e passos de ativação da branch `fix/beta-blo
 - Medido em 1 CPU: de 2,1 s de bloqueio por abertura para cerca de 50 ms (rodada nova) e 0 ms (repetida). Números e limites em `docs/auditoria-beta/correcoes.md`.
 - Sem `worker_threads`, sem schema e sem mudança de slash commands. Regressões em `tests/round-poster.test.ts`.
 - Pendente: repetir o ensaio de carga de 15 minutos com o pôster no perfil antes de tratar o limite de 22 usuários como validado.
+
+- Overview (A-05, item 10): a imagem sai por `canvas.encode`, com a fila e o cache de `matchMomentum.ts`; `handleOverview` confirma com `deferUpdate` antes de consultar banco ou Discord. Não volte a `toBuffer`.

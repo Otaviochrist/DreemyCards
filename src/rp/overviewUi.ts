@@ -150,6 +150,8 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
 }
 export async function handleOverview(client: DreemyClient, i: ButtonInteraction): Promise<void> {
     try {
+        // Confirma antes de qualquer consulta: banco e Discord podem passar dos 3 s (A-05).
+        await i.deferUpdate();
         if (await isUserBlacklisted(client, i.user.id)) throw new Error("Você não pode usar este painel.");
         const [kind, id, tab, page] = i.customId.slice(OVERVIEW_PREFIX.length).split(":");
         if ((kind !== "street" && kind !== "legacy") || !["summary", "events", "stats"].includes(tab)) throw new Error("Página inválida.");
@@ -163,7 +165,6 @@ export async function handleOverview(client: DreemyClient, i: ButtonInteraction)
         const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
         if (!channel || !("guildId" in channel) || channel.guildId !== i.guildId)
             throw new Error("Esta partida pertence a outro servidor.");
-        await i.deferUpdate();
         await fillOverviewLabels(client, state);
         await i.editReply(await overviewPayload(state, kind, id, tab, Number(page) || 0));
     } catch (error) {

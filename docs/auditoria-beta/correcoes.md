@@ -158,6 +158,19 @@ Ambiente: Windows, sem limite de CPU (sem `taskset`) e Neon remoto, com tick de 
 
 Em 32 usuários houve erro inesperado acima de 1% e p99 de confirmação acima de 2 s em duas janelas. CPU e event loop (lag p99 29 ms) ficaram baixos; o gargalo provável é o pool de 5 conexões sobre latência remota, não o processo. Evidências em `evidencias/carga/soak22-u22-r1.json` e `soak32-u32-r1.json`. Conclusão: 22 usuários sustentados por 15 minutos; 32 não. Repetir em PostgreSQL local com 1 CPU antes de afirmar o limite. O item 15 (A-18) segue como dívida aceita, só registrada.
 
+## Item 10: overview fora do event loop
+
+O overview (`src/ui/matchMomentum.ts`) já tinha fila de uma renderização por vez e cache (16 entradas, 16 MB). Faltavam duas coisas, feitas agora:
+
+- `overviewRenderer.ts` codifica com `canvas.encode("png")` em vez de `toBuffer`, que bloqueava o event loop.
+- `handleOverview` chama `deferUpdate` antes de qualquer consulta (blacklist, partida, canal). Antes, duas consultas ao banco e uma ao Discord corriam antes da confirmação dos 3 s. Erros depois disso saem por `followUp` efêmero.
+
+Sem `worker_threads`. Os 19 testes de overview continuam passando. Não medi o bloqueio em ms como fiz no pôster; o ganho esperado é o mesmo, mas isso é estimativa.
+
+## T6.1 validado
+
+Foi o caso cortado pelo limite de 580 s. O script `economy.ts` agora aceita `AUDIT_BLOCKS` (número do bloco, ex. `14`) e `AUDIT_ROUNDS`. Com `AUDIT_BLOCKS=14 AUDIT_ROUNDS=20` no Neon: **T6.1 passou em 20 rodadas**, sem resíduo, 10 arquivos de ficha e reconciliação limpa. Com isso o A-07/A-08 está validado em PostgreSQL real nos casos T1.1 a T2.2 e T6.1.
+
 ## Mudanças de schema desta branch
 
 Todas exigem `npm run prisma:push` antes do build. São aditivas; nenhuma apaga dado.

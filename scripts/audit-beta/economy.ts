@@ -31,6 +31,9 @@ import { checks, finish, isolatedSchema, reconcile, record, settledSummary, shee
 const G = PLAYER_ROLE_GUILD;
 const CH = "777000000000000001";
 const ROUNDS = Number(process.env.AUDIT_ROUNDS ?? 8);
+// AUDIT_BLOCKS="14" roda só o bloco numerado (ordem do arquivo); vazio roda todos. Útil para o T6.1 caber no limite de tempo.
+const BLOCKS = (process.env.AUDIT_BLOCKS ?? "").split(",").filter(Boolean).map(Number);
+const want = (n: number) => BLOCKS.length === 0 || BLOCKS.includes(n);
 const asClient = (db: PrismaClient) => ({ prisma: db }) as unknown as DreemyClient;
 
 async function cardUser(db: PrismaClient, elenco: string[] = []) {
@@ -67,7 +70,7 @@ async function main() {
     const [a, b] = env.dbs;
     try {
         // ---------- TEST-001 carteira e cartas ----------
-        {
+        if (want(1)) {
             const user = await cardUser(a);
             await Promise.all([initializeWallets(a), initializeWallets(b)]);
             const starters = await a.dreemyeconomy_ledger.count({ where: { sourceKey: `starter:${user}` } });
@@ -82,7 +85,7 @@ async function main() {
             const kinds = [...new Set(s.errors)].join(" | ");
             await rec(a, "T1.2", "30 débitos simultâneos de R$1.000 sobre R$10.000", after === 10_000n - BigInt(s.ok) * 1_000n && after >= 0n, `ok=${s.ok} saldo=${after} erros=[${kinds}]`);
         }
-        {
+        if (want(2)) {
             let good = true;
             const details: string[] = [];
             for (let r = 0; r < ROUNDS; r++) {
@@ -101,7 +104,7 @@ async function main() {
             }
             await rec(a, "T1.3", `clique duplo em compra e venda da mesma carta (${ROUNDS} rodadas)`, good, details.join(" "));
         }
-        {
+        if (want(3)) {
             let good = true;
             let sample = "";
             for (let r = 0; r < ROUNDS; r++) {
@@ -125,7 +128,7 @@ async function main() {
             }
             await rec(a, "T1.4", `pack com cooldown aberto duas vezes ao mesmo tempo (${ROUNDS} rodadas)`, good, sample);
         }
-        {
+        if (want(4)) {
             const user = await cardUser(a);
             await walletBalance(a, user);
             const res = await buyPlayer(asClient(a), user, "caro", 10_001);
@@ -139,7 +142,7 @@ async function main() {
         await openSeason(a, "staff", "Auditoria");
         const fla = await clubWithOwner(a, "Flamengo");
         const pal = await clubWithOwner(a, "Palmeiras");
-        {
+        if (want(5)) {
             let good = true;
             let sample = "";
             for (let r = 0; r < ROUNDS; r++) {
@@ -155,7 +158,7 @@ async function main() {
             }
             await rec(a, "T2.1", `dois clubes disputam o mesmo jogador (${ROUNDS} rodadas)`, good, sample);
         }
-        {
+        if (want(6)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             let good = true;
@@ -175,7 +178,7 @@ async function main() {
             }
             await rec(a, "T2.2", "dois candidatos disputam a 7ª vaga", good, sample);
         }
-        {
+        if (want(7)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             const c = await clubWithOwner(a, "Mirassol"); // teto 20.000
@@ -198,7 +201,7 @@ async function main() {
             const sum = await a.dreemyeconomy_contracts.aggregate({ where: { clubId: c.club.uuid, endedAt: null }, _sum: { weeklySalary: true } });
             await rec(a, "T2.3", "mesma camisa e teto salarial disputados", good && s.ok === 1 && (sum._sum.weeklySalary ?? 0n) <= 20_000n, `${sample} · teto: ok=${s.ok} folha=${sum._sum.weeklySalary}`);
         }
-        {
+        if (want(8)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             const c = await clubWithOwner(a, "Flamengo");
@@ -230,7 +233,7 @@ async function main() {
             }
             await rec(a, "T2.4", `contraproposta × aceite na mesma revisão; revisão antiga recusada (${ROUNDS} rodadas)`, good, `desfechos=${outcomes.join("")} (A=aceite venceu, C=contraproposta venceu)`);
         }
-        {
+        if (want(9)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             const c = await clubWithOwner(a, "Flamengo");
@@ -266,7 +269,7 @@ async function main() {
             }
             await rec(a, "T2.5", "aceite × troca de gestão, expiração e aceite × recusa", good, outcomes.join(" "));
         }
-        {
+        if (want(10)) {
             // transferência com três partes: vendedor e jogador aceitam ao mesmo tempo
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
@@ -301,7 +304,7 @@ async function main() {
         }
 
         // ---------- TEST-003 contrato e multa ----------
-        {
+        if (want(11)) {
             const d = (s: string) => new Date(s);
             const cases: [string, string][] = [
                 [annualContractEnd(d("2028-02-29T12:00:00Z")).toISOString(), "2029-02-28T12:00:00.000Z"],
@@ -316,7 +319,7 @@ async function main() {
             const sumOk = splits.every((x) => x.borrower + x.origin === 12_345n && x.borrower >= 0n && x.origin >= 0n);
             record("T4.1", "parcelas de empréstimo somam o salário (ímpar, 0%, 100%)", sumOk, splits.map((x) => `${x.borrower}+${x.origin}`).join(" "));
         }
-        {
+        if (want(12)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             await setTransferWindow(a, "staff", true);
@@ -361,7 +364,7 @@ async function main() {
         }
 
         // ---------- TEST-004 empréstimo ----------
-        {
+        if (want(13)) {
             await env.truncate();
             const season = await openSeason(a, "staff", "Auditoria");
             await setTransferWindow(a, "staff", true);
@@ -464,7 +467,7 @@ async function main() {
         }
 
         // ---------- TEST-006 ficha ----------
-        {
+        if (want(14)) {
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
             const c = await clubWithOwner(a, "Flamengo");
@@ -495,7 +498,7 @@ async function main() {
             const archives = await a.dreemyrp_sheet_archive.count();
             await rec(a, "T6.1", `reset × aceite de contrato × respec × treino simultâneos (${ROUNDS} rodadas)`, good, `${notes.join("; ") || "sem resíduo"} · arquivos=${archives}`);
         }
-        {
+        if (want(15)) {
             // dono reseta: sucessão; contrato acima de 40% do sucessor encerra; clube sem sucessor fica vago sem perder verba
             await env.truncate();
             await openSeason(a, "staff", "Auditoria");
@@ -513,7 +516,7 @@ async function main() {
             const stale = await resetCharacter(a, { discordId: heir, expectedSheetId: heirRow.uuid, actorId: heir, guildId: G, mode: "delete" });
             await rec(a, "T6.2", "reset do dono: sucessão, contrato >40% encerrado, clube vago preserva verba, repetição é nula", out?.clubEffect === "transferred" && club.ownerId === heir && heirContract === 0 && out2?.clubEffect === "closed" && vacant.ownerId === "" && budget.transferBalance === 300_000n && stale === null, `efeitos=${out?.clubEffect},${out2?.clubEffect} sucessorContrato=${heirContract} verba=${budget.transferBalance} repetição=${stale}`);
         }
-        {
+        if (want(16)) {
             // treino diário e ponto de treino em clique duplo
             await env.truncate();
             const p = await sheet(a, undefined, { xp: 5, dice: {} });
