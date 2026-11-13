@@ -1,12 +1,12 @@
-import { ensureWallet, financialTransaction, moveWallet, type Tx } from "../economy/wallet";
+import { ensureWallet, financialTransaction, isRetryableTransactionError, moveWallet, type Tx } from "../economy/wallet";
 import DreemyClient from "../client";
-import { PrismaClientKnownRequestError, type InputJsonValue } from "@prisma/client/runtime/library";
+import type { InputJsonValue } from "@prisma/client/runtime/library";
 import type { CooldownField } from "../config/economy";
 import { removePlayerFromLineup } from "./formationController";
 
-/** Erro devolvido pelo Postgres quando uma transação Serializable é abortada por conflito. */
+/** Conflito que sobrou depois das novas tentativas de `financialTransaction` (serialização ou deadlock). */
 function isSerializationFailure(error: unknown): boolean {
-    return error instanceof PrismaClientKnownRequestError && error.code === "P2034";
+    return isRetryableTransactionError(error);
 }
 
 /** Tira o jogador vendido da escalação (cópia congelada em `jogadores`). */
