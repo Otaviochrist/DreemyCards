@@ -28,7 +28,8 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados:** itens 10 e 11 de `prioridades.md` (overview fora da thread principal; copa e grupos em PostgreSQL real) e os de severidade baixa (A-07, A-08, A-12, A-13, A-14).
+5. **Integração:** branch integrada à `main` em 12/11/2026 (fast-forward, sem conflito). O reprodutor da folha (`economy.ts`, commit `0bfbb35`) foi ajustado e a nova execução em PostgreSQL real não tinha terminado no momento da integração; A-06 segue com essa validação pendente.
+6. **Demais achados:** itens 10 e 11 de `prioridades.md` (overview fora da thread principal; copa e grupos em PostgreSQL real) e os de severidade baixa (A-07, A-08, A-12, A-13, A-14).
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
 ## Validação em PostgreSQL real — 12/11/2026
