@@ -37,6 +37,7 @@ import { formatMatchLine, listMatchesForUser, listRecentMatches } from "./matchH
 import { cards2client } from "./playersManager";
 import { listRoleIds } from "./countryRoles";
 import { ADMIN_ACTIONS, ADMIN_CANCEL_PREFIX, ADMIN_CONFIRM_PREFIX, ADMIN_MODAL_PREFIX, adminModalFor, type AdminAction } from "./adminUi";
+import { isTechnicalError } from "../functions/userError";
 
 const DENIED = "Você não tem permissão para usar este painel neste servidor.";
 const CONFIRMATION_TTL_MS = 10 * 60_000;
@@ -462,7 +463,7 @@ export async function handleAdminModal(client: DreemyClient, interaction: ModalS
         return fail("Ação desconhecida.");
     } catch (error) {
         console.error(`[admin] falha em ${action}:`, error);
-        const payload = { content: denyText(error instanceof Error && !("code" in error) ? error.message : MESSAGES.generic) };
+        const payload = { content: denyText(isTechnicalError(error) ? MESSAGES.generic : (error as Error).message) };
         if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
         else await interaction.reply(payload);
     }

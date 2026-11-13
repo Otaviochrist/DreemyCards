@@ -14,6 +14,7 @@ import {
 } from "../economy/clubs";
 import { activeContract } from "../economy/contractTerms";
 import { financialTransaction } from "../economy/wallet";
+import { userErrorText } from "../functions/userError";
 
 export type ClubRef = { uuid: string; name: string; ownerId: string };
 export type ServiceResult<T = void> = { ok: true; data: T } | { ok: false; cause: string };
@@ -32,8 +33,9 @@ export type ClubFinance = {
 
 export type PendingOffer = Awaited<ReturnType<typeof pendingOffersFor>>[number];
 
+/** Regra de negócio volta com o texto do serviço; falha de banco vira o texto genérico (A-19). */
 function causeOf(error: unknown): string {
-    return error instanceof Error ? error.message : "Não foi possível concluir a ação.";
+    return userErrorText(error, "clube");
 }
 
 async function attempt<T>(task: () => Promise<T>): Promise<ServiceResult<T>> {

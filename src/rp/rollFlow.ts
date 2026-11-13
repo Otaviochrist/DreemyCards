@@ -36,6 +36,7 @@ import { resolvePending } from "./streetPlay";
 import { withActionRoll } from "./rollRandom";
 import { matchSheet } from "../competitions/live";
 import type { MatchState, StreetMatchState } from "./types";
+import { userErrorText } from "../functions/userError";
 
 export const RP_ROLL_PREFIX = "rp:roll:";
 type Queue = {
@@ -268,7 +269,8 @@ export async function handleRpRoll(client: DreemyClient, i: ButtonInteraction): 
         await q.source.editReply({
             content: "",
             attachments: [],
-            ...rpActionMessage(`> *${error instanceof Error ? error.message : "Não foi possível rolar agora."}*`),
+            // Mensagem pública: só texto de regra; falha técnica vira o aviso genérico.
+            ...rpActionMessage(`> *${userErrorText(error, "rolagem", "Não foi possível rolar agora. Envie a ação novamente.")}*`),
             components: [],
         });
     } finally {

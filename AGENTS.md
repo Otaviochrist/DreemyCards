@@ -191,6 +191,7 @@ docs/                      # documentação; docs/codebase/ tem mapas detalhados
 - **JSON do Prisma — leitura (obrigatório)**: proibido `as` direto em campo `Json` lido do banco (`row.state as MatchState`, `f.lineup as FixtureLineup`, `r.result as {...}` etc.). Use sempre um leitor de `src/competitions/json.ts` ou `src/rp/stateJson.ts`; campo novo ganha leitor próprio e teste em `tests/json-readers.test.ts`. Detalhes na seção "Refatoração de arquitetura".
 - **Imports** relativos (sem alias); comandos em `commands/<grupo>/<nome>Command.ts` (PascalCase + sufixo `Command`); eventos como classe com `execute()`; arquivos/pastas com `_` prefixo são ignorados pelos loaders.
 - **`replyError`/`replySuccess`/`replySceneError`** tratam deferred/replied — use-os em vez de `interaction.reply` manual para erros.
+- **Mensagem de erro ao jogador**: em um `catch`, o texto mostrado vem de `userErrorText(error, contexto)` (`src/functions/userError.ts`), nunca de `error.message` direto. Erro de regra é `Error` comum com texto em pt-BR; erro técnico (Prisma, Discord, rede) vira texto genérico e vai para o log (A-19).
 - Cores de embed: `COLORS` (`theme.ts`); raridades: `RARITY_COLORS`.
 
 ## 11. Segurança

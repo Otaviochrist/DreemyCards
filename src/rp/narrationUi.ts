@@ -17,6 +17,7 @@ import { acceptNarrator, characterLabel, invitationNpcs, inviteNarrator, newNarr
 import { lobbyExpired, mutateStreetMatch, streetMatchById, type StreetMatchRow } from "./streetMatch";
 import { readStreetRecord } from "./stateJson";
 import type { NarrationState, StreetMatchState, StreetSide } from "./types";
+import { userErrorText } from "../functions/userError";
 
 export const NARRATION_PREFIX = "rp:narrate:";
 export function narrationButtons(uuid: string) {
@@ -191,7 +192,7 @@ export async function handleNarration(client: DreemyClient, i: Interaction): Pro
             components: [],
         });
     } catch (error) {
-        const content = error instanceof Error ? error.message : "Não foi possível configurar os narradores.";
+        const content = userErrorText(error, "narração", "Não foi possível configurar os narradores.");
         if (i.deferred || i.replied) await i.editReply({ content, components: [] });
         else await i.reply({ content, flags: MessageFlags.Ephemeral });
     }

@@ -23,6 +23,7 @@ import {
 import { OVERVIEW_THEME } from "../ui/overviewTheme";
 import type { MatchEvent, MatchState } from "./types";
 import { readMatchState } from "./stateJson";
+import { userErrorText } from "../functions/userError";
 
 export function overviewReference(kind: OverviewKind, id: string): string {
     return `Ref. ${createHash("sha256").update(`resumo:${kind}:${id}:v2`).digest("hex").slice(0, 12).toUpperCase()}`;
@@ -166,7 +167,7 @@ export async function handleOverview(client: DreemyClient, i: ButtonInteraction)
         await fillOverviewLabels(client, state);
         await i.editReply(await overviewPayload(state, kind, id, tab, Number(page) || 0));
     } catch (error) {
-        const content = error instanceof Error ? error.message : "Não foi possível abrir o overview.";
+        const content = userErrorText(error, "overview", "Não foi possível abrir o overview.");
         if (i.deferred || i.replied) await i.followUp({ content, flags: MessageFlags.Ephemeral });
         else await i.reply({ content, flags: MessageFlags.Ephemeral });
     }

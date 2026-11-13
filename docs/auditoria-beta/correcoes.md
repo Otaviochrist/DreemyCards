@@ -6,7 +6,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 - **Origem:** achados de [relatorio.md](relatorio.md), ordem definida em [prioridades.md](prioridades.md).
 - **Regras para o código:** seção "Regras de confiabilidade (SRE)" do `AGENTS.md`.
 - **Ordem combinada com o dono:** A-03 → A-02 → A-01 → A-05, um commit por achado. Os quatro estão commitados. Depois deles a branch segue a ordem de `prioridades.md`, começando por A-04.
-- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 729 testes em 70 suítes aprovados.
+- **Verificação local em 12/11/2026 (Node 24):** typecheck, lint e 741 testes em 71 suítes aprovados.
 
 ## Situação
 
@@ -20,6 +20,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 | A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 | A-10 Cargo de nacionalidade pendente | Feito e validado em PostgreSQL real | `41da702` | Nova tentativa automática com espera crescente em `src/rp/nationality.ts` |
+| A-19 Mensagem técnica ao usuário | Feito | (este commit) | `userErrorText` em `src/functions/userError.ts`, usado nos nove pontos que repassavam a mensagem crua |
 
 ## O que ainda falta
 
@@ -27,7 +28,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Demais achados** (A-19 e os de severidade baixa): seguem a ordem de `prioridades.md`.
+5. **Demais achados:** itens 10 e 11 de `prioridades.md` (overview fora da thread principal; copa e grupos em PostgreSQL real) e os de severidade baixa (A-07, A-08, A-12, A-13, A-14).
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
 ## Validação em PostgreSQL real — 12/11/2026
@@ -105,6 +106,13 @@ Limites conhecidos:
 - A busca das pendências filtra por campos do JSON, sem índice. Com milhares de fichas isso custa alguns milissegundos por minuto; rever se a tabela crescer muito.
 - Ficha antiga com cargo pendente e sem identificador de entrega sai da fila na primeira passada e é registrada na auditoria.
 - Para tentar de novo depois da desistência, zere `nationalityRoleAttempts` em `stats`.
+
+## A-19: mensagem técnica ao usuário
+
+- `userErrorText(error, contexto, textoPadrão?)` devolve a mensagem só quando o erro é de regra (um `Error` comum ou subclasse do projeto, em pt-BR). Erro do Prisma, do Discord, de rede, de limite de tempo ou defeito de programação vira o texto genérico e é registrado no log com o contexto.
+- Aplicado em: `clubService` (todas as ações do `/clube`), `clubeCommand`, `clubOfferFlow`, `actorSelection`, `narrationUi`, `overviewUi`, `rollFlow` (mensagem pública), `adminFlow` e `competitionError`.
+- Os dois pontos que já filtravam por `"code" in error` deixavam passar o erro do Prisma sem código (o deadlock 40P01) e o `TypeError`; agora usam a mesma regra.
+- Regra para código novo: resposta ao jogador montada a partir de um `catch` passa por `userErrorText`; nunca `error.message` direto.
 
 ## Mudanças de schema desta branch
 

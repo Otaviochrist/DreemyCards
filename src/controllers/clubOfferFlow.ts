@@ -5,6 +5,7 @@ import { CLUB_OFFER_PREFIX, contractTermFields, marketKind, readContractTerms } 
 import { offerApproval } from "../economy/contractTerms";
 import { syncPlayerRoles } from "../rp/playerRoles";
 import { replyError } from "../ui/theme";
+import { userErrorText } from "../functions/userError";
 
 export async function handleClubOffer(client: DreemyClient, interaction: ButtonInteraction | ModalSubmitInteraction) {
     const [id, revisionText, action] = interaction.customId.slice(CLUB_OFFER_PREFIX.length).split(":");
@@ -44,7 +45,7 @@ export async function handleClubOffer(client: DreemyClient, interaction: ButtonI
                 return replyError(interaction, "Os termos mudaram. Abra a proposta mais recente.");
             terms = readContractTerms(interaction, marketKind(offer.kind));
         } catch (error) {
-            return replyError(interaction, error instanceof Error ? error.message : "Termos inválidos.");
+            return replyError(interaction, userErrorText(error, "proposta"));
         }
         const result = await negotiateOffer(client.prisma, actor, id, revision, guildId, terms.salary, terms.shirtNumber, terms);
         if (!result.ok) return replyError(interaction, result.cause);

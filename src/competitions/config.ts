@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { userErrorText } from "../functions/userError";
 
 export type CompetitionFormat = "league" | "knockout" | "groups";
 export type Destination = { kind: "competition" | "division" | "phase"; name: string; editionId?: string; phase?: string };
@@ -108,9 +109,7 @@ export function validateConfig(c: CompetitionConfig): void {
 }
 
 export function competitionError(error: unknown): string {
-    if (error instanceof Error && !("code" in error)) return error.message;
-    console.error("[competições] Falha na operação:", error instanceof Error ? error.message : error);
-    return "Não foi possível concluir agora. Tente novamente em instantes.";
+    return userErrorText(error, "competições", "Não foi possível concluir agora. Tente novamente em instantes.");
 }
 
 export const statusLabel = (value: string) =>

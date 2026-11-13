@@ -45,6 +45,7 @@ import { isAdminInteraction, isUserBlacklisted } from "../../security/authorizat
 import { COLORS, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
 import { applyClubBanner, clubCrestFor } from "../../ui/clubBanner";
 import { contractCard, contractTermFields, marketKind, offerResponseRow, readContractTerms } from "../../rp/clubOfferUi";
+import { userErrorText } from "../../functions/userError";
 
 const PANEL_MS = 10 * 60_000;
 const MODAL_MS = 5 * 60_000;
@@ -91,7 +92,7 @@ type Club = ClubRef;
 type Reply = string | EmbedBuilder | { embeds: EmbedBuilder[]; files: AttachmentBuilder[] };
 
 function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : "Não foi possível concluir a ação.";
+    return userErrorText(error, "clube");
 }
 
 /** Converte um resultado do serviço em valor ou lança a causa, para fluxos que já tratam erro via `done`. */

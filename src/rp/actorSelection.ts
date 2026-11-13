@@ -21,6 +21,7 @@ import { loadSheetView } from "./play";
 import { withSelectedActor } from "./actorContext";
 import { actorKey, type StreetMatchState } from "./types";
 import { announceRpRoll } from "./rollFlow";
+import { userErrorText } from "../functions/userError";
 
 const PREFIX = "rp:actor:";
 type Intent = {
@@ -216,7 +217,7 @@ export async function handleActorSelection(client: DreemyClient, i: Interaction)
             },
         );
     } catch (error) {
-        const content = error instanceof Error ? error.message : "Não foi possível escolher o personagem.";
+        const content = userErrorText(error, "personagem", "Não foi possível escolher o personagem.");
         if (i.deferred || i.replied) await i.editReply({ content, components: [] });
         else await i.reply({ content, flags: MessageFlags.Ephemeral });
     }
