@@ -147,6 +147,17 @@ Limites conhecidos:
 
 `economy.ts` no Neon remoto: T1.1 a T2.2 passaram (7 de 7). Em T1.2 (30 débitos simultâneos de R$ 1.000 sobre R$ 10.000) concluíram 9 dos 10 possíveis; os erros restantes foram conflito de escrita e "Unable to start a transaction in the given time" (pool de 5 conexões sobre latência remota). O saldo e a reconciliação ficaram corretos. A execução foi cortada pelo limite de 580 s antes de T6.1 (reset em 20 rodadas); esse caso não está validado aqui e fica registrado como pendente.
 
+## Ensaio de carga de 15 minutos (13/11/2026)
+
+Ambiente: Windows, sem limite de CPU (sem `taskset`) e Neon remoto, com tick de 6 s. **Não reproduz o método original nem a produção**; vale como indício, não como validação do limite de usuários.
+
+| Usuários | Resultado | ack p50/p95/p99 | ack > 3 s | CPU | RSS | Erros |
+| --- | --- | --- | --- | --- | --- | --- |
+| 22 | estável, sem violação | 173 / 341 / 587 ms | 0 | 6,8% | 249 MB | 0 |
+| 32 | **reprovado** | 217 / 1455 / 2044 ms | 1 | 9,2% | 234 MB | 14 |
+
+Em 32 usuários houve erro inesperado acima de 1% e p99 de confirmação acima de 2 s em duas janelas. CPU e event loop (lag p99 29 ms) ficaram baixos; o gargalo provável é o pool de 5 conexões sobre latência remota, não o processo. Evidências em `evidencias/carga/soak22-u22-r1.json` e `soak32-u32-r1.json`. Conclusão: 22 usuários sustentados por 15 minutos; 32 não. Repetir em PostgreSQL local com 1 CPU antes de afirmar o limite. O item 15 (A-18) segue como dívida aceita, só registrada.
+
 ## Mudanças de schema desta branch
 
 Todas exigem `npm run prisma:push` antes do build. São aditivas; nenhuma apaga dado.
