@@ -1,3 +1,4 @@
+import { processLoans } from "../../src/economy/loans";
 /**
  * Auditoria beta — TEST-001 a TEST-006 (parte de banco). PostgreSQL real, dois clientes Prisma
  * independentes (pools separados), corridas repetidas. Nenhuma chamada ao Discord.
@@ -437,10 +438,11 @@ async function main() {
             // corrupção sintética: vínculo do destino encerrado por fora + empréstimo vencido
             await a.dreemyrp_members.update({ where: { uuid: loan2.borrowerMemberId }, data: { leftAt: new Date() } });
             await a.dreemyeconomy_loans.update({ where: { uuid: loan2.uuid }, data: { endsAt: new Date(Date.now() - 1000) } });
+            // Depois do A-06: em vez de voltar a folha para uma semana já paga, roda a folha da próxima semana devida,
+            // para que exista salário novo a contar.
             const s2 = await a.dreemyeconomy_seasons.findUniqueOrThrow({ where: { uuid: season.uuid } });
-            await a.dreemyeconomy_seasons.update({ where: { uuid: season.uuid }, data: { nextPayrollAt: new Date(s2.nextPayrollAt.getTime() - WEEK_MS) } });
             const paidBefore = await a.dreemyeconomy_ledger.count({ where: { kind: "salary" } });
-            const blocked = await processPayroll(a).then((n) => `processou ${n}`, (e: Error) => e.message);
+            const blocked = await processPayroll(a, s2.nextPayrollAt).then((n) => `processou ${n}`, (e: Error) => e.message);
             const paidAfter = await a.dreemyeconomy_ledger.count({ where: { kind: "salary" } });
             const closing = await closeSeason(a, "staff", season.uuid).then(() => "fechou", (e: Error) => e.message.slice(0, 80));
             record(
@@ -452,8 +454,8 @@ async function main() {
             // repara a corrupção para seguir
             await a.dreemyeconomy_loans.update({ where: { uuid: loan2.uuid }, data: { returnedAt: new Date() } });
             await a.dreemyeconomy_contracts.updateMany({ where: { discordId: p2, endedAt: null }, data: { endedAt: new Date() } });
-            const unblocked = await processPayroll(a);
-            record("T5.2b", "após remover o registro inconsistente a folha atrasada é recuperada", unblocked >= 1, `folhas processadas=${unblocked}`);
+            const stillBlocked = await processLoans(a);
+            record("T5.2b", "após o reparo nenhum empréstimo fica pendente", stillBlocked.length === 0, `pendentes=${stillBlocked.length}`);
             const closes = await Promise.allSettled([closeSeason(a, "staff", season.uuid), closeSeason(b, "staff", season.uuid)]);
             const closedCount = await a.dreemyeconomy_ledger.count({ where: { kind: "season.close" } });
             const openAnnual = await a.dreemyeconomy_contracts.count({ where: { endedAt: null } });
