@@ -17,7 +17,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
-| A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
+| A-06 Empréstimo inconsistente | Feito e validado em PostgreSQL real (`economy.ts`: 24 verificações, 0 falha; T5.2 e T5.2b passam) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 | A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 | A-10 Cargo de nacionalidade pendente | Feito e validado em PostgreSQL real | `41da702` | Nova tentativa automática com espera crescente em `src/rp/nationality.ts` |
 | A-19 Mensagem técnica ao usuário | Feito | `1ad9fd2` | `userErrorText` em `src/functions/userError.ts`, usado nos nove pontos que repassavam a mensagem crua |
@@ -28,7 +28,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
-5. **Integração:** branch integrada à `main` em 12/11/2026 (fast-forward, sem conflito). O reprodutor da folha (`economy.ts`, commit `0bfbb35`) foi ajustado e a nova execução em PostgreSQL real não tinha terminado no momento da integração; A-06 segue com essa validação pendente.
+5. **Integração:** branch integrada à `main` em 12/11/2026 (fast-forward, sem conflito). O reprodutor da folha (`economy.ts`, commit `0bfbb35`) rodou em PostgreSQL real depois da integração: 24 verificações, 0 falha, com o A-06 confirmado (a folha paga os demais contratos e nenhum empréstimo fica pendente). O T6.1 mostra um deadlock (reset × aceite × respec) que a rodada tolera; é o tema dos achados A-07/A-08.
 6. **Demais achados:** itens 10 e 11 de `prioridades.md` (overview fora da thread principal; copa e grupos em PostgreSQL real) e os de severidade baixa (A-07, A-08, A-12, A-13, A-14).
 6. **Outras imagens ainda com `toBuffer` síncrono:** `src/ui/competitionTable.ts:170` e `src/ui/overviewRenderer.ts:290`. Não foram apontadas como gargalo pela auditoria e não foram alteradas; a troca por `canvas.encode` é direta se a medição pedir.
 
