@@ -13,7 +13,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | Achado | Situação | Commit | O que foi feito |
 | --- | --- | --- | --- |
 | A-03 Memória | Feito no repositório | `ab76909` | `squarecloud.app` com `MEMORY=1024` |
-| A-02 Fila de avisos | Feito; validado em PostgreSQL real, exceto D1.2 | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
+| A-02 Fila de avisos | Feito e validado em PostgreSQL real (`delivery.ts` 8 de 8; D1.2 reescrito em `bc64b46`) | `39f2142` | Contador de tentativas, espera crescente e descarte em `src/competitions/outbox.ts` |
 | A-01 Blacklist | Feito e validado em PostgreSQL real | `014bd51` | Tabela `dreemysecurity_blacklist` por Discord ID |
 | A-05 Pôster da rodada | Feito, falta o novo ensaio de carga | `4f71fe6` | Cache, fila de renderização e codificação fora do event loop em `src/ui/roundPoster.ts` |
 | A-04 Redis fora do ar | Feito; falta ensaio com Redis real | `fd89bf3` | Limites de tempo, disjuntor e queda imediata para memória em `src/security/rateLimit.redis.ts` |
@@ -21,11 +21,15 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 | A-10 Cargo de nacionalidade pendente | Feito e validado em PostgreSQL real | `41da702` | Nova tentativa automática com espera crescente em `src/rp/nationality.ts` |
 | A-19 Mensagem técnica ao usuário | Feito | `1ad9fd2` | `userErrorText` em `src/functions/userError.ts`, usado nos nove pontos que repassavam a mensagem crua |
+| A-07, A-08 Deadlock e conflito de escrita | Feito (`1ddd6dd`); validação em PostgreSQL real abaixo | `1ddd6dd` | `financialTransaction` repete até 6 vezes P2034, P2002 e deadlock 40P01, com espera aleatória de até 400 ms |
+| A-14 Encerramento limpo | Feito | `573eac1` | `src/shutdown.ts`: SIGTERM/SIGINT fecham Discord, Redis e banco, cada etapa com limite de 3 s e saída forçada em 5 s |
+| A-12 Higiene do repositório | Feito | `4749d85` | Saída acidental do npm e o zip de atualização saíram do versionamento; `REDIS_URL` no `.env.example` |
+| A-13 Alertas do `npm audit` | Feito | `a2b1dbd` | discord.js 14.28.1 e undici 6.29.1; `npm audit --omit=dev` sem alerta |
 
 ## O que ainda falta
 
 1. **Novo ensaio de carga (próximo passo):** repetir o ensaio de 15 minutos com o pôster no perfil, a 22 e a 32 usuários. Sem isso, o limite de 22 usuários continua sendo estimativa (`capacidade.md`). Os scripts estão em `evidencias/scripts-audit-beta.tar.gz`.
-2. **D1.2 de `delivery.ts`:** o script espera reenvio imediato depois de uma falha entre envio e confirmação. Com a espera crescente do A-02 o reenvio fica agendado; falta reescrever o caso para aguardar o prazo e conferir o mesmo nonce.
+2. ~~**D1.2 de `delivery.ts`**~~ reescrito: confere que o reenvio fica agendado, que não acontece antes do prazo e que depois dele repete o mesmo nonce. `delivery.ts`: 8 de 8 em PostgreSQL real.
 3. **Ativação em produção**, na ordem: `npm run prisma:push` → `npm run build` → reiniciar. Não exige `npm run deploy`. Conferir no painel do host que a instância usa 1 GB.
 4. **Conferência visual no Discord** do pôster da rodada, que passou de PNG para JPEG.
 5. **Integração:** branch integrada à `main` em 12/11/2026 (fast-forward, sem conflito). O reprodutor da folha (`economy.ts`, commit `0bfbb35`) rodou em PostgreSQL real depois da integração: 24 verificações, 0 falha, com o A-06 confirmado (a folha paga os demais contratos e nenhum empréstimo fica pendente). O T6.1 mostra um deadlock (reset × aceite × respec) que a rodada tolera; é o tema dos achados A-07/A-08.
@@ -114,6 +118,34 @@ Limites conhecidos:
 - Aplicado em: `clubService` (todas as ações do `/clube`), `clubeCommand`, `clubOfferFlow`, `actorSelection`, `narrationUi`, `overviewUi`, `rollFlow` (mensagem pública), `adminFlow` e `competitionError`.
 - Os dois pontos que já filtravam por `"code" in error` deixavam passar o erro do Prisma sem código (o deadlock 40P01) e o `TypeError`; agora usam a mesma regra.
 - Regra para código novo: resposta ao jogador montada a partir de um `catch` passa por `userErrorText`; nunca `error.message` direto.
+
+## A-07 e A-08: repetição da transação
+
+- `isRetryableTransactionError` reconhece P2034 (serialização), P2002 (chave única disputada) e o deadlock 40P01, que o Prisma entrega como `PrismaClientUnknownRequestError` sem código, ou como P2010 com 40P01 em `meta`. Erro de regra e P2028 (sem conexão livre no pool) não são repetidos.
+- Até 6 tentativas (antes 4), com espera aleatória de 1 ms até um teto que dobra a cada tentativa (25, 50, 100, 200, 400 ms). Quem colidiu não volta junto.
+- `economyManager` usa o mesmo reconhecimento para devolver `conflict` só depois de esgotar as tentativas.
+- Custo: nenhuma espera no caminho feliz; no pior caso, cerca de 0,8 s a mais antes do erro. Não há efeito Discord dentro da transação, então repetir é seguro.
+- Testes: `tests/transaction-retry.test.ts`.
+
+## A-14: encerramento limpo
+
+- `installShutdown` (`src/shutdown.ts`) ouve SIGTERM e SIGINT uma vez, fecha o cliente Discord, a conexão Redis (`closeRateLimitRedis`) e o pool do Prisma, nessa ordem. Cada etapa tem limite de 3 s, uma etapa que falha não impede as seguintes e a saída é forçada em 5 s.
+- Transação cortada é desfeita pelo próprio PostgreSQL. Avisos e jobs em `processing` são recuperados no ciclo seguinte pelo worker.
+- Testes: `tests/shutdown.test.ts`.
+
+## A-12 e A-13
+
+- Saíram do versionamento (os arquivos continuam no disco): `dreemycards@5.0.0` e `tsx` (saída de `npm` sem aspas, vazios) e `updates/*.zip`, agora no `.gitignore`. `bot.log` já era ignorado. Os logs de `docs/auditoria-beta/evidencias/` são evidência e ficam.
+- `.env.example` documenta `REDIS_URL` e não cita mais `/reloadplayers`.
+- `npm audit --omit=dev`: 0 alertas. O discord.js passou de 14.27.0 para 14.28.1 e o `undici` de 6.29.0 para 6.29.1, que o intervalo `^6.27.0` do discord.js aceita. Sem mudança de API usada pelo bot; suíte e build verdes.
+
+## Item 11: copa e grupos em PostgreSQL real
+
+`scripts/audit-beta/competitions.ts` (commit `185d6ab`) conduz pelo assistente da staff uma copa de 8 clubes (ida e volta) e uma edição grupos→copa, até o campeão. Resultado em Neon (schema isolado): **8 de 8**. Copa com 14 jogos concluídos e final em dois jogos; 12 jogos de grupo, 4 clubes no mata-mata, classificação coerente (3V+1E), encerramento em `closed`, nenhum jogo `live` nem aviso em `processing` ao final.
+
+## A-07 e A-08: validação em PostgreSQL real
+
+`economy.ts` no Neon remoto: T1.1 a T2.2 passaram (7 de 7). Em T1.2 (30 débitos simultâneos de R$ 1.000 sobre R$ 10.000) concluíram 9 dos 10 possíveis; os erros restantes foram conflito de escrita e "Unable to start a transaction in the given time" (pool de 5 conexões sobre latência remota). O saldo e a reconciliação ficaram corretos. A execução foi cortada pelo limite de 580 s antes de T6.1 (reset em 20 rodadas); esse caso não está validado aqui e fica registrado como pendente.
 
 ## Mudanças de schema desta branch
 
