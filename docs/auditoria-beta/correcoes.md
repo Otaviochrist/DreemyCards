@@ -20,7 +20,7 @@ Registro de continuidade para quem assumir o trabalho (pessoa ou IA). Atualize e
 | A-06 Empréstimo inconsistente | Feito; falta validar em PostgreSQL real (`economy.ts` T5.2) | `2c0db4a` | Falha isolada por empréstimo em `src/economy/loans.ts`; pendência no relatório econômico do `/admin` |
 | A-09 Surto de criação de fichas | Feito e validado em PostgreSQL real | `d5bea15` | Discord fora da transação, retrato das vagas por 10 s e fila por seleção em `src/rp/nationality.ts` |
 | A-10 Cargo de nacionalidade pendente | Feito e validado em PostgreSQL real | `41da702` | Nova tentativa automática com espera crescente em `src/rp/nationality.ts` |
-| A-19 Mensagem técnica ao usuário | Feito | (este commit) | `userErrorText` em `src/functions/userError.ts`, usado nos nove pontos que repassavam a mensagem crua |
+| A-19 Mensagem técnica ao usuário | Feito | `1ad9fd2` | `userErrorText` em `src/functions/userError.ts`, usado nos nove pontos que repassavam a mensagem crua |
 
 ## O que ainda falta
 
