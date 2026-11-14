@@ -1,0 +1,44 @@
+{
+  "node": "v24.13.0",
+  "platform": "win32",
+  "measuredAt": "2026-11-13T23:17:59.678Z",
+  "caveat": "Windows, CPU sem limite; sem banco, rede e Discord. Mede apenas renderização de tabela, não capacidade de usuários.",
+  "measurements": [
+    {
+      "concurrency": 1,
+      "preseason": false,
+      "elapsedMs": 99,
+      "maxHeartbeatDelayMs": 89,
+      "p99HeartbeatDelayMs": 89,
+      "rssAfterMb": 133,
+      "bytes": [
+        319467
+      ]
+    },
+    {
+      "concurrency": 1,
+      "preseason": true,
+      "elapsedMs": 273,
+      "maxHeartbeatDelayMs": 284,
+      "p99HeartbeatDelayMs": 284,
+      "rssAfterMb": 134,
+      "bytes": [
+        640017
+      ]
+    },
+    {
+      "concurrency": 4,
+      "preseason": true,
+      "elapsedMs": 1012,
+      "maxHeartbeatDelayMs": 1008,
+      "p99HeartbeatDelayMs": 1008,
+      "rssAfterMb": 137,
+      "bytes": [
+        640017,
+        640017,
+        639957,
+        639957
+      ]
+    }
+  ]
+}

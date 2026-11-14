@@ -1,73 +1,31 @@
 import {
     ActionRowBuilder,
-    AttachmentBuilder,
     ButtonBuilder,
     ButtonInteraction,
     ButtonStyle,
     ChatInputCommandInteraction,
-    EmbedBuilder,
     MessageFlags,
     StringSelectMenuBuilder,
     StringSelectMenuInteraction,
 } from "discord.js";
-import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { randomUUID } from "node:crypto";
 import DreemyClient from "../../client";
 import Command from "../../controllers/commandStructure";
 import { RARITY_LABEL } from "../../config/economy";
 import { collectButtons, collectSelect } from "../../controllers/collectorController";
-import {
-    POSITIONS,
-    POSITION_NAMES,
-    VAGA_VAZIA,
-    getSlot,
-    isFilled,
-    lineupEntries,
-    lineupHasPlayer,
-    normalizeLineup,
-    refreshLineup,
-    setSlot,
-    slotCandidates,
-    totalSkill,
-    type Jogadores,
-    type PositionDef,
-} from "../../controllers/formationController";
+import { POSITIONS, POSITION_NAMES, getSlot, isFilled, slotCandidates, type PositionDef } from "../../controllers/formationController";
 import { listMatchesForUser, recordForUser } from "../../controllers/matchHistory";
-import { displayName, lineupValue, ownedPlayers } from "../../controllers/playersManager";
 import { pageOf } from "../../functions/pagination";
 import { resetCooldown } from "../../security/rateLimit";
-import { renderLineup } from "../../ui/lineupImage";
-import { COLORS, EMOJI, MESSAGES, brandFooter, denyText, formatMoney, replyError } from "../../ui/theme";
+import { changeLineup, loadLineup } from "../../services/lineupService";
+import { teamEmbed, teamImage } from "../../ui/teamPanel";
+import { MESSAGES, denyText, replyError } from "../../ui/theme";
 
 /** Limite de opções de um menu de seleção do Discord. */
 const MENU_PAGE_SIZE = 25;
 const EDIT_TIMEOUT_MS = 5 * 60_000;
 
-type Team = { id: string; timeSigla: string; timeName: string };
-type Record3 = { wins: number; draws: number; losses: number };
 type EditState = { mode: "idle" | "add" | "remove"; slot: PositionDef | null; page: number };
-
-function teamEmbed(client: DreemyClient, team: Team, lineup: Jogadores, record: Record3, editable: boolean): EmbedBuilder {
-    const positions = lineupEntries(lineup)
-        .map(({ def, slot }) => `${EMOJI.arrow} ${def.label}: **${isFilled(slot) ? displayName(slot.nome) : "`vazio`"}**`)
-        .join("\n");
-    return new EmbedBuilder()
-        .setTitle(`[${team.timeSigla}] ${team.timeName}`)
-        .setColor(COLORS.neutral)
-        .setDescription(positions)
-        .addFields(
-            { name: "Habilidade total", value: `\`${totalSkill(lineup)}\``, inline: true },
-            { name: "Valor total", value: `\`${formatMoney(lineupValue(lineup))}\``, inline: true },
-            { name: "Recorde (50 jogos)", value: `\`${record.wins}V ${record.draws}E ${record.losses}D\``, inline: true },
-        )
-        .setImage("attachment://time.png")
-        .setFooter(brandFooter(client, editable ? "Use os botões para trocar jogadores" : undefined));
-}
-
-async function teamImage(team: Team, lineup: Jogadores): Promise<AttachmentBuilder> {
-    const buffer = await renderLineup(lineup, `[${team.timeSigla}] ${team.timeName}`, totalSkill(lineup));
-    return new AttachmentBuilder(buffer, { name: "time.png" });
-}
 
 export default class extends Command {
     constructor() {
@@ -83,14 +41,14 @@ export default class extends Command {
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const target = interaction.options.getUser("usuario") ?? interaction.user;
         const isSelf = target.id === interaction.user.id;
-        const user = await client.prisma.dreemycards_users.findUnique({ where: { id: target.id } });
-        if (!user) {
+        if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
+        const loaded = await loadLineup(client.prisma, client.catalog, target.id);
+        if (!loaded) {
             resetCooldown("time", interaction.user.id);
             return replyError(interaction, isSelf ? MESSAGES.notRegistered : MESSAGES.targetNotRegistered);
         }
-        await interaction.deferReply();
-
-        let lineup = refreshLineup(normalizeLineup(user.jogadores), client.catalog);
+        const { user } = loaded;
+        let lineup = loaded.lineup;
         const [image, matches] = await Promise.all([teamImage(user, lineup), listMatchesForUser(client, user.id, 50)]);
         const record = recordForUser(matches, user.id);
 
@@ -108,7 +66,7 @@ export default class extends Command {
             playerMenu: randomUUID(),
         };
         const state: EditState = { mode: "idle", slot: null, page: 0 };
-        let owned = ownedPlayers(client.catalog, user.elenco);
+        let owned = loaded.owned;
 
         const components = () => {
             const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -203,30 +161,21 @@ export default class extends Command {
         const notice = (component: ButtonInteraction | StringSelectMenuInteraction, message: string) =>
             component.followUp({ content: denyText(message), flags: MessageFlags.Ephemeral });
 
-        /**
-         * Relê o usuário antes de gravar: a escalação ou o elenco podem ter mudado
-         * por outro comando (venda, /position) enquanto a mensagem estava aberta.
-         */
+        /** O serviço revalida a posse e grava atomicamente, mesmo com o painel antigo aberto. */
         const applyChange = async (
             component: ButtonInteraction | StringSelectMenuInteraction,
             def: PositionDef,
             playerId: string | null,
         ) => {
-            const fresh = await client.prisma.dreemycards_users.findUnique({ where: { id: user.id } });
-            if (!fresh) return notice(component, MESSAGES.notRegistered);
-            let next = refreshLineup(normalizeLineup(fresh.jogadores), client.catalog);
-            owned = ownedPlayers(client.catalog, fresh.elenco);
-            if (playerId) {
-                const player = client.catalog.byId.get(playerId);
-                if (!player || !fresh.elenco.includes(playerId)) return notice(component, "Este jogador não está mais no seu elenco.");
-                if (player.pos !== def.pos) return notice(component, `${player.nome} não joga como ${POSITION_NAMES[def.pos]}.`);
-                if (lineupHasPlayer(next, playerId)) return notice(component, `${player.nome} já está escalado.`);
-                next = setSlot(next, def, player);
-            } else {
-                next = setSlot(next, def, VAGA_VAZIA);
-            }
-            await client.prisma.dreemycards_users.update({ where: { id: user.id }, data: { jogadores: next as InputJsonValue } });
-            lineup = next;
+            const result = await changeLineup(
+                client.prisma,
+                client.catalog,
+                user.id,
+                playerId ? { mode: "set", position: def.choice, player: playerId } : { mode: "reset", position: def.choice },
+            );
+            if (!result.ok) return notice(component, result.error);
+            owned = result.owned;
+            lineup = result.lineup;
             resetState();
             await component.editReply({
                 embeds: [teamEmbed(client, user, lineup, record, true)],

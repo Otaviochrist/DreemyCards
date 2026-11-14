@@ -1,21 +1,13 @@
-import {
-    ButtonInteraction,
-    Collection,
-    ComponentType,
-    Message,
-    MessageFlags,
-    StringSelectMenuInteraction,
-    UserSelectMenuInteraction,
-} from "discord.js";
+import { ComponentType, Message, MessageFlags, type MappedInteractionTypes, type ReadonlyCollection } from "discord.js";
 import type DreemyClient from "../client";
 import { isUserBlacklisted } from "../security/authorization";
 import { MESSAGES, denyText } from "../ui/theme";
 
-type ComponentInteraction = ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction;
+type CollectType = ComponentType.Button | ComponentType.StringSelect | ComponentType.UserSelect;
 
 export type CollectorHandle = { stop: (reason?: string) => void };
 
-type CollectOptions<T extends ComponentInteraction> = {
+type CollectOptions<K extends CollectType> = {
     client: DreemyClient;
     message: Message;
     /** Quem pode usar os componentes. Outros usuários recebem um aviso privado. */
@@ -27,14 +19,11 @@ type CollectOptions<T extends ComponentInteraction> = {
     multiple?: boolean;
     /** Se true, não chama deferUpdate (ex.: abrir modal). */
     skipDefer?: boolean;
-    onCollect: (interaction: T, handle: CollectorHandle) => Promise<unknown>;
-    onEnd?: (collected: Collection<string, T>, reason: string) => Promise<unknown> | unknown;
+    onCollect: (interaction: MappedInteractionTypes[K], handle: CollectorHandle) => Promise<unknown>;
+    onEnd?: (collected: ReadonlyCollection<string, MappedInteractionTypes[K]>, reason: string) => Promise<unknown> | unknown;
 };
 
-function collect<T extends ComponentInteraction>(
-    componentType: ComponentType.Button | ComponentType.StringSelect | ComponentType.UserSelect,
-    options: CollectOptions<T>,
-): CollectorHandle {
+function collect<K extends CollectType>(componentType: K, options: CollectOptions<K>): CollectorHandle {
     const collector = options.message.createMessageComponentCollector({
         componentType,
         time: options.time ?? 60_000,
@@ -43,15 +32,14 @@ function collect<T extends ComponentInteraction>(
     const handle: CollectorHandle = { stop: (reason) => collector.stop(reason) };
     let busy = false;
 
-    const context = (interaction: T) => ({
+    const context = (interaction: MappedInteractionTypes[K]) => ({
         customId: interaction.customId,
         userId: interaction.user.id,
         messageId: options.message.id,
         channelId: options.message.channelId,
     });
 
-    collector.on("collect", async (raw) => {
-        const interaction = raw as T;
+    collector.on("collect", async (interaction) => {
         if (!options.allowedUserIds.includes(interaction.user.id)) {
             await interaction
                 .reply({ content: denyText(MESSAGES.notYourButton), flags: MessageFlags.Ephemeral })
@@ -60,19 +48,20 @@ function collect<T extends ComponentInteraction>(
                 );
             return;
         }
+        let acquired = false;
         try {
+            if (!options.skipDefer && !interaction.deferred && !interaction.replied) await interaction.deferUpdate();
             if (await isUserBlacklisted(options.client, interaction.user.id)) {
-                await interaction.reply({ content: denyText(MESSAGES.blacklisted), flags: MessageFlags.Ephemeral });
+                const payload = { content: denyText(MESSAGES.blacklisted), flags: MessageFlags.Ephemeral } as const;
+                if (interaction.deferred || interaction.replied) await interaction.followUp(payload);
+                else await interaction.reply(payload);
                 collector.stop("blacklisted");
                 return;
             }
             // Evita processar dois cliques simultâneos (duplo clique no mesmo botão).
-            if (busy) {
-                if (!options.skipDefer) await interaction.deferUpdate();
-                return;
-            }
+            if (busy) return;
             busy = true;
-            if (!options.skipDefer) await interaction.deferUpdate();
+            acquired = true;
             if (!options.multiple) collector.stop("collected");
             await options.onCollect(interaction, handle);
         } catch (error) {
@@ -87,13 +76,13 @@ function collect<T extends ComponentInteraction>(
                 console.error("[collector] falha ao enviar aviso de erro:", context(interaction), replyFailure);
             }
         } finally {
-            busy = false;
+            if (acquired) busy = false;
         }
     });
 
     collector.on("end", (collected, reason) => {
         if (!options.onEnd) return;
-        void Promise.resolve(options.onEnd(collected as Collection<string, T>, reason)).catch((error: unknown) => {
+        void Promise.resolve(options.onEnd(collected, reason)).catch((error: unknown) => {
             console.error(
                 "[collector] falha no onEnd:",
                 { reason, messageId: options.message.id, channelId: options.message.channelId },
@@ -105,14 +94,14 @@ function collect<T extends ComponentInteraction>(
     return handle;
 }
 
-export function collectButtons(options: CollectOptions<ButtonInteraction>): CollectorHandle {
+export function collectButtons(options: CollectOptions<ComponentType.Button>): CollectorHandle {
     return collect(ComponentType.Button, options);
 }
 
-export function collectSelect(options: CollectOptions<StringSelectMenuInteraction>): CollectorHandle {
+export function collectSelect(options: CollectOptions<ComponentType.StringSelect>): CollectorHandle {
     return collect(ComponentType.StringSelect, options);
 }
 
-export function collectUserSelect(options: CollectOptions<UserSelectMenuInteraction>): CollectorHandle {
+export function collectUserSelect(options: CollectOptions<ComponentType.UserSelect>): CollectorHandle {
     return collect(ComponentType.UserSelect, options);
 }
