@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { STARTER_BALANCE } from "../config/clubEconomy";
+import { replayRandomSequence } from "../functions/randomSequence";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -29,9 +30,10 @@ export function transactionBackoffMs(attempt: number, random: () => number = Mat
 /** Retry apenas conflitos concorrentes; toda operação deve ser atômica e sem efeitos externos. */
 export async function financialTransaction<T>(db: PrismaClient | Tx, operation: (tx: Tx) => Promise<T>, timeoutMs = 20_000): Promise<T> {
     if (!("$transaction" in db)) return operation(db);
+    const runAttempt = replayRandomSequence(() => db.$transaction(operation, { isolationLevel: "Serializable", timeout: timeoutMs }));
     for (let attempt = 0; ; attempt++) {
         try {
-            return await db.$transaction(operation, { isolationLevel: "Serializable", timeout: timeoutMs });
+            return await runAttempt();
         } catch (error) {
             if (attempt < TX_MAX_ATTEMPTS - 1 && isRetryableTransactionError(error)) {
                 await new Promise((resolve) => setTimeout(resolve, transactionBackoffMs(attempt)));
