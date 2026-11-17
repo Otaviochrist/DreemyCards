@@ -115,7 +115,7 @@ export const SHOP_BLOCKED_NAMES: ReadonlySet<string> = new Set(["flaxeey", "tudo
 /** Tempo entre cartas na revelação de packs. */
 export const PACK_REVEAL_DELAY_MS = 5000;
 
-/** Cooldowns anti-spam por usuário (memória do processo). */
+/** Cooldowns anti-spam por usuário. Usa Redis quando REDIS_URL existe; sem ele (ou se falhar), memória do processo. */
 export const COMMAND_COOLDOWNS_MS: Record<string, number> = {
     time: 10_000,
     match: 15_000,
