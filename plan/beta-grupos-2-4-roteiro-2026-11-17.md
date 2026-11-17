@@ -61,7 +61,7 @@ Arquivos: `src/events/interactionCreate.ts` (245 linhas, cuidado com o limite), 
 - `overviewUi.ts`: `handleOverview` passa a confirmar só se ainda não confirmou (`if (!i.deferred && !i.replied) await i.deferUpdate()`). A consulta duplicada à blacklist dentro dele pode sair, porque o router já a faz. Se sair, rodar os testes de overview existentes.
 - Blacklist, erro de consulta e cooldown negados depois da confirmação continuam passando por `safeReplyError`: componente → `followUp` efêmero, sem editar o painel; slash → `editReply` com `MESSAGES.blacklisted`. Erro de consulta: log `console.error(texto, describe(interaction), error)` (o teste exige esse formato de 3 argumentos) e mensagem genérica.
 - Ordem de comando com `ack`: confirmar → blacklist → comando existe → rate limit → `chooseActor` / `announceRpRoll` → `handleExecution`. Conferir que `chooseActor` e `announceRpRoll` devolvem `false` para comandos não RP; **não** declarar `ack` em comando que possa abrir modal ou escolher a visibilidade por subcomando.
-- Se `interactionCreate.ts` passar de 300 linhas, extrair a política de confirmação para um módulo próprio (ex.: `src/events/interactionAck.ts`) e registrar no mapa de arquivos de `docs/topicos/arquitetura.md`.
+- Se `interactionCreate.ts` passar de 300 linhas, extrair a política de confirmação para um módulo próprio (ex.: `src/controllers/interactionAck.ts`) e registrar no mapa de arquivos de `docs/topicos/arquitetura.md`.
 
 Fora deste grupo (registrar como candidatos, **não** implementar): `ack` para `/time`, `/obter`, `/pack`, `/money` e prefixos `rp:roll:`, `competicao:` etc. Cada um precisa de leitura do handler e de conferência ao vivo da visibilidade.
 

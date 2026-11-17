@@ -14,7 +14,7 @@ import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFicha
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
 import { handleAdminButton, handleAdminModal } from "../controllers/adminFlow";
 import { ADMIN_MODAL_PREFIX } from "../controllers/adminUi";
-import { ackComponent, ackSlash } from "./interactionAck";
+import { ackComponent, ackSlash } from "../controllers/interactionAck";
 import { isUserBlacklisted } from "../security/authorization";
 import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, denyText, replyError } from "../ui/theme";

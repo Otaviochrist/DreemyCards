@@ -7,7 +7,7 @@
 
 `validateRuntimeEnvironment()` → handlers de processo (`unhandledRejection` loga; `uncaughtExceptionMonitor` loga sem impedir a saída — o host supervisiona o reinício) → `connect()` (Prisma) → `initializeWallets` → `initializeClubs` → `importLegacyBlacklist` (copia o bloqueio legado para `dreemysecurity_blacklist`, idempotente) → `new DreemyClient({ intents: [Guilds], allowedMentions: { parse: [], repliedUser: false } })` → `cards2client` (catálogo em `client.catalog`) → `loadDiscordEvents("events")` → `loadDiscordCommands("commands")` → `login` → `installShutdown` (SIGTERM/SIGINT: Discord → Redis → banco, 3 s por etapa, saída forçada em 5 s; `shutdown.ts`).
 
-- Eventos e comandos são carregados por varredura de diretório (`.ts` em dev/tsx, `.js` no build); pasta/arquivo com prefixo `_` é ignorado. Não há registro manual. `deploy-commands.ts` faz a mesma varredura (só em `src/commands`).
+- Eventos e comandos são carregados por varredura de diretório (`.ts` em dev/tsx, `.js` no build); pasta/arquivo com prefixo `_` é ignorado. Não há registro manual. **Cuidado:** todo arquivo em `src/events/` precisa exportar por padrão uma classe de evento com `execute` (o nome do arquivo é o nome do evento); módulo auxiliar ali derruba o boot com "module.default is not a constructor" (aconteceu em 2026-11-17). Utilitários do router ficam em `controllers/`; `tests/events-loader.test.ts` garante a regra. `deploy-commands.ts` faz a mesma varredura (só em `src/commands`).
 - Comando = classe que estende `Command` (`controllers/commandStructure.ts`): `super(nome, descrição, permissões?)`, `buildCommand()`, `handleExecution(client, interaction)`, opcional `handleAutocomplete`; `this.guildOnly()` restringe a servidor.
 - Intents: só `Guilds`. Nacionalidade consulta membros pela API REST (exige Server Members Intent no Portal, sem mudar os intents do cliente).
 
@@ -30,7 +30,7 @@ Todos usam `setInterval(...).unref()`; são idempotentes e recuperam estado apó
 Único ponto de entrada. Ordem: autocomplete → slash (confirmação se o comando declara `ack` → blacklist → cooldown → `handleExecution`) → componentes/modais (`routeComponent`).
 
 - `routeComponent` só roteia customIds com prefixo `rp:`, `admin:`, `street:`, `competition:`, `competicao:`, `register:`, `ficha:look`, `money:look`, `clube:contrato:`. Outros IDs pertencem a collectors locais (que têm guarda própria — **não** responder a eles no router).
-- Confirmação antecipada por adesão (`events/interactionAck.ts`): slash cujo `Command` declara `ack` recebe `deferReply` antes da blacklist; botões com prefixo adiável (hoje só `rp:overview:`) recebem `deferUpdate` após o filtro `routed`. Modais e `register:open` não são confirmados no router.
+- Confirmação antecipada por adesão (`controllers/interactionAck.ts`): slash cujo `Command` declara `ack` recebe `deferReply` antes da blacklist; botões com prefixo adiável (hoje só `rp:overview:`) recebem `deferUpdate` após o filtro `routed`. Modais e `register:open` não são confirmados no router.
 - Blacklist é verificada nos componentes roteados (inclusive modais). Todo o roteamento está em um único `try/catch` → `safeReplyError` (followUp efêmero se já respondeu; não sobrescreve painel público). Handler pode lançar; o router registra com `describe()`.
 
 | Prefixo / ID | Handler |
@@ -103,7 +103,7 @@ Prefixos: `dreemycards_*` = cartas/legado · `dreemyeconomy_*` = carteiras/finan
 
 ## Testes relacionados
 
-`tests/interaction-resilience.test.ts`, `json-readers.test.ts`, `security.test.ts`, `rate-limit-atomic.test.ts`, `deploy-environment.test.ts`, `remote-image*.test.ts`, `rp-mentions.test.ts`, `blacklist.test.ts`, `shutdown.test.ts`, `transaction-retry.test.ts`, `user-error.test.ts`. O Jest roda `tests/` e `src/_tests/` (ver [confiabilidade.md](confiabilidade.md)).
+`tests/interaction-resilience.test.ts`, `json-readers.test.ts`, `events-loader.test.ts`, `security.test.ts`, `rate-limit-atomic.test.ts`, `deploy-environment.test.ts`, `remote-image*.test.ts`, `rp-mentions.test.ts`, `blacklist.test.ts`, `shutdown.test.ts`, `transaction-retry.test.ts`, `user-error.test.ts`. O Jest roda `tests/` e `src/_tests/` (ver [confiabilidade.md](confiabilidade.md)).
 
 ## Registro datado (regras e decisões)
 

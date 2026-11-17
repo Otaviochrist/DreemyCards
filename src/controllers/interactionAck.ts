@@ -1,5 +1,5 @@
 import { ButtonInteraction, ChatInputCommandInteraction, Interaction, MessageFlags } from "discord.js";
-import type Command from "../controllers/commandStructure";
+import type Command from "./commandStructure";
 import { OVERVIEW_PREFIX } from "../rp/overviewUi";
 
 /** Prefixos de botão que o router confirma com `deferUpdate` antes de qualquer consulta (opt-in, A05). */
