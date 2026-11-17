@@ -74,13 +74,14 @@ export async function goalPayload(state: MatchState, event: MatchEvent, referenc
         ...(event.assistId ? [`> *🎯 Assistência: ${player(event.assistId)}*`] : []),
     ].join("\n");
     const color = parseInt(colors[event.side].slice(1), 16);
+    const hero = await canvas.encode("png");
     return {
         embeds: [
             new EmbedBuilder().setColor(color).setImage(`attachment://${heroName}`),
             new EmbedBuilder().setColor(color).setDescription(description).setImage("attachment://gol.png"),
         ],
         files: [
-            new AttachmentBuilder(canvas.toBuffer("image/png"), { name: heroName }),
+            new AttachmentBuilder(hero, { name: heroName }),
             new AttachmentBuilder(path.resolve(__dirname, "../../assets/action-banners/gol.png"), { name: "gol.png" }),
         ],
         allowedMentions: { parse: [] as never[] },

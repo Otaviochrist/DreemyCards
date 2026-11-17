@@ -1,3 +1,4 @@
+import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { Collection } from "discord.js";
 import type DreemyClient from "../src/client";
 import { recordAction } from "../src/rp/matchOverview";
@@ -160,4 +161,55 @@ it("publishes queued goals in order with a distinct delivery key for each goal",
     expect(h.send).toHaveBeenCalledTimes(2);
     const calls = h.send.mock.calls as unknown as [{ nonce: string }][];
     expect(calls[0][0].nonce).not.toBe(calls[1][0].nonce);
+});
+
+/** Métodos do canvas ficam no protótipo nativo; espiar ali alcança o canvas criado dentro de `goalPayload`. */
+const canvasPrototype: Canvas = Object.getPrototypeOf(createCanvas(1, 1));
+
+it("attaches the score hero as a 1200x220 PNG named after the goal reference", async () => {
+    const state = scored();
+    const payload = await goalPayload(state, state.overview!.events[0], "ref");
+    expect(payload.files).toHaveLength(2);
+    expect(payload.files[0].name).toBe(goalAttachmentName("ref"));
+    expect(payload.files[1].name).toBe("gol.png");
+    const hero = payload.files[0].attachment;
+    if (!Buffer.isBuffer(hero)) throw new Error("A imagem do placar do gol deveria ser um Buffer.");
+    expect(hero.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    const image = await loadImage(hero);
+    expect([image.width, image.height]).toEqual([1200, 220]);
+});
+it("encodes the score hero asynchronously and never with the synchronous toBuffer", async () => {
+    const state = scored();
+    const toBuffer = jest.spyOn(canvasPrototype, "toBuffer"),
+        encode = jest.spyOn(canvasPrototype, "encode");
+    try {
+        await goalPayload(state, state.overview!.events[0], "ref");
+        expect(toBuffer).not.toHaveBeenCalled();
+        expect(encode).toHaveBeenCalledTimes(1);
+        expect(encode).toHaveBeenCalledWith("png");
+    } finally {
+        toBuffer.mockRestore();
+        encode.mockRestore();
+    }
+});
+it("keeps the goal queued when encoding the score hero fails and delivers it on the next attempt", async () => {
+    const h = harness(),
+        log = jest.spyOn(console, "error").mockImplementation(() => undefined),
+        encode = jest.spyOn(canvasPrototype, "encode").mockRejectedValueOnce(new Error("encode falhou"));
+    try {
+        expect(await publishGoal(h.client, "street", "m")).toBe(false);
+        expect(h.send).not.toHaveBeenCalled();
+        const note = h.current().state.overview!.events[0].goalNotification!;
+        expect(note).toMatchObject({ status: "pending", attempts: 1, error: "encode falhou" });
+        expect(note.claim).toBeUndefined();
+        expect(note.messageId).toBeUndefined();
+        expect(h.current().state.overview!.goalNotificationsPending).toBe(true);
+        note.nextAt = 0;
+        expect(await publishGoal(h.client, "street", "m")).toBe(true);
+        expect(h.send).toHaveBeenCalledTimes(1);
+        expect(h.current().state.overview!.events[0].goalNotification).toMatchObject({ status: "sent", messageId: "celebration" });
+    } finally {
+        encode.mockRestore();
+        log.mockRestore();
+    }
 });

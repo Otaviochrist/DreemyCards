@@ -62,7 +62,7 @@ Numeração própria (A01, A02, A22, R01…R12), de outra rodada de auditoria (`
 
 ## Pendências de confiabilidade
 
-- `canvas.toBuffer` síncrono ainda em `src/ui/competitionTable.ts` e `src/rp/goalUi.ts`; a regra do AGENTS.md proíbe — a troca por `canvas.encode` é direta (o `overviewRenderer.ts` já foi migrado).
+- `canvas.toBuffer` síncrono ainda em `src/ui/competitionTable.ts`; a regra do AGENTS.md proíbe. A troca entra no Grupo 3 do pacote cirúrgico, junto com fila e cache (`overviewRenderer.ts` e `rp/goalUi.ts` já usam `canvas.encode`).
 - Conferência visual do pôster no Discord (passou de PNG para JPEG); ensaio com Redis real; novo ensaio de carga.
 
 ## Dívida conhecida em relação às regras (retrato de 2026-11-16)
@@ -72,7 +72,7 @@ As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-
 - **Arquivos com mais de 300 linhas em `src/`**: 21, os maiores `controllers/competitionWizard.ts` (935), `commands/rp/fichaCommand.ts` (821), `competitions/service.ts` (784), `rp/engine.ts` (727), `economy/clubs.ts` (727). Regra: dividir o módulo **antes** de acrescentar a ele.
 - **Casts**: 27 `as unknown as` em `src/` (a maioria escrevendo JSON no Prisma; 41 usos de `InputJsonValue`). Zero `any` explícito. Para escrita de JSON use o helper `json()` de `competitions/config.ts` (um único cast auditado) em vez de novo cast inline; para **leitura** use os leitores de `competitions/json.ts` e `rp/stateJson.ts`.
 - **Handlers com Prisma direto**: comandos fora de ficha, clube e campeonato-admin ainda consultam o Prisma (ex.: partes de `/pack`, `/shop`, `/match`, `/obter`); novos fluxos devem ir para `services/`.
-- **`toBuffer` síncrono**: `competitions/../ui/competitionTable.ts` e `rp/goalUi.ts`.
+- **`toBuffer` síncrono**: só `ui/competitionTable.ts` (Grupo 3 do pacote cirúrgico). `rp/goalUi.ts` foi migrado em 2026-11-16.
 
 ## Docs relacionados
 
@@ -87,3 +87,4 @@ As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-
 - 2026-11-12: auditoria beta; correções A-03, A-02, A-01, A-05, A-04, A-06, A-09, A-10, A-19, A-07/A-08, A-14, A-12, A-13 (branch `fix/beta-blockers`, integrada à `main`).
 - 2026-11-13: overview fora do event loop (item 10); copa e grupos validados em PostgreSQL real (item 11); ensaio de 15 min a 22 e 32 usuários; regras unificadas (AGENTS.md/CLAUDE.md/Cursor); pacote cirúrgico grupo 1.
 - 2026-11-15: lockfile completo (`@emnapi/core`, `@emnapi/runtime`) para instalação limpa.
+- 2026-11-16: imagem do placar do gol (`rp/goalUi.ts`) codificada com `canvas.encode("png")` em vez de `toBuffer` síncrono (item 4.1 de `plan/divida-regras-engenharia-2026-11-16.md`). Sem fila nem cache novos: a fila de comemorações (`rp/goalPublisher.ts`) já publica um gol por vez e cada imagem é única e enviada uma vez. Se a codificação falhar, nada é enviado, o gol continua pendente e a tentativa seguinte entrega (`tests/goal-celebration.test.ts`). Ativação: build → reiniciar; não implantado; aparência no Discord não conferida ao vivo.

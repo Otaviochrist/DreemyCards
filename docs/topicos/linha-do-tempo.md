@@ -19,5 +19,6 @@
 | 2026-11-13 | Overview fora do event loop; copa e grupos validados em PostgreSQL real; **regras de engenharia unificadas** (AGENTS.md, CLAUDE.md, Cursor); pacote cirúrgico grupo 1 (A01 `lineupService`, A02 collector, A22 `randomSequence`) | [confiabilidade](confiabilidade.md) |
 | 2026-11-15 | Lockfile completo (`@emnapi/*`) para instalação limpa | [ambiente-deploy](ambiente-deploy.md) |
 | 2026-11-16 | Documentação reorganizada: AGENTS.md = regras de engenharia + índice de tópicos em `docs/topicos/`; `npm run docs:check` (verificador) no `check` e no CI; novo tópico `confiabilidade`; `CLAUDE.md` passa a importar o AGENTS.md; `format:check` do CI corrigido (`shutdown.ts`, `transaction-retry.test.ts`); decisões sobre a dívida registradas em `plan/divida-regras-engenharia-2026-11-16.md` | [confiabilidade](confiabilidade.md) |
+| 2026-11-16 | Imagem do placar do gol codificada de forma assíncrona (`rp/goalUi.ts`, item 4.1 da dívida); `toBuffer` resta só em `ui/competitionTable.ts` | [confiabilidade](confiabilidade.md) |
 
 Contagens de testes por data (referência histórica): 408/43 suítes (auditoria inicial) → 501/53 (30/10) → 672/66 (09/11) → 741/71 (12/11) → 749/73 (13/11, antes do pacote cirúrgico) → 764/76 (13/11, após o grupo 1). Para o número atual rode `npm run check`.

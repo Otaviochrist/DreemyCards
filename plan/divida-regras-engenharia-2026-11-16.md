@@ -46,13 +46,13 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 
 **Atenção à sobreposição:** o `plan/beta-cirurgico-2026-11-13.md` já tem a ordem aprovada pelo dono (Grupo 2 → 3 → 4). O **Grupo 3** inclui a codificação assíncrona da tabela (`competitionTable.ts`) com fila/cache e a divisão de `fichaCommand.ts`/`sheetUi.ts`. Os itens abaixo que tocam nisso entram **dentro** do pacote, não em paralelo.
 
-### 4.1 `toBuffer` em `src/rp/goalUi.ts` — importância média-alta, esforço S, fora do pacote
+### 4.1 `toBuffer` em `src/rp/goalUi.ts` — **feito em 2026-11-16**
 
-- Onde: `goalUi.ts:83`, `new AttachmentBuilder(canvas.toBuffer("image/png"), …)` dentro de `goalPayload`, que já é aguardado em `rp/goalPublisher.ts:73`.
-- Mudança: `const hero = await canvas.encode("png")` antes de montar o payload. Sem mudar assinatura pública, schema ou slash command.
-- Red: em `tests/goal-celebration.test.ts`, teste que falha se `toBuffer` for chamado e passa com `encode` (espiar o canvas), além de manter as asserções atuais do payload.
-- Erro/cancelamento: se `encode` rejeitar, o `publishGoal` já trata falha de entrega pela fila; confirmar no teste que o gol continua na fila e não é marcado como publicado.
-- Aceite: `npm run check` verde; nenhuma ocorrência de `toBuffer(` em `src/rp/`.
+- Mudança: `goalPayload` codifica a imagem do placar com `await canvas.encode("png")`. Sem mudar assinatura pública, schema ou slash command.
+- Especificação e testes Red aprovados pelo dono antes da implementação. Testes em `tests/goal-celebration.test.ts`: a imagem continua um PNG 1200×220 com o nome da referência do gol; `encode("png")` é chamado e `toBuffer` não; falha na codificação mantém o gol pendente, sem envio, e a tentativa seguinte entrega.
+- Sem fila nem cache novos: a fila de comemorações já publica um gol por vez e cada imagem é única.
+- Aceite conferido: `npm run check` verde; nenhuma ocorrência de `toBuffer(` em `src/rp/`.
+- Não validado: aparência da imagem no Discord ao vivo. Ativação: build → reiniciar.
 
 ### 4.2 `toBuffer` em `src/ui/competitionTable.ts` — **dentro do Grupo 3 do pacote**
 
@@ -92,7 +92,7 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 2. **`CLAUDE.md`**: fica como import (`@AGENTS.md`). Motivo: uma única fonte; cópia diverge. O `docs:check` falha se o import sumir.
 3. **`competitionTable.ts`**: esperar o Grupo 3 do pacote cirúrgico; não antecipar.
 4. **Alcance das regras de engenharia**: valem para código **novo e alterado**. Código antigo é ajustado quando for tocado (dividir o arquivo antes de acrescentar a ele); não há refatoração em massa.
-5. **Ordem de execução**: 4.1 (`goalUi.ts`) e 4.3 (higiene) primeiro, por serem independentes; depois Grupo 2 → 3 → 4 do pacote; 4.4 (helper de JSON) quando não houver branch paralela mexendo nos mesmos arquivos.
+5. **Ordem de execução**: 4.1 (`goalUi.ts`, feito) e 4.3 (higiene) primeiro, por serem independentes; depois Grupo 2 → 3 → 4 do pacote; 4.4 (helper de JSON) quando não houver branch paralela mexendo nos mesmos arquivos.
 
 Qualquer uma pode ser revista pelo dono; se mudar, atualize esta seção e o tópico `confiabilidade`.
 
@@ -102,4 +102,4 @@ Continua exigindo aprovação do dono, pelas regras do `AGENTS.md`: a especifica
 
 Mensagem sugerida:
 
-> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. A documentação já está na `main`. Rode `git fetch` e confira que a `main` local está atualizada; crie uma branch nova para o item 4.1 (`toBuffer` em `goalUi.ts`), apresente a especificação e os testes Red e aguarde minha aprovação antes de implementar. Rode `npm run check` antes de cada commit.
+> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. O item 4.1 já está feito. Rode `git fetch` e confira que a `main` local está atualizada; crie uma branch nova para o próximo item (4.3, higiene do repositório), apresente a especificação e aguarde minha aprovação antes de executar. Rode `npm run check` antes de cada commit.

@@ -36,7 +36,7 @@
 | `rp/actorSelection.ts`, `rp/actorContext.ts` | seleção de personagem (humano × NPC) para narradores (`rp:actor:`) |
 | `rp/narration.ts`, `rp/narrationUi.ts` | narradores de NPC: convite, aceite, controle por personagem (`rp:narrate:`) |
 | `rp/actionUi.ts`, `rp/actionBanners.ts`, `rp/defenseUi.ts`, `rp/templates.ts` | embed/molde das ações e defesas, banners, narração (`narrate()`) |
-| `rp/goalPublisher.ts`, `rp/goalUi.ts` | fila durável de comemorações de gol |
+| `rp/goalPublisher.ts`, `rp/goalUi.ts` | fila durável de comemorações de gol (um gol por vez; imagem do placar com `canvas.encode`; falha ao gerar a imagem mantém o gol pendente) |
 | `rp/matchOverview.ts`, `rp/overviewPublisher.ts`, `rp/overviewUi.ts`, `ui/overview*.ts`, `ui/matchMomentum.ts` | overview final (Canvas: resumo 1600×1320, estatísticas 960×1480, eventos 960×1040–1860, 8 por página); `recordAction` grava `overview.players[discordId]` |
 | `rp/testSession.ts` | `/partida testar` (sessão individual em memória, TTL 1 h, máx. 500) |
 
