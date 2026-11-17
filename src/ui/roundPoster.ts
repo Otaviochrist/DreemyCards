@@ -1,5 +1,5 @@
 import { createCanvas, GlobalFonts, loadImage, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
-import { createHash } from "node:crypto";
+import { createRenderCache } from "./renderCache";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ensureFonts, FONT, loadRemoteImage } from "./canvas";
@@ -59,40 +59,12 @@ export const POSTER_CACHE_MAX = 24;
 /** Escudos já convertidos para branco. O maior (220 px) ocupa cerca de 190 KB. */
 const CREST_CACHE_MAX = 96;
 
-type PosterEntry = { expires: number; image: Promise<Buffer> };
-const posterCache = new Map<string, PosterEntry>();
+/** Teto de memória dos pôsteres em cache (cada JPEG pesa ~300 KB; 24 entradas ficam bem abaixo disso). */
+const POSTER_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+const posterCache = createRenderCache({ ttlMs: POSTER_CACHE_TTL_MS, maxEntries: POSTER_CACHE_MAX, maxBytes: POSTER_CACHE_MAX_BYTES });
 const crestCache = new Map<string, Canvas>();
-let renderQueue: Promise<unknown> = Promise.resolve();
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-/**
- * Devolve o pôster do cache ou o renderiza. Pedidos iguais simultâneos compartilham a mesma renderização,
- * e renderizações diferentes entram em fila: no máximo uma tela de 2048×1152 (9 MB) viva por vez.
- */
-function cachedPoster(parts: unknown, render: () => Promise<Buffer>): Promise<Buffer> {
-    const key = createHash("sha1").update(JSON.stringify(parts)).digest("hex");
-    const now = Date.now();
-    const hit = posterCache.get(key);
-    if (hit && hit.expires > now) {
-        posterCache.delete(key);
-        posterCache.set(key, hit);
-        return hit.image;
-    }
-    posterCache.delete(key);
-    const image = renderQueue.then(render);
-    renderQueue = image.catch(() => undefined);
-    posterCache.set(key, { expires: now + POSTER_CACHE_TTL_MS, image });
-    // Uma falha não fica guardada: o próximo pedido tenta de novo.
-    image.catch(() => {
-        if (posterCache.get(key)?.image === image) posterCache.delete(key);
-    });
-    for (const [oldKey, entry] of posterCache) {
-        if (posterCache.size <= POSTER_CACHE_MAX && entry.expires > now) break;
-        posterCache.delete(oldKey);
-    }
-    return image;
-}
 
 /** Esvazia os caches de pôster e de escudo (testes e recarga manual). */
 export function clearPosterCache(): void {
@@ -227,7 +199,7 @@ function clearShadow(ctx: SKRSContext2D): void {
 
 /** Pôster "Jogos da rodada" em JPEG (`ROUND_POSTER_FILE`). Usa cache por rodada, clubes, escudos e placares. */
 export function roundPoster(round: number, matches: RoundPosterMatch[]): Promise<Buffer> {
-    return cachedPoster(["round", round, matches.map(matchKey)], () => renderRoundPoster(round, matches));
+    return posterCache.get(["round", round, matches.map(matchKey)], () => renderRoundPoster(round, matches));
 }
 
 /** Fundo, véu, marca e título: iguais em toda rodada. Desenhados uma vez (o título com sombra custa ~80 ms) e reaproveitados. */
@@ -358,7 +330,7 @@ export function preseasonPoster(
     page: number,
     totalPages: number,
 ): Promise<Buffer> {
-    return cachedPoster(["preseason", round, matches.map(matchKey), results, page, totalPages], () =>
+    return posterCache.get(["preseason", round, matches.map(matchKey), results, page, totalPages], () =>
         renderPreseasonPoster(round, matches, results, page, totalPages),
     );
 }

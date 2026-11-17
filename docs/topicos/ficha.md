@@ -26,6 +26,7 @@ Tabelas: `dreemyrp_sheets` (inclui `dailyTrainingDay`, `promiseDiscounts`, `stat
 
 ## Regras vigentes
 
+- **Escolhas ocultas** (2026-11-17, A24): `cavarFalta` e a habilidade `cavador_falta` não têm efeito no motor e não são mais oferecidos (faces de Promessa, menu e texto de habilidade); o servidor recusa escolha nova (`isPromiseAttribute`, `createNationalSheet`). Use `SELECTABLE_RP_ATTRS`/`SELECTABLE_SKILL_IDS` (`config/rp.ts`) para escolhas; `RP_ATTRS`/`RP_SKILLS` seguem completos para ler fichas antigas, que mantêm dados e exibição (sem reembolso).
 - Atributos d12 (padrão 12, máx. 17 treinado), `TRAINABLE_SLOTS` = 3 treináveis, 1 habilidade (`RP_SKILLS`), fintas (2★ em 1–4, 3★ em 5–8, 4★ em 9–11, 5★ em 12 no d12 de criação ou reset).
 - XP: +1 por jogo oficial concluído (sem teto diário); treino 1×/dia (`dailyTrainingDay`): +1 XP em 197/200, +0 em 1/200, +2 em 1/200, lesão de 1 jogo em 1/200. Aumentar um dado custa 5 XP (`XP_PER_ROLL_UPGRADE`) e preserva o excedente; com Promessa os 3 primeiros custam 4 XP (`PROMISE_XP_COST`, `promiseDiscounts` decrementa a cada aumento de dado).
 - **Promessa**: um sorteio d12 por **personagem** (`dreemyrp_promise_rolls`); 11 ou 12 = Promessa → o jogador distribui 3 faces (+1 em atributos, no máx. 3 treináveis e d17) e ganha `PROMISE_DISCOUNTS` = 3 descontos. Reabrir o cadastro não muda o resultado pendente; redistribuir não cria outro personagem nem renova descontos.

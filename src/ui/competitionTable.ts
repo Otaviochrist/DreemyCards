@@ -1,19 +1,31 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import { readFileSync, existsSync } from "node:fs";
+import { createRenderCache } from "./renderCache";
 import { whiteCrest } from "./roundPoster";
 import { ensureFonts, FONT, loadRemoteImage } from "./canvas";
 import type { Standing } from "../competitions/standings";
 import type { Zone } from "../competitions/config";
 
-export async function competitionTable(opts: {
+type CompetitionTableOptions = {
     title: string;
     subtitle: string;
     round: string;
     rows: Standing[];
     zones: Zone[];
     preseason?: boolean;
-}): Promise<Buffer> {
+};
+
+/** Tabelas prontas, por conteúdo (o horário "ATUALIZADO" não entra na chave); 10 min, 24 entradas, 32 MB. */
+const tableCache = createRenderCache({ ttlMs: 10 * 60_000, maxEntries: 24, maxBytes: 32 * 1024 * 1024 });
+
+export async function competitionTable(opts: CompetitionTableOptions): Promise<Buffer> {
+    return tableCache.get(["table", opts.title, opts.subtitle, opts.round, opts.rows, opts.zones, opts.preseason === true], () =>
+        renderCompetitionTable(opts),
+    );
+}
+
+async function renderCompetitionTable(opts: CompetitionTableOptions): Promise<Buffer> {
     ensureFonts();
     const width = 1200,
         rowH = 54,
@@ -167,7 +179,7 @@ export async function competitionTable(opts: {
         false,
         "right",
     );
-    const buffer = canvas.toBuffer("image/png");
+    const buffer = await canvas.encode("png");
     canvas.width = 1;
     canvas.height = 1;
     return buffer;

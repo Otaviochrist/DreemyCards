@@ -164,6 +164,15 @@ export const RP_SKILLS: Record<RpSkillId, { name: string; bonus: number; attrs: 
     canelas_aco: { name: "Canelas de aço", bonus: 5, attrs: "lesao" },
 };
 
+const isSkillId = (id: string): id is RpSkillId => Object.hasOwn(RP_SKILLS, id);
+
+/** Atributos que a UI oferece como escolha nova. `cavarFalta` fica oculto (sem efeito no motor), mas segue em `RP_ATTRS` para fichas antigas. */
+export const SELECTABLE_RP_ATTRS: readonly RpAttr[] = RP_ATTRS.filter((attr) => attr !== "cavarFalta");
+/** Habilidades oferecidas como escolha nova; `cavador_falta` fica oculta, mas segue em `RP_SKILLS` para fichas antigas. */
+export const SELECTABLE_SKILL_IDS: readonly RpSkillId[] = Object.keys(RP_SKILLS)
+    .filter(isSkillId)
+    .filter((id) => id !== "cavador_falta");
+
 export function skillCaption(id: RpSkillId): string {
     const skill = RP_SKILLS[id];
     if (skill.attrs === "lesao") return `${skill.name} · +${skill.bonus} faces no dado de lesão`;

@@ -24,7 +24,7 @@ import { NATIONALITIES, nationalityByCode, sheetNationality, type Nationality } 
 import { availableNationalityPayload, createNationalSheet, nationalityMenuIds, NationalityError } from "../../rp/nationality";
 import { playerCareer } from "../../competitions/career";
 import { careerEmbed, careerNavigation, careerUserSelect, careerYears, type CareerPage } from "../../rp/careerUi";
-import { RP_ATTR_LABEL, RP_ATTRS, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
+import { RP_ATTR_LABEL, SELECTABLE_RP_ATTRS, RP_POSITIONS, type RpAttr, type RpPosition } from "../../config/rp";
 import {
     FICHA_PAGE_COUNT,
     confirmRow,
@@ -453,7 +453,7 @@ export default class extends Command {
                                         .setCustomId(`face${index}`)
                                         .setRequired(true)
                                         .addOptions(
-                                            RP_ATTRS.map((attr) => ({
+                                            SELECTABLE_RP_ATTRS.map((attr) => ({
                                                 label: RP_ATTR_LABEL[attr],
                                                 value: attr,
                                                 default: request.kind === "respec" && request.faces[index] === attr,

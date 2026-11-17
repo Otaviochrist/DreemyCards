@@ -6,7 +6,7 @@ import { ActionRowBuilder, AttachmentBuilder, EmbedBuilder, StringSelectMenuBuil
 import type { PrismaClient, Prisma } from "@prisma/client";
 import type DreemyClient from "../client";
 import { NATIONALITIES, NATIONALITY_LIMIT, nationalityLabel, sheetNationality, type Nationality } from "../config/nationalities";
-import { RP_SKILLS, starsFromCreationRoll, type RpPosition } from "../config/rp";
+import { SELECTABLE_SKILL_IDS, starsFromCreationRoll, type RpPosition } from "../config/rp";
 import { initialSheetProgress } from "./store";
 import { rollDie } from "./dice";
 import { withPlayerName, type PlayerGender } from "./sheetIdentity";
@@ -313,7 +313,7 @@ type Creation = {
 };
 
 export async function createNationalSheet(db: PrismaClient, guild: Guild | null, country: Nationality | null, input: Creation) {
-    if (!Object.hasOwn(RP_SKILLS, input.skillId)) throw new NationalityError("Escolha uma habilidade válida.");
+    if (!SELECTABLE_SKILL_IDS.some((id) => id === input.skillId)) throw new NationalityError("Escolha uma habilidade válida.");
     const deliveryId = country ? randomUUID() : null;
     if (country && !guild) throw new NationalityError("Escolha sua seleção no servidor do Dreemy.");
     // O Discord é consultado antes da transação: nenhuma conexão do banco fica presa esperando a API.

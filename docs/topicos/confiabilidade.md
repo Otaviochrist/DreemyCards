@@ -58,12 +58,13 @@ Numeração própria (A01, A02, A22, R01…R12), de outra rodada de auditoria (`
 
 - **Grupo 1 — feito** (`8b0fdc0`): A01 `services/lineupService.ts`; A02 trava do collector; A22 `randomSequence.ts`. Testes em `src/_tests/beta/` (`position`, `collector`, `roll-random`), incluídos nos `roots` do Jest e excluídos do build.
 - **Grupo 2 — feito** (2026-11-17, branch `fix/beta-grupo2`): A05 confirmação por adesão no router (`events/interactionAck.ts`: `Command.ack` e prefixos de botão adiáveis; hoje só `/position` e `rp:overview:`), blacklist num único ponto com erro de consulta logado e mensagem segura; A06 `competitions/runtime.ts` isola erro por partida e por lobby e sempre drena a outbox; A20 `resetCooldown` (`security/rateLimit.ts`) libera a mesma chave Redis/memória que o router consome (antes limpava outro mapa e não tinha efeito). Testes `router-ack`, `competition-runtime`, `cooldown`. Não testado ao vivo.
-- **Grupos 3–4 — pendentes**: codificação assíncrona da tabela com fila/cache e ocultar `cavarFalta`/`cavador_falta` das escolhas (G3); integrar R01, R03, R04, R06, R10, R12 na suíte principal (G4).
+- **Grupo 3 — feito** (2026-11-17): `ui/renderCache.ts` é o cache único de imagens (TTL, entradas, bytes; fila de uma renderização por vez para o processo inteiro), usado pelo pôster e pela tabela; `competitionTable.ts` usa `canvas.encode("png")`. `cavarFalta`/`cavador_falta` ocultos das escolhas novas (A24; ver [ficha.md](ficha.md)). Testes `render-cache`, `competition-table`, `hidden-choices`. Não testado ao vivo.
+- **Grupo 4 — pendente**: integrar R01, R03, R04, R06, R10, R12 na suíte principal.
 - Não faz parte do pacote: demais achados, recalibrar economia, regras de drible, migrations, deploy, dados de produção.
 
 ## Pendências de confiabilidade
 
-- `canvas.toBuffer` síncrono ainda em `src/ui/competitionTable.ts`; a regra do AGENTS.md proíbe. A troca entra no Grupo 3 do pacote cirúrgico, junto com fila e cache (`overviewRenderer.ts` e `rp/goalUi.ts` já usam `canvas.encode`).
+- `ui/matchMomentum.ts` (overview) ainda tem cache e slot de renderização próprios, fora do `ui/renderCache.ts`: overview e pôster/tabela podem renderizar ao mesmo tempo. Migrar quando o arquivo for alterado.
 - Conferência visual do pôster no Discord (passou de PNG para JPEG); ensaio com Redis real; novo ensaio de carga.
 
 ## Dívida conhecida em relação às regras (retrato de 2026-11-16)
@@ -73,7 +74,7 @@ As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-
 - **Arquivos com mais de 300 linhas em `src/`**: 21, os maiores `controllers/competitionWizard.ts` (935), `commands/rp/fichaCommand.ts` (821), `competitions/service.ts` (784), `rp/engine.ts` (727), `economy/clubs.ts` (727). Regra: dividir o módulo **antes** de acrescentar a ele.
 - **Casts**: 27 `as unknown as` em `src/` (a maioria escrevendo JSON no Prisma; 41 usos de `InputJsonValue`). Zero `any` explícito. Para escrita de JSON use o helper `json()` de `competitions/config.ts` (um único cast auditado) em vez de novo cast inline; para **leitura** use os leitores de `competitions/json.ts` e `rp/stateJson.ts`.
 - **Handlers com Prisma direto**: comandos fora de ficha, clube e campeonato-admin ainda consultam o Prisma (ex.: partes de `/pack`, `/shop`, `/match`, `/obter`); novos fluxos devem ir para `services/`.
-- **`toBuffer` síncrono**: só `ui/competitionTable.ts` (Grupo 3 do pacote cirúrgico). `rp/goalUi.ts` foi migrado em 2026-11-16.
+- **`toBuffer` síncrono**: nenhum em `src/` desde 2026-11-17 (`rp/goalUi.ts` em 16/11; `ui/competitionTable.ts` no Grupo 3 do pacote).
 
 ## Docs relacionados
 
@@ -90,3 +91,4 @@ As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-
 - 2026-11-15: lockfile completo (`@emnapi/core`, `@emnapi/runtime`) para instalação limpa.
 - 2026-11-16: imagem do placar do gol (`rp/goalUi.ts`) codificada com `canvas.encode("png")` em vez de `toBuffer` síncrono (item 4.1 de `plan/divida-regras-engenharia-2026-11-16.md`). Sem fila nem cache novos: a fila de comemorações (`rp/goalPublisher.ts`) já publica um gol por vez e cada imagem é única e enviada uma vez. Se a codificação falhar, nada é enviado, o gol continua pendente e a tentativa seguinte entrega (`tests/goal-celebration.test.ts`). Ativação: build → reiniciar; não implantado; aparência no Discord não conferida ao vivo.
 - 2026-11-17: pacote cirúrgico grupo 2 (A05, A06, A20), com Red aprovado pelo dono e confirmação por **adesão** (opt-in): o router só confirma comandos com `ack` e botões de prefixo listado em `events/interactionAck.ts`. Adicionar um novo exige que o handler tenha guarda `!deferred && !replied`, não abra modal e não varie a visibilidade por subcomando. Candidatos não feitos: `/time`, `/obter`, `/pack`, `/money`, `rp:roll:`, `competicao:`. `consumeCooldown` removido. Roteiro: `plan/beta-grupos-2-4-roteiro-2026-11-17.md`. Ativação: build → reiniciar; não implantado; não testado ao vivo.
+- 2026-11-17: pacote cirúrgico grupo 3. Fila/cache de `roundPoster.ts` extraídos para `ui/renderCache.ts` (uma fila para o processo; pôster 10 min/24/48 MB, tabela 10 min/24/32 MB); a tabela deixa o `toBuffer`, e o horário "ATUALIZADO" não entra na chave (a imagem em cache mostra quando foi desenhada). `cavarFalta`/`cavador_falta` ocultos das escolhas, sem reembolso. Divisão de `fichaCommand.ts`/`sheetUi.ts` adiada para o item 4.5 da dívida (só identificadores trocados). Ativação: build → reiniciar; não implantado; aparência da tabela no Discord não conferida ao vivo.

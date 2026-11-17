@@ -61,6 +61,13 @@ node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/_tests/bet
 - Execução: roteiro `plan/beta-grupos-2-4-roteiro-2026-11-17.md`; código pelo Sonnet, revisão e documentação pelo Opus. Asserções do Red intactas; sem `any`, cast ou `!` novos; `matchCommand.ts` continua com 305 linhas (não cresceu).
 - Portão: `npm run check` com saída 0, 789 testes em 79 suítes. Não testado ao vivo; não implantado.
 
+## Grupo 3 — tabela assíncrona e A24 (feito em 2026-11-17)
+
+- Especificação e Red aprovados pelo dono em 17/11 (decisões: módulo único de fila/cache; ocultar `cavarFalta`/`cavador_falta` sem reembolso; divisão de `fichaCommand.ts`/`sheetUi.ts` adiada para o item 4.5 da dívida, valendo a decisão mais recente de 16/11).
+- Red: 21 testes (`render-cache`, `competition-table`, `hidden-choices`), 18 falhas esperadas, 3 aprovados (`docs/auditoria-beta/pacote-cirurgico-red-grupo3.json`).
+- Green: `ui/renderCache.ts` (74 linhas); `roundPoster.ts` 471 → 443 linhas; `competitionTable.ts` com `encode("png")` e cache; `SELECTABLE_RP_ATTRS`/`SELECTABLE_SKILL_IDS` em `config/rp.ts`; `fichaCommand.ts`, `sheetUi.ts`, `promise.ts` e `nationality.ts` sem linhas a mais. Nenhum teste antigo ajustado.
+- Portão: `npm run check` com saída 0, 810 testes em 82 suítes. Não testado ao vivo; não implantado.
+
 ## Grupos seguintes, preservando a ordem solicitada
 
 1. ~~Grupo 2~~ feito (seção acima). Texto original: confirmação antes do I/O nos fluxos adiáveis, preservando abertura de modal e blacklist; isolamento por partida/lobby; cooldown compartilhado pelo router e reset. Red antes de Green e nova aprovação conforme a regra vigente.

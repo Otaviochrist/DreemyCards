@@ -23,7 +23,7 @@ Painel efêmero de 10 min (`ADMIN_PANEL_MS`), embed + menu (`admin:select`); inp
 | `ui/theme.ts` | `BRAND`, `COLORS`, `EMOJI`, `MESSAGES`, `replyError`/`replySceneError`/`replySuccess`, `brandFooter`, `formatMoney` |
 | `ui/canvas.ts`, `ui/lineupImage.ts` | imagem do campo do `/time` e utilitários de desenho (`@napi-rs/canvas`) |
 | `ui/fichaBanner.ts`, `ui/clubBanner.ts` | banners de ficha e de clube |
-| `ui/competitionTable.ts`, `ui/roundPoster.ts` | tabela e arte da rodada (1024×576 a 2×; escudos monocromáticos); o pôster tem cache (TTL 10 min, 24 entradas), fila de uma imagem por vez e `canvas.encode`, saída JPEG (A-05); `competitionTable.ts` ainda usa `toBuffer` síncrono |
+| `ui/competitionTable.ts`, `ui/roundPoster.ts`, `ui/renderCache.ts` | tabela e arte da rodada (1024×576 a 2×; escudos monocromáticos); `renderCache.ts` é o cache (TTL, entradas, bytes) com fila de uma imagem por vez para o processo todo, usado pelo pôster (10 min, 24 entradas, 48 MB, JPEG) e pela tabela (10 min, 24 entradas, 32 MB, PNG); ambos com `canvas.encode`; o horário "ATUALIZADO" da tabela não entra na chave (A-05) |
 | `ui/teamPanel.ts` | embed e imagem do `/time` (`teamEmbed`, `teamImage`) |
 | `ui/overview*.ts`, `ui/matchMomentum.ts` | overview Canvas: `overviewTheme.ts` (tema), `overviewChart.ts` (gráfico), `overviewDrawing.ts` (primitivas), `overviewPresentation.ts` (dados/layout), `overviewRenderer.ts` (páginas), `overviewTeamAssets.ts` (escudos/cores); `matchMomentum.ts` é a fachada com fila e cache (codifica com `canvas.encode`) |
 | `ui/remoteImage.ts` | download seguro de imagem (https, 5 MB, 2 Mpx, bloqueio de IP privado) |

@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { financialTransaction, type Tx } from "../economy/wallet";
 import { rollDie } from "./dice";
-import { DIE_MAX_TRAINED, RP_ATTRS, TRAINABLE_SLOTS, XP_PER_ROLL_UPGRADE, type RpAttr } from "../config/rp";
+import { DIE_MAX_TRAINED, SELECTABLE_RP_ATTRS, TRAINABLE_SLOTS, XP_PER_ROLL_UPGRADE, type RpAttr } from "../config/rp";
 import type { DiceMap } from "./types";
 
 export const PROMISE_DISCOUNTS = 3;
@@ -18,7 +18,7 @@ export function isPromiseRoll(roll: number | null): boolean {
 }
 
 export function isPromiseAttribute(value: string): value is RpAttr {
-    return RP_ATTRS.some((attribute) => attribute === value);
+    return SELECTABLE_RP_ATTRS.some((attribute) => attribute === value);
 }
 
 export function allocatePromise(progress: { dice: DiceMap; trained: RpAttr[] }, faces: readonly string[]): string | null {

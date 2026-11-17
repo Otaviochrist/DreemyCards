@@ -77,7 +77,27 @@ Aceite: os 8 testes de `router-ack.test.ts` passam, incluindo os 3 que já passa
 - `docs/topicos/linha-do-tempo.md`: uma linha de 2026-11-17.
 - `npm run check` → saída 0. Reportar ao orquestrador: diff resumido, contagem de testes e linhas dos arquivos tocados.
 
-## 2. Grupo 3 — tabela assíncrona e ocultação de `cavarFalta` (só depois do commit do Grupo 2)
+## 2. Grupo 3 — tabela assíncrona e ocultação de `cavarFalta` (Grupo 2 commitado em `14a7892`)
+
+### Especificação (aprovada pelo dono em 2026-11-17: módulo único de fila/cache; ocultar sem reembolso; divisão dos arquivos grandes fica para o item 4.5)
+
+**Schema:** nenhuma mudança. Nenhum dado apagado ou migrado.
+
+**3A — tabela de classificação (`ui/competitionTable.ts`)**
+- Hoje há duas implementações de fila/cache: `ui/roundPoster.ts` (`cachedPoster`: TTL 10 min, 24 entradas, fila única, pedido simultâneo compartilhado, falha não fica no cache) e `ui/matchMomentum.ts` (16 entradas / 16 MB, slot próprio). A tabela não tem nenhuma.
+- Extrair o `cachedPoster` para `src/ui/renderCache.ts`: `createRenderCache({ ttlMs, maxEntries, maxBytes })` → `{ get(parts, render), clear() }`, com **uma fila de renderização compartilhada pelo processo** (pôster e tabela nunca vivos ao mesmo tempo, por causa do teto de 1 GB). O `roundPoster.ts` passa a usá-lo sem mudar o comportamento (os testes de `tests/round-poster.test.ts` continuam passando sem edição). O `matchMomentum.ts` fica como está (fora do escopo).
+- `competitionTable` troca `toBuffer` por `await canvas.encode("png")` dentro da fila e do cache (TTL 10 min, 24 entradas, 32 MB). A chave é o conteúdo (título, subtítulo, rodada, linhas, zonas, pré-temporada), **sem** o horário "ATUALIZADO". A imagem em cache mostra o horário em que aqueles dados foram desenhados.
+- Estados de uma entrada: ausente → renderizando (pedidos iguais aguardam a mesma promessa) → pronta até expirar → removida por TTL, limite de entradas ou de bytes. Erro de codificação: a promessa rejeita, a entrada sai do cache, a fila segue para o próximo e o pedido seguinte tenta de novo. Não há estado persistente; o encerramento não muda.
+
+**3B — `cavarFalta` / `cavador_falta`** (auditoria A24: atributo e habilidade sem efeito no motor)
+- Em `config/rp.ts`: listas derivadas `SELECTABLE_RP_ATTRS` (sem `cavarFalta`) e `SELECTABLE_SKILL_IDS` (sem `cavador_falta`). `RP_ATTRS` e `RP_SKILLS` continuam completos, porque os leitores (`stateJson.ts`, `store.ts`) precisam aceitar fichas antigas.
+- Escolhas que passam a usar as listas derivadas: faces de Promessa (`fichaCommand.ts:456`), menu de habilidade (`sheetUi.ts:467`) e texto de habilidades do cadastro (`sheetUi.ts:483`).
+- Validação no servidor (um menu antigo ainda aberto não pode furar a regra): `promise.ts` `isPromiseAttribute` e `nationality.ts:316` rejeitam o valor oculto com a mensagem segura atual.
+- Fichas que já têm o atributo treinado ou a habilidade: mantêm os dados e a exibição. Não há reembolso (fora do escopo; decisão separada se o dono quiser). No respec de Promessa, uma face antiga `cavarFalta` deixa de vir pré-selecionada e o jogador escolhe outra.
+
+**Arquivos com mais de 300 linhas** (`fichaCommand.ts` com 821 linhas, `sheetUi.ts` com 513, `roundPoster.ts` com 471): as mudanças neles trocam só o identificador da lista, sem acrescentar linhas. No `roundPoster.ts` a extração **reduz** o tamanho. Pela decisão de 2026-11-16 (vale a mais recente), a divisão desses arquivos fica no item 4.5 da dívida, não neste grupo.
+
+### Mapeamento original
 
 Fluxo obrigatório: especificação curta → aprovação do dono → Red → aprovação → Green.
 

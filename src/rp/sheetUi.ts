@@ -20,6 +20,7 @@ import {
     RP_POSITIONS,
     RP_POSITION_LABEL,
     RP_SKILLS,
+    SELECTABLE_SKILL_IDS,
     TRAINABLE_SLOTS,
     skillCaption,
     type RpAttr,
@@ -464,13 +465,12 @@ export function positionPreviewButtons(
 }
 
 export function createSkillSelect(customId: string): ActionRowBuilder<StringSelectMenuBuilder> {
-    const ids = Object.keys(RP_SKILLS) as RpSkillId[];
     return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
             .setCustomId(customId)
             .setPlaceholder("Escolher habilidade")
             .addOptions(
-                ids.slice(0, 25).map((id) => ({
+                SELECTABLE_SKILL_IDS.slice(0, 25).map((id) => ({
                     label: RP_SKILLS[id].name.slice(0, 100),
                     value: id,
                     description: skillCaption(id).slice(0, 100),
@@ -480,7 +480,7 @@ export function createSkillSelect(customId: string): ActionRowBuilder<StringSele
 }
 
 export function createSkillStepEmbed(): EmbedBuilder {
-    const skills = (Object.keys(RP_SKILLS) as RpSkillId[]).map((id) => {
+    const skills = SELECTABLE_SKILL_IDS.map((id) => {
         const { name } = RP_SKILLS[id];
         const effect = skillCaption(id).replace(`${name} · `, "");
         return `> _➤ **${name}** ⸺ ${effect}_`;
