@@ -17,7 +17,8 @@ process.chdir(root);
 
 const IGNORED_DIRS = new Set(["node_modules", "dist", ".git", ".rp-backups", "previews", "updates", ".agents", ".codex"]);
 const docs = ["AGENTS.md", ...fs.readdirSync("docs/topicos").map((file) => `docs/topicos/${file}`)];
-const text = new Map(docs.map((file) => [file, fs.readFileSync(file, "utf8")]));
+// No Windows o git entrega os arquivos com CRLF; no CI, com LF. As comparações abaixo assumem LF.
+const text = new Map(docs.map((file) => [file, fs.readFileSync(file, "utf8").replace(/\r/g, "")]));
 const allText = [...text.values()].join("\n");
 
 const errors = [];
