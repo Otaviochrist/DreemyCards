@@ -10,7 +10,6 @@ import {
     type ButtonInteraction,
 } from "discord.js";
 import type DreemyClient from "../client";
-import { isUserBlacklisted } from "../security/authorization";
 import { matchMomentum, matchDetailPage, overviewNames, overviewPage, summaryPages, OVERVIEW_EVENTS_PER_PAGE } from "../ui/matchMomentum";
 import { characterLabel } from "./narration";
 import {
@@ -151,8 +150,7 @@ export async function overviewPayload(state: MatchState, kind: OverviewKind, id:
 export async function handleOverview(client: DreemyClient, i: ButtonInteraction): Promise<void> {
     try {
         // Confirma antes de qualquer consulta: banco e Discord podem passar dos 3 s (A-05).
-        await i.deferUpdate();
-        if (await isUserBlacklisted(client, i.user.id)) throw new Error("Você não pode usar este painel.");
+        if (!i.deferred && !i.replied) await i.deferUpdate();
         const [kind, id, tab, page] = i.customId.slice(OVERVIEW_PREFIX.length).split(":");
         if ((kind !== "street" && kind !== "legacy") || !["summary", "events", "stats"].includes(tab)) throw new Error("Página inválida.");
         const row =

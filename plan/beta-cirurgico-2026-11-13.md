@@ -51,9 +51,19 @@ node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/_tests/bet
 - Portão Green: `npm run check` aprovou typecheck, lint e **764 testes em 76 suítes**, com marcador `DREEMY_CHECK_EXIT_CODE=0`, sem `--forceExit` nem aviso de handles abertos. Os 15 testes do grupo 1 passaram dentro dessa suíte.
 - Publicação: commit atômico do grupo 1 sobre `15e0c5b`, condicionado ao SHA esperado da `main`. A próxima etapa é somente Red do grupo 2; Green depende de nova revisão do usuário.
 
+## Grupo 2 — A05, A06, A20 (feito em 2026-11-17)
+
+- Red: escrito em 13/11 no commit `2947e6d` da `fix/beta-blockers` (só local até então) e reconferido em 17/11 sobre a `main` `3523662`: 22 testes, 17 falhas esperadas, 5 aprovados (`docs/auditoria-beta/pacote-cirurgico-red-grupo2.json`). Arquivos de teste trazidos sem alteração para a branch `fix/beta-grupo2`. Red aprovado pelo dono em 17/11.
+- Decisão do dono: confirmação **por adesão** (opt-in) no router, em vez de confirmar tudo, porque muitos handlers chamam `reply`/`deferReply`/`update`/`showModal` por conta própria.
+- A05: `events/interactionAck.ts` (`ackSlash` por `Command.ack`; `ackComponent` por lista de prefixos de botão). `/position` declara `ack` efêmero; único prefixo: `rp:overview:`. A blacklist passou para um único método do router; a falha na consulta é logada com `describe()` e o jogador recebe `MESSAGES.generic`. `handleOverview` só confirma se ainda não confirmou e perdeu a consulta duplicada à blacklist.
+- A06: `competitions/runtime.ts` com `try/catch` por partida e por lobby; `drainOutbox` sempre ao fim do ciclo; `readyDeadline!` trocado por guarda.
+- A20: `resetCooldown` assíncrono delega para `resetRateLimit` (mesma chave do router no Redis e na memória); `consumeCooldown` removido; `/match` e `/time` aguardam o reset. `tests/security.test.ts` adaptado sem afrouxar garantias.
+- Execução: roteiro `plan/beta-grupos-2-4-roteiro-2026-11-17.md`; código pelo Sonnet, revisão e documentação pelo Opus. Asserções do Red intactas; sem `any`, cast ou `!` novos; `matchCommand.ts` continua com 305 linhas (não cresceu).
+- Portão: `npm run check` com saída 0, 789 testes em 79 suítes. Não testado ao vivo; não implantado.
+
 ## Grupos seguintes, preservando a ordem solicitada
 
-1. Grupo 2: confirmação antes do I/O nos fluxos adiáveis, preservando abertura de modal e blacklist; isolamento por partida/lobby; cooldown compartilhado pelo router e reset. Red antes de Green e nova aprovação conforme a regra vigente.
+1. ~~Grupo 2~~ feito (seção acima). Texto original: confirmação antes do I/O nos fluxos adiáveis, preservando abertura de modal e blacklist; isolamento por partida/lobby; cooldown compartilhado pelo router e reset. Red antes de Green e nova aprovação conforme a regra vigente.
 2. Grupo 3: codificação assíncrona da tabela, fila e cache com limite/expiração reutilizando ou extraindo a abstração existente; ocultar `cavarFalta` e `cavador_falta` nas escolhas, sem apagar dados históricos. `fichaCommand.ts` tem 821 linhas e `sheetUi.ts` 513; dividir responsabilidades para respeitar 300 linhas antes de alterar esses módulos.
 3. Grupo 4: inverter/integrar R01, R03, R04, R06, R10 e R12 no harness da auditoria e na suíte principal; dividir o harness atual de 362 linhas ao modificá-lo; garantir que casos fora do pacote continuem explicitamente classificados como reproduções de defeitos não corrigidos.
 4. Rodar `npm run check` completo e conferir saída natural 0 antes de publicar as correções na `main`; um commit atômico por grupo. Não usar `--forceExit` para ocultar recursos abertos.

@@ -121,8 +121,8 @@ export default class extends Command {
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const opponent = interaction.options.getUser("usuario", true);
-        const fail = (message: string) => {
-            resetCooldown("match", interaction.user.id);
+        const fail = async (message: string) => {
+            await resetCooldown("match", interaction.user.id);
             return replyError(interaction, message);
         };
         if (opponent.bot) return fail("Você não pode jogar contra um bot.");

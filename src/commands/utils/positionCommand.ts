@@ -8,6 +8,8 @@ import { replyError, replySuccess } from "../../ui/theme";
 const positionChoices = POSITIONS.map((def) => ({ name: def.label, value: def.choice }));
 
 export default class extends Command {
+    override readonly ack = { ephemeral: true } as const;
+
     constructor() {
         super("position", "Altere as posições do seu time.", ["SendMessages"]);
     }

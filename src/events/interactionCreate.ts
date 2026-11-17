@@ -14,6 +14,7 @@ import { FICHA_LOOK_BUTTON, FICHA_LOOK_MODAL, handleFichaLookButton, handleFicha
 import { COMMAND_COOLDOWNS_MS } from "../config/economy";
 import { handleAdminButton, handleAdminModal } from "../controllers/adminFlow";
 import { ADMIN_MODAL_PREFIX } from "../controllers/adminUi";
+import { ackComponent, ackSlash } from "./interactionAck";
 import { isUserBlacklisted } from "../security/authorization";
 import { checkRateLimit } from "../security/rateLimit.redis";
 import { MESSAGES, denyText, replyError } from "../ui/theme";
@@ -75,12 +76,9 @@ export default class InteractionCreateEvent {
 
         if (interaction.isChatInputCommand()) {
             try {
-                if (await isUserBlacklisted(this.client, interaction.user.id)) {
-                    await safeReplyError(interaction, MESSAGES.blacklisted);
-                    return;
-                }
-
                 const command = this.client.slash_commands.get(interaction.commandName);
+                await ackSlash(interaction, command);
+                if (await this.isBlocked(interaction)) return;
                 if (!command) {
                     await safeReplyError(interaction, "Este comando não está disponível.");
                     return;
@@ -136,6 +134,18 @@ export default class InteractionCreateEvent {
         }
     }
 
+    /** Consulta a blacklist; avisa o usuário e devolve true se ele não pode seguir (bloqueado ou consulta falhou). */
+    private async isBlocked(interaction: Interaction): Promise<boolean> {
+        try {
+            if (!(await isUserBlacklisted(this.client, interaction.user.id))) return false;
+            await safeReplyError(interaction, MESSAGES.blacklisted);
+        } catch (error) {
+            console.error("[router] falha ao consultar a blacklist:", describe(interaction), error);
+            await safeReplyError(interaction, MESSAGES.generic);
+        }
+        return true;
+    }
+
     /** Roteamento de botões, menus e modais. Qualquer exceção é tratada por `execute`. */
     private async routeComponent(interaction: Interaction): Promise<void> {
         if (!interaction.isMessageComponent() && !interaction.isModalSubmit()) return;
@@ -152,10 +162,8 @@ export default class InteractionCreateEvent {
             CLUB_OFFER_PREFIX,
         ].some((prefix) => interaction.customId.startsWith(prefix));
         if (!routed) return;
-        if (await isUserBlacklisted(this.client, interaction.user.id)) {
-            await safeReplyError(interaction, MESSAGES.blacklisted);
-            return;
-        }
+        await ackComponent(interaction);
+        if (await this.isBlocked(interaction)) return;
         if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith(CLUB_OFFER_PREFIX)) {
             await handleClubOffer(this.client, interaction);
             return;

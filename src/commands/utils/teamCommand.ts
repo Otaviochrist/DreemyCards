@@ -44,7 +44,7 @@ export default class extends Command {
         if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
         const loaded = await loadLineup(client.prisma, client.catalog, target.id);
         if (!loaded) {
-            resetCooldown("time", interaction.user.id);
+            await resetCooldown("time", interaction.user.id);
             return replyError(interaction, isSelf ? MESSAGES.notRegistered : MESSAGES.targetNotRegistered);
         }
         const { user } = loaded;

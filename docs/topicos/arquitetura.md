@@ -27,9 +27,10 @@ Todos usam `setInterval(...).unref()`; são idempotentes e recuperam estado apó
 
 ## Roteamento de interações (`events/interactionCreate.ts`)
 
-Único ponto de entrada. Ordem: autocomplete → slash (blacklist → cooldown → `handleExecution`) → componentes/modais (`routeComponent`).
+Único ponto de entrada. Ordem: autocomplete → slash (confirmação se o comando declara `ack` → blacklist → cooldown → `handleExecution`) → componentes/modais (`routeComponent`).
 
 - `routeComponent` só roteia customIds com prefixo `rp:`, `admin:`, `street:`, `competition:`, `competicao:`, `register:`, `ficha:look`, `money:look`, `clube:contrato:`. Outros IDs pertencem a collectors locais (que têm guarda própria — **não** responder a eles no router).
+- Confirmação antecipada por adesão (`events/interactionAck.ts`): slash cujo `Command` declara `ack` recebe `deferReply` antes da blacklist; botões com prefixo adiável (hoje só `rp:overview:`) recebem `deferUpdate` após o filtro `routed`. Modais e `register:open` não são confirmados no router.
 - Blacklist é verificada nos componentes roteados (inclusive modais). Todo o roteamento está em um único `try/catch` → `safeReplyError` (followUp efêmero se já respondeu; não sobrescreve painel público). Handler pode lançar; o router registra com `describe()`.
 
 | Prefixo / ID | Handler |
@@ -50,7 +51,7 @@ Todos usam `setInterval(...).unref()`; são idempotentes e recuperam estado apó
 
 Collectors locais (`controllers/collectorController.ts`: `allowedUserIds`, `customIds`, `time` 60 s, trava `busy`, `multiple`, `onEnd`): `/admin`, `/match`, `/pack`, `/shop`, `/ficha`, `/elenco`, `/help`, `/obter`, `/time`; `/clube` usa collector próprio. Erro do collector é logado com `customId`, `userId`, `messageId`, `channelId`.
 
-Cooldown de slash: `COMMAND_COOLDOWNS_MS` (`config/economy.ts`; hoje `time` 10 s, `match` 15 s) via `security/rateLimit.redis.ts` (Redis com `REDIS_URL`, senão memória). Falhas antecipadas liberam o cooldown local (`security/rateLimit.ts`).
+Cooldown de slash: `COMMAND_COOLDOWNS_MS` (`config/economy.ts`; hoje `time` 10 s, `match` 15 s) via `security/rateLimit.redis.ts` (Redis com `REDIS_URL`, senão memória). Falhas antecipadas liberam o cooldown com `await resetCooldown` (`security/rateLimit.ts`), que remove a mesma chave no Redis e na memória.
 
 ## Infraestrutura comum
 

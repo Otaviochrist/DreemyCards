@@ -28,5 +28,7 @@ export default abstract class Command {
 
     abstract buildCommand(): void;
     abstract handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction): Promise<unknown>;
+    /** Opt-in: se definido, o router confirma o slash (`deferReply`) antes de qualquer consulta. */
+    readonly ack?: { readonly ephemeral: boolean };
     handleAutocomplete?(client: DreemyClient, interaction: AutocompleteInteraction): Promise<void>;
 }

@@ -4,7 +4,7 @@ import { adminGuildIds, isConfiguredAdminGuild, isDiscordSnowflake } from "../sr
 import { audit } from "../src/security/audit";
 import { validateRuntimeEnvironment } from "../src/security/env";
 import { checkRateLimit, resetRateLimit } from "../src/security/rateLimit.redis";
-import { consumeCooldown, resetCooldown } from "../src/security/rateLimit";
+import { resetCooldown } from "../src/security/rateLimit";
 
 describe("validateTeam", () => {
     it("accepts and normalizes a valid team", () => {
@@ -62,18 +62,34 @@ describe("admin guilds", () => {
     });
 });
 
-describe("consumeCooldown", () => {
-    it("blocks repeated use inside the window and frees it afterwards", () => {
-        expect(consumeCooldown("t", "u1", 1000, 0)).toBe(0);
-        expect(consumeCooldown("t", "u1", 1000, 400)).toBe(600);
-        expect(consumeCooldown("t", "u2", 1000, 400)).toBe(0);
-        expect(consumeCooldown("t", "u1", 1000, 1000)).toBe(0);
+describe("cooldown (checkRateLimit com limite 1)", () => {
+    const cd = (action: string, userId: string) => checkRateLimit({ action, userId, limit: 1, windowMs: 1000 });
+    afterEach(() => {
+        jest.useRealTimers();
     });
 
-    it("can be reset", () => {
-        consumeCooldown("r", "u1", 1000, 0);
-        resetCooldown("r", "u1");
-        expect(consumeCooldown("r", "u1", 1000, 10)).toBe(0);
+    it("blocks repeated use inside the window and frees it afterwards", async () => {
+        jest.useFakeTimers();
+        jest.setSystemTime(1_000_000);
+        expect((await cd("t", "u1")).allowed).toBe(true);
+        jest.setSystemTime(1_000_400);
+        const blocked = await cd("t", "u1");
+        expect(blocked.allowed).toBe(false);
+        expect(blocked.resetIn).toBe(600);
+        expect((await cd("t", "u2")).allowed).toBe(true);
+        expect((await cd("other", "u1")).allowed).toBe(true);
+        jest.setSystemTime(1_001_000);
+        expect((await cd("t", "u1")).allowed).toBe(true);
+        await resetCooldown("t", "u1");
+        await resetCooldown("t", "u2");
+        await resetCooldown("other", "u1");
+    });
+
+    it("can be reset", async () => {
+        await cd("r", "u1");
+        await resetCooldown("r", "u1");
+        expect((await cd("r", "u1")).allowed).toBe(true);
+        await resetCooldown("r", "u1");
     });
 });
 

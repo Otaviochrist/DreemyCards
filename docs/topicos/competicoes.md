@@ -14,7 +14,7 @@
 | `competitions/schedule.ts`, `standings.ts` | liga/mata-mata/grupos; classificação 3/1/0 (vitórias, saldo, gols pró; empate total → staff) |
 | `competitions/workflow.ts`, `workflowState.ts` | assistente guiado da staff (`prepareWizardAction`/`confirmWizardAction`, bloqueios por rodada, problemas de publicação) |
 | `competitions/live.ts`, `penalties.ts`, `settlement.ts` | jogo oficial (escalação congelada, NPC por ciclo, ponte street), disputa de pênaltis, `settleFixture`/`staffResult`/`adjustPrize` |
-| `competitions/runtime.ts` | worker de 15 s: NPC, defesa, efeitos, prazo 24 h (avisa staff), tabela; chama `drainOutbox` |
+| `competitions/runtime.ts` | worker de 15 s: NPC, defesa, efeitos, prazo 24 h (avisa staff), tabela; erro em uma partida ou lobby é logado e não interrompe os demais; chama `drainOutbox` ao fim de todo ciclo |
 | `competitions/outbox.ts` | fila durável `dreemycompetitions_outbox` com tentativas, espera crescente e descarte de item/canal morto (A-02) — ver [confiabilidade.md](confiabilidade.md) |
 | `competitions/playerPanel.ts` (686 L) | `/competicao`: sessões por autor, abas Classificação/Artilharia/Assistências/Calendário/Partida/Escalação/Vagas/Pênaltis |
 | `competitions/ui.ts`, `ui/competitionTable.ts`, `ui/roundPoster.ts` | tabela na mesma mensagem, botões de grupos/jogos, arte da rodada |
