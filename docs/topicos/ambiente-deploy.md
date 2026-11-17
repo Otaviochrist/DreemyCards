@@ -44,6 +44,8 @@ Outros em `scripts/`: `career-preview.ts`, `list-active-rp.cjs` (lista jogos ati
 
 Jest com ts-jest; **a fonte do total de suítes/testes é a saída de `npm run check`** (não registre contagens aqui — ficam velhas). Motor é puro: funções recebem `random: () => number`. Fixtures em `tests/fixtures.ts` e `tests/helpers/`. Sem teste contra PostgreSQL real (concorrência é simulada; `verify:economy` usa schema temporário). Mapa teste→tópico: seção "Testes" de cada arquivo em `docs/topicos/`.
 
+O `format:check` do CI roda com fim de linha LF: um arquivo fora do padrão do Prettier derruba o CI **e impede os passos seguintes** (`docs:check`, `test`). Para conferir localmente no Windows sem o falso positivo de CRLF: `git -c core.autocrlf=false archive HEAD src tests .prettierrc.json .prettierignore | tar -x -C <pasta-temporária>` e rode `prettier --check src tests` lá.
+
 CI (`.github/workflows/ci.yml`, push em `main` + PR): `npm ci` → `prisma generate` → `typecheck` → `lint` → `format:check` → `docs:check` → `test`.
 
 **Armadilha de testes com relógio falso**: `jest.clearAllTimers()` rebobina o relógio do Jest para a data real da instalação e ignora `setSystemTime`. Para simular reinício do processo sem perder a data simulada, guarde `Date.now()` antes, limpe os timers e restaure (`jest.useFakeTimers(); jest.setSystemTime(antes)`), como em `tests/rp-lifecycle.test.ts` (cenário "falha da resposta Discord → ataque preservado"). Esse teste chegou a falhar em 2026-11-16 por depender da data real; já corrigido na `main`. Outros testes que chamam `clearAllTimers` (`bot-delivery`, `rp-narrated-flow`, `rp-pve-friendly`, `rp-street-flow`) devem seguir o mesmo cuidado se passarem a depender de datas.

@@ -1,7 +1,7 @@
 # Plano — documentação reorganizada e dívida em relação às regras de engenharia
 
 > Continuidade para um chat novo (pessoa ou IA). Escrito em 2026-11-16. Leia primeiro o `AGENTS.md` (regras + índice) e, para o estado do código, `docs/topicos/confiabilidade.md`.
-> Nada aqui foi implantado nem enviado ao remoto. Itens marcados **[decisão do dono]** não devem ser executados sem resposta explícita.
+> Nada aqui foi implantado no bot. A documentação foi mesclada na `main` e enviada ao remoto em 2026-11-16 (seção 3). As decisões da seção 6 foram delegadas pelo dono e já estão tomadas.
 
 ## 1. O que foi pedido (resumo da conversa)
 
@@ -15,35 +15,30 @@
 
 ## 2. Estado atual do repositório
 
-| Branch | Commit | O que é |
-| --- | --- | --- |
-| `main` | `a302918` | igual ao `origin/main`; intocada |
-| `docs/reorganiza-agents` (atual) | `1eb9be3` | documentação refeita sobre a `main` + `npm run docs:check`. **Só local, sem push.** |
-| `docs/indice-topicos` | `37ad9c0` | backup da primeira versão, feita sobre a base antiga `d6ef7e9`. Pode ser apagada depois da etapa 0. |
+| Branch | O que é |
+| --- | --- |
+| `main` | contém a documentação reorganizada, o `docs:check`, este plano e a correção de formatação do CI; enviada ao `origin/main` em 2026-11-16 |
+| `docs/reorganiza-agents` | branch de trabalho, já mesclada na `main` por fast-forward; pode ser apagada |
+| `docs/indice-topicos` | backup da primeira versão, feita sobre a base antiga `d6ef7e9`; superada, pode ser apagada |
 
 Verificação em 2026-11-16 (Node 24.13): `npm run check` aprovou typecheck, lint, `docs:check` e 764 testes em 76 suítes.
 
-Feito e incluído em `1eb9be3`:
+Feito:
 
 - `AGENTS.md`: bloco de regras da `main` sem alteração + índice "assunto → tópico → arquivos", mapa dos 28 slash commands, 10 regras específicas, seção "Manter a documentação atualizada", pendências.
 - `CLAUDE.md` importa o `AGENTS.md` (`@AGENTS.md`); `.cursor/rules/dreemy-engineering.mdc` não foi alterado.
 - `docs/topicos/`: `arquitetura`, `confiabilidade`, `cartas`, `economia-clubes`, `ficha`, `partidas`, `competicoes`, `admin-ui`, `ambiente-deploy`, `linha-do-tempo`.
 - `scripts/check-docs.cjs` (`npm run docs:check`), ligado ao `npm run check` e ao CI.
 - Comentário de cooldown em `src/config/economy.ts`.
+- Formatação de `src/shutdown.ts` e `tests/transaction-retry.test.ts`: o `format:check` do CI falhava na `main` por essas duas quebras de linha (commits de 13/11), o que impedia os passos seguintes de rodar.
 
 Já resolvido pela própria `main` (nada a fazer): memória `MEMORY=1024`, `REDIS_URL` no `.env.example`, teste de reinício em `tests/rp-lifecycle.test.ts`.
 
-Economia medida: `AGENTS.md` antigo 69.949 B → novo 14.424 B (79 % a menos por sessão); tarefa típica com um tópico, cerca de 63 % a menos.
+Economia medida: `AGENTS.md` antigo 69.949 B → novo cerca de 14,5 KB (79 % a menos por sessão); tarefa típica com um tópico, cerca de 63 % a menos.
 
-## 3. Etapa 0 — integrar a documentação **[decisão do dono]**
+## 3. Etapa 0 — integrar a documentação (feita em 2026-11-16)
 
-1. Revisar `1eb9be3` (em especial: `CLAUDE.md` deixou de ser cópia e passou a importar o `AGENTS.md`; o CI ganhou o passo `docs:check`).
-2. `git switch main && git pull --ff-only` (conferir se a `main` remota andou).
-3. `git merge --ff-only docs/reorganiza-agents` (ou rebase da branch se a `main` tiver andado; depois `npm run docs:check`, que aponta módulos novos sem documentação).
-4. `npm run check` → `git push`.
-5. Apagar `docs/indice-topicos` quando o conteúdo estiver na `main`.
-
-Sem ativação no bot: é só documentação e script de verificação.
+Mesclada na `main` por fast-forward e enviada ao `origin/main`, depois de `npm run check` verde. Sem ativação no bot: é só documentação, script de verificação e formatação. Conferir no GitHub se o CI ficou verde (o `gh` não está instalado nesta máquina, então isso não foi verificado daqui).
 
 ## 4. Itens de dívida — ordem, importância e método
 
@@ -63,7 +58,7 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 
 - Onde: `competitionTable.ts:170`; chamador único `competitions/ui.ts:68` (já usa `await`).
 - O Grupo 3 pede mais que a troca: fila e cache com limite/expiração, **reutilizando ou extraindo** a abstração de `ui/roundPoster.ts` (`cachedPoster`, `renderQueue`) em vez de duplicar.
-- Decisão a pedir **[decisão do dono]**: antecipar só a troca `toBuffer` → `encode` (S, sem cache) ou esperar o Grupo 3 completo, na ordem já aprovada. Recomendação: seguir a ordem do pacote.
+- Decisão (2026-11-16): **esperar o Grupo 3 completo**, na ordem já aprovada do pacote; não antecipar a troca isolada.
 
 ### 4.3 Higiene do repositório — importância baixa, esforço S
 
@@ -91,16 +86,20 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 - **PostgreSQL real**: a suíte simula o banco. Concorrência de verdade só com `scripts/audit-beta/` contra um banco de **teste** (`AUDIT_ALLOWED_HOST`), nunca produção.
 - **Trabalho paralelo**: antes de dividir um arquivo, conferir se outra branch (`codex/*`, `fix/*`) mexe nele.
 
-## 6. Decisões pendentes do dono
+## 6. Decisões tomadas em 2026-11-16 (delegadas pelo dono: "faz tudo o que achar melhor")
 
-1. Mesclar `docs/reorganiza-agents` na `main` e dar push (etapa 0)?
-2. `CLAUDE.md` como import (`@AGENTS.md`, estado atual) ou cópia exata das regras como estava na `main`?
-3. `competitionTable.ts`: antecipar a troca simples ou esperar o Grupo 3?
-4. Ordem entre este plano e o pacote cirúrgico: recomendação é 4.1 e 4.3 agora (independentes), depois Grupo 2 → 3 → 4 do pacote, com 4.4 encaixado quando não houver branch paralela.
-5. As regras de engenharia valem só para código novo/alterado (interpretação adotada) ou exigem refatorar o código antigo?
+1. **Mesclar e enviar a documentação**: feito (seção 3).
+2. **`CLAUDE.md`**: fica como import (`@AGENTS.md`). Motivo: uma única fonte; cópia diverge. O `docs:check` falha se o import sumir.
+3. **`competitionTable.ts`**: esperar o Grupo 3 do pacote cirúrgico; não antecipar.
+4. **Alcance das regras de engenharia**: valem para código **novo e alterado**. Código antigo é ajustado quando for tocado (dividir o arquivo antes de acrescentar a ele); não há refatoração em massa.
+5. **Ordem de execução**: 4.1 (`goalUi.ts`) e 4.3 (higiene) primeiro, por serem independentes; depois Grupo 2 → 3 → 4 do pacote; 4.4 (helper de JSON) quando não houver branch paralela mexendo nos mesmos arquivos.
+
+Qualquer uma pode ser revista pelo dono; se mudar, atualize esta seção e o tópico `confiabilidade`.
+
+Continua exigindo aprovação do dono, pelas regras do `AGENTS.md`: a especificação e os testes Red de cada item **antes** da implementação.
 
 ## 7. Como retomar num chat novo
 
 Mensagem sugerida:
 
-> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. Estamos na branch `docs/reorganiza-agents` (`1eb9be3`), sem push. Comece pela etapa indicada por mim; siga o fluxo especificação → Red → aprovação → Green e rode `npm run check` antes de cada commit.
+> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. A documentação já está na `main`. Rode `git fetch` e confira que a `main` local está atualizada; crie uma branch nova para o item 4.1 (`toBuffer` em `goalUi.ts`), apresente a especificação e os testes Red e aguarde minha aprovação antes de implementar. Rode `npm run check` antes de cada commit.
