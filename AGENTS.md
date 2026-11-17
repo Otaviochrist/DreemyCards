@@ -116,5 +116,5 @@ Padrão: build → reiniciar. Acrescente `npm run deploy` se mudou definição d
 - **Pacote cirúrgico do beta**: grupo 1 feito; grupos 2–4 pendentes (`plan/beta-cirurgico-2026-11-13.md`).
 - Regras de transferência de 30/10 (janelas automáticas, 125 %, máx. 3 trocas) e lesão durante a partida: aprovadas, **não implementadas**.
 - Novo ensaio de carga com o pôster corrigido, ensaio com Redis real e conferência visual no Discord: **não feitos** (o limite de 22 usuários segue estimativa).
-- Higiene: `bot.log` e `.github/context-mode/sessions/*.json` versionados por engano; `docs/codebase/*.md` é instantâneo antigo.
+- Higiene: `docs/codebase/*.md` é instantâneo antigo.
 - `configOf` (`competitions/config.ts`), `sheets.stats`, `vantages`, `jogadores`, `functionalities` ainda sem leitor tipado.

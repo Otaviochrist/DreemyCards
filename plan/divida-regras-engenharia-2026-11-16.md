@@ -60,11 +60,11 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 - O Grupo 3 pede mais que a troca: fila e cache com limite/expiração, **reutilizando ou extraindo** a abstração de `ui/roundPoster.ts` (`cachedPoster`, `renderQueue`) em vez de duplicar.
 - Decisão (2026-11-16): **esperar o Grupo 3 completo**, na ordem já aprovada do pacote; não antecipar a troca isolada.
 
-### 4.3 Higiene do repositório — importância baixa, esforço S
+### 4.3 Higiene do repositório — **feito em 2026-11-16**
 
-- `git rm --cached bot.log` e `git rm --cached -r .github/context-mode`; acrescentar `bot.log` e `.github/context-mode/` ao `.gitignore`.
+- `bot.log` e `.github/context-mode` saíram do índice do git (`git rm --cached`, os arquivos locais ficam) e entraram no `.gitignore`.
 - Conteúdo conferido: sem token, senha ou URL de banco. `bot.log` expõe o caminho `/storage/home/<usuário>/…` do servidor; o histórico antigo continua com ele (reescrever histórico não compensa).
-- Depois: atualizar "Higiene pendente" em `docs/topicos/ambiente-deploy.md` e a pendência do `AGENTS.md`.
+- Documentação: "Cuidados e higiene" de `docs/topicos/ambiente-deploy.md` (inclui o cuidado no primeiro `git pull` em pasta com `bot.log` modificado), pendência do `AGENTS.md` e a correção de `docs/auditoria-beta/correcoes.md`, que dizia por engano que o `bot.log` já era ignorado.
 
 ### 4.4 Helper único para escrita de JSON — importância baixa-média, esforço S/M
 
@@ -92,7 +92,7 @@ Regras do processo (do `AGENTS.md`): especificação curta → aprovação → t
 2. **`CLAUDE.md`**: fica como import (`@AGENTS.md`). Motivo: uma única fonte; cópia diverge. O `docs:check` falha se o import sumir.
 3. **`competitionTable.ts`**: esperar o Grupo 3 do pacote cirúrgico; não antecipar.
 4. **Alcance das regras de engenharia**: valem para código **novo e alterado**. Código antigo é ajustado quando for tocado (dividir o arquivo antes de acrescentar a ele); não há refatoração em massa.
-5. **Ordem de execução**: 4.1 (`goalUi.ts`, feito) e 4.3 (higiene) primeiro, por serem independentes; depois Grupo 2 → 3 → 4 do pacote; 4.4 (helper de JSON) quando não houver branch paralela mexendo nos mesmos arquivos.
+5. **Ordem de execução**: 4.1 (`goalUi.ts`, feito) e 4.3 (higiene, feito) primeiro, por serem independentes; depois Grupo 2 → 3 → 4 do pacote; 4.4 (helper de JSON) quando não houver branch paralela mexendo nos mesmos arquivos.
 
 Qualquer uma pode ser revista pelo dono; se mudar, atualize esta seção e o tópico `confiabilidade`.
 
@@ -102,4 +102,4 @@ Continua exigindo aprovação do dono, pelas regras do `AGENTS.md`: a especifica
 
 Mensagem sugerida:
 
-> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. O item 4.1 já está feito. Rode `git fetch` e confira que a `main` local está atualizada; crie uma branch nova para o próximo item (4.3, higiene do repositório), apresente a especificação e aguarde minha aprovação antes de executar. Rode `npm run check` antes de cada commit.
+> Leia `AGENTS.md` e `plan/divida-regras-engenharia-2026-11-16.md`. Os itens 4.1 e 4.3 já estão feitos. Rode `git fetch` e confira que a `main` local está atualizada; o próximo é o Grupo 2 de `plan/beta-cirurgico-2026-11-13.md`: crie uma branch nova, apresente a especificação e os testes Red e aguarde minha aprovação antes de implementar. Rode `npm run check` antes de cada commit.

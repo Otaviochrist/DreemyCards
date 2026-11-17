@@ -42,7 +42,7 @@ Complementam o bloco de regras do AGENTS.md. Ao propor mudança, diga como ela s
 | A-06 Empréstimo inconsistente | pendência registrada uma vez em log e em `dreemycards_audit` (`loan.blocked`); relatório econômico do `/admin` lista vencidos há mais de 5 min; erro de banco ainda interrompe o ciclo (de propósito, para a folha não avançar sem o retorno). Reparo manual: marcar `returnedAt` no empréstimo e `endedAt` no contrato de destino | build + reinício |
 | A-07/A-08 Deadlock/conflito | retry em `financialTransaction` (acima) | — |
 | A-09/A-10 Nacionalidade | ver [ficha.md](ficha.md) | `prisma:push` não necessário |
-| A-12 Higiene / A-13 `npm audit` | saída acidental e zip saíram do versionamento; discord.js 14.28.1 e undici 6.29.1 | — |
+| A-12 Higiene / A-13 `npm audit` | saída acidental e zip saíram do versionamento (`bot.log` só em 2026-11-16, ver [ambiente-deploy](ambiente-deploy.md)); discord.js 14.28.1 e undici 6.29.1 | — |
 | A-14 Encerramento limpo | `shutdown.ts` | build + reinício |
 | A-19 Mensagem técnica | `userErrorText` nos nove pontos que repassavam `error.message` | — |
 

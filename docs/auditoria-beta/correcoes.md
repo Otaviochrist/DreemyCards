@@ -135,7 +135,7 @@ Limites conhecidos:
 
 ## A-12 e A-13
 
-- Saíram do versionamento (os arquivos continuam no disco): `dreemycards@5.0.0` e `tsx` (saída de `npm` sem aspas, vazios) e `updates/*.zip`, agora no `.gitignore`. `bot.log` já era ignorado. Os logs de `docs/auditoria-beta/evidencias/` são evidência e ficam.
+- Saíram do versionamento (os arquivos continuam no disco): `dreemycards@5.0.0` e `tsx` (saída de `npm` sem aspas, vazios) e `updates/*.zip`, agora no `.gitignore`. O `bot.log` continuou versionado (este texto dizia que ele já era ignorado, o que estava errado) e só saiu em 2026-11-16, junto com `.github/context-mode`; os dois estão no `.gitignore`. Os logs de `docs/auditoria-beta/evidencias/` são evidência e ficam.
 - `.env.example` documenta `REDIS_URL` e não cita mais `/reloadplayers`.
 - `npm audit --omit=dev`: 0 alertas. O discord.js passou de 14.27.0 para 14.28.1 e o `undici` de 6.29.0 para 6.29.1, que o intervalo `^6.27.0` do discord.js aceita. Sem mudança de API usada pelo bot; suíte e build verdes.
 

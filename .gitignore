@@ -16,3 +16,7 @@ ajustar-leandro.cjs
 dreemycards@*
 tsx
 updates/*.zip
+
+# Log local do bot e estatisticas de sessao de ferramenta; nao fazem parte do codigo
+bot.log
+.github/context-mode/
