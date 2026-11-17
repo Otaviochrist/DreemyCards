@@ -68,6 +68,12 @@ node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/_tests/bet
 - Green: `ui/renderCache.ts` (74 linhas); `roundPoster.ts` 471 → 443 linhas; `competitionTable.ts` com `encode("png")` e cache; `SELECTABLE_RP_ATTRS`/`SELECTABLE_SKILL_IDS` em `config/rp.ts`; `fichaCommand.ts`, `sheetUi.ts`, `promise.ts` e `nationality.ts` sem linhas a mais. Nenhum teste antigo ajustado.
 - Portão: `npm run check` com saída 0, 810 testes em 82 suítes. Não testado ao vivo; não implantado.
 
+## Grupo 4 — reproduções na suíte (feito em 2026-11-17)
+
+- Decisões do dono: reproduções já corrigidas (R01, R03, R04, R06, R10, R12) não são duplicadas, ganham a tabela Rxx → teste do pacote; as oito não corrigidas (R02, R05, R07, R08, R09, R11, R13, R14) entram no `npm run check` como "[defeito conhecido]" em `src/_tests/beta/known-defects/`, por domínio.
+- Só testes e documentação. Os oito passam (o defeito continua). o render.cjs da auditoria ficou de fora: a tabela agora tem cache e fila, e a medição perdeu o sentido.
+- Portão: `npm run check` com saída 0. Não testado ao vivo; não implantado.
+
 ## Grupos seguintes, preservando a ordem solicitada
 
 1. ~~Grupo 2~~ feito (seção acima). Texto original: confirmação antes do I/O nos fluxos adiáveis, preservando abertura de modal e blacklist; isolamento por partida/lobby; cooldown compartilhado pelo router e reset. Red antes de Green e nova aprovação conforme a regra vigente.

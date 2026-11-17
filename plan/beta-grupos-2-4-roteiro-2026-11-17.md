@@ -111,6 +111,8 @@ Red sugerido: PNG válido via `encode("png")` sem `toBuffer`; segunda chamada id
 
 ## 3. Grupo 4 — integrar as reproduções ao harness e à suíte
 
+**Decisões do dono (2026-11-17):** (1) as reproduções já corrigidas (R01, R03, R04, R06, R10, R12) **não** são duplicadas: saem do harness e ganham uma tabela Rxx → teste que cobre a correção; (2) as não corrigidas (R02, R05, R07, R08, R09, R11, R13, R14) entram no `npm run check` como **defeito conhecido**, divididas por domínio, com "[defeito conhecido]" no nome. Quem corrigir uma delas inverte o teste junto. Só testes, sem código de produção. O conteúdo abaixo é o mapeamento original; onde divergir, valem as decisões acima.
+
 - O harness da auditoria completa **não está na `main`**. Trazer de `fix/beta-blockers`: `scripts/audit-completa/{jest.config.cjs,render.cjs,reproducoes.test.ts}` e `docs/auditoria-completa-2026-11-13*.{md,json}`. Conferir se ainda compilam contra a `main`.
 - `reproducoes.test.ts` tem cerca de 361 linhas: dividir por domínio (cartas, router, competições, cooldown, aleatoriedade) **ao** modificá-lo.
 - Inverter R01, R03, R04, R06, R10 e R12: deixam de "reproduzir o defeito" e passam a afirmar a correção. Os demais Rxx continuam classificados explicitamente como defeitos não corrigidos.

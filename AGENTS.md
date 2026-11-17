@@ -113,7 +113,7 @@ Padrão: build → reiniciar. Acrescente `npm run deploy` se mudou definição d
 ## Pendências conhecidas
 
 - **Dívida em relação às regras de engenharia** (arquivos > 300 linhas, casts, Prisma em handlers; `toBuffer` zerado em 2026-11-17). As regras valem para código novo e alterado; o antigo é ajustado quando tocado: retrato em [confiabilidade](docs/topicos/confiabilidade.md); plano de execução em `plan/divida-regras-engenharia-2026-11-16.md`.
-- **Pacote cirúrgico do beta**: grupos 1–3 feitos; grupo 4 pendente (`plan/beta-cirurgico-2026-11-13.md`; roteiro em `plan/beta-grupos-2-4-roteiro-2026-11-17.md`).
+- **Pacote cirúrgico do beta**: grupos 1–4 feitos (`plan/beta-cirurgico-2026-11-13.md`); os defeitos conhecidos da auditoria completa (R02, R05, R07, R08, R09, R11, R13, R14) estão afirmados em `src/_tests/beta/known-defects/` até serem corrigidos.
 - Regras de transferência de 30/10 (janelas automáticas, 125 %, máx. 3 trocas) e lesão durante a partida: aprovadas, **não implementadas**.
 - Novo ensaio de carga com o pôster corrigido, ensaio com Redis real e conferência visual no Discord: **não feitos** (o limite de 22 usuários segue estimativa).
 - Higiene: `docs/codebase/*.md` é instantâneo antigo.

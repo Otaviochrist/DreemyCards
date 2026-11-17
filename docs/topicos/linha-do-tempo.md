@@ -25,4 +25,6 @@
 | 2026-11-17 | Pacote cirúrgico grupo 2: confirmação por adesão no router (`events/interactionAck.ts`), worker de competições isolado por partida/lobby, `resetCooldown` libera a chave real do rate limit | [confiabilidade](confiabilidade.md) |
 | 2026-11-17 | Pacote cirúrgico grupo 3: cache único de imagens `ui/renderCache.ts` (pôster + tabela, sem `toBuffer` em `src/`); `cavarFalta`/`cavador_falta` ocultos das escolhas | [confiabilidade](confiabilidade.md), [ficha](ficha.md) |
 
+| 2026-11-17 | Pacote cirúrgico grupo 4: reproduções da auditoria completa integradas à suíte (corrigidas → testes do pacote; oito defeitos conhecidos em `src/_tests/beta/known-defects/`) | [confiabilidade](confiabilidade.md) |
+
 Contagens de testes por data (referência histórica): 408/43 suítes (auditoria inicial) → 501/53 (30/10) → 672/66 (09/11) → 741/71 (12/11) → 749/73 (13/11, antes do pacote cirúrgico) → 764/76 (13/11, após o grupo 1) → 789/79 (17/11, após o grupo 2) → 810/82 (17/11, após o grupo 3). Para o número atual rode `npm run check`.

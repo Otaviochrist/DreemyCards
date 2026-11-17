@@ -59,7 +59,10 @@ Numeração própria (A01, A02, A22, R01…R12), de outra rodada de auditoria (`
 - **Grupo 1 — feito** (`8b0fdc0`): A01 `services/lineupService.ts`; A02 trava do collector; A22 `randomSequence.ts`. Testes em `src/_tests/beta/` (`position`, `collector`, `roll-random`), incluídos nos `roots` do Jest e excluídos do build.
 - **Grupo 2 — feito** (2026-11-17, branch `fix/beta-grupo2`): A05 confirmação por adesão no router (`events/interactionAck.ts`: `Command.ack` e prefixos de botão adiáveis; hoje só `/position` e `rp:overview:`), blacklist num único ponto com erro de consulta logado e mensagem segura; A06 `competitions/runtime.ts` isola erro por partida e por lobby e sempre drena a outbox; A20 `resetCooldown` (`security/rateLimit.ts`) libera a mesma chave Redis/memória que o router consome (antes limpava outro mapa e não tinha efeito). Testes `router-ack`, `competition-runtime`, `cooldown`. Não testado ao vivo.
 - **Grupo 3 — feito** (2026-11-17): `ui/renderCache.ts` é o cache único de imagens (TTL, entradas, bytes; fila de uma renderização por vez para o processo inteiro), usado pelo pôster e pela tabela; `competitionTable.ts` usa `canvas.encode("png")`. `cavarFalta`/`cavador_falta` ocultos das escolhas novas (A24; ver [ficha.md](ficha.md)). Testes `render-cache`, `competition-table`, `hidden-choices`. Não testado ao vivo.
-- **Grupo 4 — pendente**: integrar R01, R03, R04, R06, R10, R12 na suíte principal.
+- **Grupo 4 — feito** (2026-11-17): as reproduções da auditoria completa (`docs/auditoria-completa-2026-11-13.md`) foram integradas à suíte. Só testes e documentação.
+  - Corrigidas (a reprodução original foi substituída pelo teste que comprova a correção): R01 → `src/_tests/beta/collector.test.ts`; R03 → `router-ack.test.ts`; R04 → `competition-runtime.test.ts`; R06 → `cooldown.test.ts`; R10 → `roll-random.test.ts`; R12 → `position.test.ts`.
+  - **Defeitos conhecidos** (afirmam o defeito que continua; quem corrigir inverte o teste junto), em `src/_tests/beta/known-defects/`: R02 → `collector-router.test.ts` (handler já iniciado roda após o fim do collector); R05 e R14 → `competitions.test.ts` (worker sem paginação deixa o 101º jogo sem visita; aviso de lobby expirado se perde se a outbox falha); R07 e R09 → `match-engine.test.ts` (drible vence no desempate abaixo da mínima; leitor aceita estado parcial e o contador vira NaN); R08 → `outbox.test.ts` (timeout não cancela o envio que completa depois); R11 e R13 → `config-catalog.test.ts` (JSON de configuração inválido derruba os defaults; carta fora do catálogo geral some da coleção).
+  - o script render.cjs da auditoria (medição de renderização da tabela) não foi trazido: media a tabela sem cache e sem fila, e com o `renderCache` as chamadas iguais deixam de renderizar, então o número não significa mais o mesmo.
 - Não faz parte do pacote: demais achados, recalibrar economia, regras de drible, migrations, deploy, dados de produção.
 
 ## Pendências de confiabilidade
@@ -82,7 +85,7 @@ As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-
 
 ## Testes
 
-`tests/blacklist.test.ts`, `competition-outbox.test.ts`, `round-poster.test.ts`, `shutdown.test.ts`, `transaction-retry.test.ts`, `user-error.test.ts`, `rate-limit-atomic.test.ts`, `src/_tests/beta/*.test.ts`.
+`tests/blacklist.test.ts`, `competition-outbox.test.ts`, `round-poster.test.ts`, `shutdown.test.ts`, `transaction-retry.test.ts`, `user-error.test.ts`, `rate-limit-atomic.test.ts`, `src/_tests/beta/*.test.ts` e `src/_tests/beta/known-defects/*.test.ts` (defeitos conhecidos: o teste afirma o defeito e deve ser invertido por quem o corrigir).
 
 ## Registro datado
 
