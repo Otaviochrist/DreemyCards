@@ -44,6 +44,27 @@ function listFiles(dir, extension) {
     return out;
 }
 
+/** Existência com maiúsculas/minúsculas exatas: o CI roda em Linux, o Windows não diferencia. */
+function existsExact(target) {
+    let current = ".";
+    for (const segment of target.split(/[\\/]/)) {
+        if (segment === "" || segment === ".") continue;
+        if (segment === "..") {
+            current = path.join(current, "..");
+            continue;
+        }
+        let entries;
+        try {
+            entries = fs.readdirSync(current);
+        } catch {
+            return false;
+        }
+        if (!entries.includes(segment)) return false;
+        current = path.join(current, segment);
+    }
+    return true;
+}
+
 /** Expande `prefixo_{a,b,c}` em prefixo_a, prefixo_b, prefixo_c. */
 function expandBraces(token) {
     const match = token.match(/^(.*)\{([^}]+)\}(.*)$/);
@@ -63,7 +84,8 @@ for (const [file, fullContent] of text) {
         if (token.startsWith(".") && !token.includes("/") && !fs.existsSync(token)) continue; // extensão solta, ex.: `.test.ts`
         for (const candidate of expandBraces(token)) {
             const clean = candidate.replace(/\/$/, "");
-            const direct = ["", "src/", "tests/", "scripts/", "docs/", "assets/"].some((base) => fs.existsSync(base + clean));
+            if (IGNORED_DIRS.has(clean.split("/")[0])) continue; // pasta gerada ou local (dist/, node_modules/): não existe no CI
+            const direct = ["", "src/", "tests/", "scripts/", "docs/", "assets/"].some((base) => existsExact(base + clean));
             const parts = clean.split("/");
             if (direct || parts.every((part) => byName.has(part))) continue;
             errors.push(`${file}: referência inexistente \`${candidate}\``);
@@ -71,7 +93,7 @@ for (const [file, fullContent] of text) {
     }
     for (const match of content.matchAll(/\]\(([^)#\s]+)(#[^)]*)?\)/g)) {
         if (/^https?:/.test(match[1])) continue;
-        if (!fs.existsSync(path.join(path.dirname(file), match[1]))) errors.push(`${file}: link quebrado (${match[1]})`);
+        if (!existsExact(path.join(path.dirname(file), match[1]))) errors.push(`${file}: link quebrado (${match[1]})`);
     }
 }
 
