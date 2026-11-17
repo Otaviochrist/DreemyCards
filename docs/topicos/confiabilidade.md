@@ -67,7 +67,7 @@ Numeração própria (A01, A02, A22, R01…R12), de outra rodada de auditoria (`
 
 ## Dívida conhecida em relação às regras (retrato de 2026-11-16)
 
-As regras do AGENTS.md valem para código novo e alterado; o código anterior a elas não foi refatorado. Retrato medido neste dia (reveja com `wc -l`/`grep`, não com este texto):
+As regras do AGENTS.md valem para código novo e alterado; o código anterior a elas não foi refatorado. Ordem, método e decisões pendentes para pagar essa dívida: `plan/divida-regras-engenharia-2026-11-16.md`. Retrato medido neste dia (reveja com `wc -l`/`grep`, não com este texto):
 
 - **Arquivos com mais de 300 linhas em `src/`**: 21, os maiores `controllers/competitionWizard.ts` (935), `commands/rp/fichaCommand.ts` (821), `competitions/service.ts` (784), `rp/engine.ts` (727), `economy/clubs.ts` (727). Regra: dividir o módulo **antes** de acrescentar a ele.
 - **Casts**: 27 `as unknown as` em `src/` (a maioria escrevendo JSON no Prisma; 41 usos de `InputJsonValue`). Zero `any` explícito. Para escrita de JSON use o helper `json()` de `competitions/config.ts` (um único cast auditado) em vez de novo cast inline; para **leitura** use os leitores de `competitions/json.ts` e `rp/stateJson.ts`.
