@@ -1,7 +1,8 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { financialTransaction, isRetryableTransactionError, TX_MAX_ATTEMPTS, transactionBackoffMs } from "../src/economy/wallet";
 
-const known = (code: string, meta?: Record<string, unknown>) => new Prisma.PrismaClientKnownRequestError("falha", { code, clientVersion: "6.12.0", meta });
+const known = (code: string, meta?: Record<string, unknown>) =>
+    new Prisma.PrismaClientKnownRequestError("falha", { code, clientVersion: "6.12.0", meta });
 const deadlock = new Prisma.PrismaClientUnknownRequestError("ERROR: deadlock detected (40P01)", { clientVersion: "6.12.0" });
 
 function dbFailing(errors: unknown[]) {

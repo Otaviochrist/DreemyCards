@@ -27,7 +27,12 @@ async function withLimit(step: ShutdownStep, ms: number): Promise<void> {
  * Encerra em ordem (Discord, Redis, banco), cada etapa com limite de tempo, e sai antes do `SHUTDOWN_HARD_MS`.
  * O banco desfaz sozinho transações cortadas; fechar o pool evita conexão presa até o timeout do servidor (A-14).
  */
-export function installShutdown(steps: ShutdownStep[], exit: (code: number) => void = (code) => process.exit(code), stepMs = SHUTDOWN_STEP_MS, hardMs = SHUTDOWN_HARD_MS) {
+export function installShutdown(
+    steps: ShutdownStep[],
+    exit: (code: number) => void = (code) => process.exit(code),
+    stepMs = SHUTDOWN_STEP_MS,
+    hardMs = SHUTDOWN_HARD_MS,
+) {
     let running: Promise<void> | null = null;
     const shutdown = (signal: string): Promise<void> => {
         if (running) return running;
