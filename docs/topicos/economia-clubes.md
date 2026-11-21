@@ -20,7 +20,7 @@
 | `config/economy.ts` | preços de compra, revenda 1 %, packs, `RESPEC_BASE_PRICE` 10k (1ª grátis), cooldowns |
 | `config/clubEconomy.ts` | faixas A–D da Série A (verba única e teto semanal), `OWNER_WAGE_PERCENT` 40, `OPERATING_EXPENSE_PERCENT` 20, `OFFER_TTL_MS` 72 h, `nextPayrollDate` |
 | `config/serieA.ts`, `clubStrength.ts`, `clubBanners.ts` | 20 clubes, força inicial 0–3 (editável), banners 1024×341 (`scripts/build-club-banners.cjs`) |
-| `controllers/adminFlow.ts` | ações `economia_temporada`, `economia_janela`, `economia_aporte`, `economia_relatorio`, `money` |
+| `controllers/adminEconomyModals.ts` (despachado por `adminFlow.ts`) | ações `economia_temporada`, `economia_janela`, `economia_aporte`, `economia_relatorio`, `money` |
 
 Membros (`dreemyrp_members`): `role` owner/player e `leftAt` (saída); clube em `dreemyrp_clubs` (`ownerId`, `npcConst`; nome único da Série A).
 
