@@ -1,12 +1,18 @@
-import { NATIONALITIES, sheetNationality } from "../config/nationalities";
+import { NATIONALITIES, nationalityByCode, sheetNationality } from "../config/nationalities";
 import { randomUUID } from "node:crypto";
+import { parsePlayerGender, sheetPlayerGender, type PlayerGender } from "./sheetIdentity";
 import type { Prisma } from "@prisma/client";
 import { Routes, type RESTGetAPIGuildMemberResult } from "discord.js";
 import type DreemyClient from "../client";
 import {
     CLUB_ROLES,
+    FEMALE_ROLE,
+    INFLUENCER_ROLE,
+    MALE_ROLE,
+    NO_PROMISE_ROLE,
     PLAYER_ROLE_GUILD,
     POSITION_ROLES,
+    PROMISE_ROLE,
     SKILL_ROLES,
     STAR_ROLES,
     WITHOUT_CLUB,
@@ -18,6 +24,11 @@ const managed = [
     WITH_SHEET,
     WITHOUT_SHEET,
     WITHOUT_CLUB,
+    PROMISE_ROLE,
+    NO_PROMISE_ROLE,
+    INFLUENCER_ROLE,
+    MALE_ROLE,
+    FEMALE_ROLE,
     ...Object.values(POSITION_ROLES),
     ...Object.values(SKILL_ROLES),
     ...Object.values(STAR_ROLES),
@@ -44,8 +55,27 @@ function lookup(roles: Record<string, string>, key: string | number) {
     return Object.hasOwn(roles, key) ? roles[key] : undefined;
 }
 
-export function desiredPlayerRoles(sheet: { skillId: string | null; position: string; fintas: number } | null, club: string | null) {
+/** Promessa = as 3 faces distribuídas na criação (`PROMISE_DISCOUNTS` gasto não a apaga). */
+const PROMISE_FACES = 3;
+
+function genderRole(gender: PlayerGender | undefined): string | undefined {
+    return gender === "homem" ? MALE_ROLE : gender === "mulher" ? FEMALE_ROLE : undefined;
+}
+
+export function desiredPlayerRoles(
+    sheet: { skillId: string | null; position: string; fintas: number; promiseFaces?: readonly string[]; stats?: unknown } | null,
+    club: string | null,
+    influencer?: { nationality: string; gender?: string } | null,
+) {
     const clubRole = club ? lookup(CLUB_ROLES, club) : undefined;
+    if (!sheet?.skillId && influencer) {
+        const country = nationalityByCode(influencer.nationality);
+        return new Set(
+            [WITH_SHEET, INFLUENCER_ROLE, country?.roleId, genderRole(parsePlayerGender(influencer.gender))].filter((role): role is string =>
+                Boolean(role),
+            ),
+        );
+    }
     return new Set(
         (sheet?.skillId
             ? [
@@ -53,6 +83,8 @@ export function desiredPlayerRoles(sheet: { skillId: string | null; position: st
                   lookup(POSITION_ROLES, sheet.position),
                   lookup(SKILL_ROLES, sheet.skillId),
                   lookup(STAR_ROLES, sheet.fintas),
+                  sheet.promiseFaces?.length === PROMISE_FACES ? PROMISE_ROLE : NO_PROMISE_ROLE,
+                  genderRole(sheetPlayerGender(sheet.stats)),
                   club ? clubRole : WITHOUT_CLUB,
               ]
             : [WITHOUT_SHEET, clubRole]
@@ -74,7 +106,8 @@ export async function syncPlayerRoles(client: DreemyClient, guildId: string | nu
                 const sheet = await tx.dreemyrp_sheets.findUnique({ where: { discordId } });
                 const member = await tx.dreemyrp_members.findFirst({ where: { discordId, leftAt: null }, orderBy: { joinedAt: "desc" } });
                 const club = member && (await tx.dreemyrp_clubs.findUnique({ where: { uuid: member.clubId } }));
-                const desired = desiredPlayerRoles(sheet, club?.name ?? null);
+                const influencer = sheet?.skillId ? null : await tx.dreemyrp_influencers.findUnique({ where: { discordId } });
+                const desired = desiredPlayerRoles(sheet, club?.name ?? null, influencer);
                 const where = { discordId, version: job.version };
                 try {
                     const signal = AbortSignal.timeout(15_000);
@@ -83,7 +116,7 @@ export async function syncPlayerRoles(client: DreemyClient, guildId: string | nu
                     })) as RESTGetAPIGuildMemberResult;
                     const held = new Set(current.roles);
                     const roles =
-                        job.clearNationality && !sheetNationality(sheet?.stats)
+                        influencer || (job.clearNationality && !sheetNationality(sheet?.stats))
                             ? [...managed, ...NATIONALITIES.map((country) => country.roleId)]
                             : managed;
                     for (const role of roles) {

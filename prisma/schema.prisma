@@ -461,3 +461,12 @@ model dreemyrp_role_sync {
 
   @@index([retryAt])
 }
+
+/// Cadastro de Influencer: sem ficha de jogador (posição, habilidade, dados). Exclusivo com dreemyrp_sheets (garantido no serviço).
+model dreemyrp_influencers {
+  discordId   String   @id
+  name        String
+  gender      String
+  nationality String
+  createdAt   DateTime @default(now())
+}

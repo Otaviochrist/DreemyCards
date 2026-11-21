@@ -52,3 +52,12 @@ export const CLUB_ROLES = {
     Coritiba: "1561413714970673248",
     Remo: "1561413689859645451",
 };
+
+/** Cargos de Dom Natural (Promessa/Sem Promessa) e de profissão, criados no servidor em 2026-11-20. */
+export const PROMISE_ROLE = "1573470246646321213";
+export const NO_PROMISE_ROLE = "1573470248315781191";
+export const INFLUENCER_ROLE = "1573470242162868224";
+
+/** Cargos da categoria Gênero (Masculino/Feminino), dados a partir do gênero escolhido no cadastro. */
+export const MALE_ROLE = "1561413724542083193";
+export const FEMALE_ROLE = "1561413725653565450";

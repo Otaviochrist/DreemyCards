@@ -18,6 +18,7 @@ it("asks for the name before choosing a position and persists it with the new sh
     const tx = {
         dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 5, used: false }), update: jest.fn() },
         dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null), create },
+        dreemyrp_influencers: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const client = {
         prisma: { ...tx, $transaction: jest.fn(async (operation: (value: typeof tx) => Promise<unknown>) => operation(tx)) },
@@ -52,6 +53,10 @@ it("asks for the name before choosing a position and persists it with the new sh
     });
     expect(submitted.editReply).toHaveBeenCalledTimes(1);
     expect(create).not.toHaveBeenCalled();
+    // A aba Profissão vem depois do modal; Jogador segue para a posição.
+    const profession = { customId: options.customIds!.at(-1)!, values: ["jogador"], deferUpdate: jest.fn(), editReply: jest.fn() };
+    await options.onCollect(profession as unknown as StringSelectMenuInteraction, { stop: jest.fn() });
+    expect(profession.editReply).toHaveBeenCalledTimes(1);
     const skill = {
         customId: options.customIds![1],
         values: [Object.keys(RP_SKILLS)[0]],
@@ -95,6 +100,7 @@ it("requires nationality between name and position on the configured server and 
     const client = {
         prisma: {
             dreemyrp_sheets: { findUnique: jest.fn().mockResolvedValue(null) },
+            dreemyrp_influencers: { findUnique: jest.fn().mockResolvedValue(null) },
             dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 8, used: false }) },
         },
     } as unknown as DreemyClient;
@@ -129,7 +135,11 @@ it("requires nationality between name and position on the configured server and 
             } as unknown as StringSelectMenuInteraction,
             { stop: jest.fn() },
         );
+        // Depois do modal vem a aba Profissão; só então a nacionalidade.
         expect(submitted.editReply.mock.calls[0][0].components).toHaveLength(1);
+        const profession = { customId: options.customIds!.at(-1)!, values: ["jogador"], deferUpdate: jest.fn(), editReply: jest.fn() };
+        await options.onCollect(profession as unknown as StringSelectMenuInteraction, { stop: jest.fn() });
+        expect(profession.editReply.mock.calls[0][0].components).toHaveLength(1);
         const skill = {
             customId: options.customIds![1],
             values: [Object.keys(RP_SKILLS)[0]],

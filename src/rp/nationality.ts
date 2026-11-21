@@ -1,4 +1,5 @@
 import { getOrCreatePromiseRoll, allocatePromise, isPromiseRoll, PROMISE_DISCOUNTS, PromiseAllocationRequired } from "./promise";
+import { INFLUENCER_ROLE } from "../config/playerRoles";
 import { queuePlayerRoles } from "./playerRoles";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -81,6 +82,8 @@ async function countryRoleHolders(guild: Guild, roleIds: readonly string[]): Pro
     for (;;) {
         const members = await guild.members.list({ limit: 1000, after, cache: false });
         for (const member of members.values()) {
+            // Influencer não ocupa vaga de seleção, mesmo com o cargo do país.
+            if (member.roles.cache.has(INFLUENCER_ROLE)) continue;
             for (const [roleId, users] of holders) {
                 if (member.roles.cache.has(roleId)) users.add(member.id);
             }
@@ -338,6 +341,8 @@ export async function createNationalSheet(db: PrismaClient, guild: Guild | null,
                     if (turn) await lockTurn(tx, turn);
                     const existing = await tx.dreemyrp_sheets.findUnique({ where: { discordId: input.discordId } });
                     if (existing?.skillId) throw new NationalityError("Você já tem ficha neste Discord.");
+                    if (await tx.dreemyrp_influencers.findUnique({ where: { discordId: input.discordId } }))
+                        throw new NationalityError("Você já tem cadastro de Influencer neste Discord.");
                     const previous = sheetNationality(existing?.stats);
                     if (previous && previous.code !== country?.code)
                         throw new NationalityError("A nacionalidade da sua ficha não pode ser alterada.");

@@ -1,4 +1,5 @@
 import { resetCharacter } from "../rp/sheetService";
+import { closeInfluencer } from "../rp/influencerService";
 import { readMatchState, readStreetState } from "../rp/stateJson";
 import { careerBySheet } from "../competitions/career";
 import { MatchParticipationError } from "../rp/participation";
@@ -571,6 +572,22 @@ export async function handleAdminButton(client: DreemyClient, interaction: Butto
                 details: { cardId: action.cardId },
             });
             await interaction.editReply({ content: okText("Carta removida do elenco e da escalação."), components: [] });
+            return;
+        }
+
+        if (action.kind === "sheetReset" && !action.sheetId && !action.archive) {
+            // Sem ficha de jogador: o alvo pode ser um cadastro de Influencer (serviço próprio, sem sorteio nem clube).
+            const closed = await closeInfluencer(client.prisma, interaction.guildId, action.targetId);
+            if (!closed.ok) {
+                await interaction.editReply({ content: denyText("Sem ficha."), components: [] });
+                return;
+            }
+            await audit(client, { actorId: interaction.user.id, action: "rp.influencer.reset", targetId: action.targetId, details: {} });
+            const synced = await syncPlayerRoles(client, interaction.guildId, action.targetId);
+            await interaction.editReply({
+                content: okText(`Cadastro de Influencer de <@${action.targetId}> apagado.${synced ? "" : ` ${ROLES_PENDING}`}`),
+                components: [],
+            });
             return;
         }
 

@@ -52,6 +52,11 @@ import {
 import { applyTrainPoint, getSheet, initialSheetProgress, resolveTraining } from "../../rp/store";
 import { allocatePromise, getOrCreatePromiseRoll, isPromiseRoll, PromiseAllocationRequired } from "../../rp/promise";
 import { respecSheet } from "../../rp/sheetService";
+import { parseProfession, type Profession } from "../../rp/profession";
+import { closeInfluencer, createInfluencer, findInfluencer } from "../../rp/influencerService";
+import { influencerClosedPayload, influencerCloseConfirmPayload, influencerHubPayload, professionPayload } from "../../rp/professionUi";
+import { nationalityPayload } from "../../rp/nationality";
+import type { InfluencerHubAction } from "../../rp/fichaHub";
 import { replySceneError } from "../../ui/theme";
 
 type SheetIds = {
@@ -73,6 +78,7 @@ export default class extends Command {
 
     async handleExecution(client: DreemyClient, interaction: ChatInputCommandInteraction) {
         const sheet = await getSheet(client, interaction.user.id);
+        const influencer = sheet ? null : await findInfluencer(client.prisma, interaction.user.id);
         const hasSheet = Boolean(sheet);
         const needsSetup = Boolean(sheet && !sheet.skillId);
         const hubId = randomUUID();
@@ -82,12 +88,14 @@ export default class extends Command {
         const positionNext = randomUUID();
         const respecConfirm = randomUUID();
         const respecCancel = randomUUID();
-        const needsWelcome = !hasSheet || needsSetup;
-        const body = {
-            embeds: [sheetHubEmbed(hasSheet, needsSetup, sheet)],
-            components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
-            files: needsWelcome ? [fichaWelcomeAttachment()] : [fichaHubBannerAttachment()],
-        };
+        const needsWelcome = (!hasSheet && !influencer) || needsSetup;
+        const body = influencer
+            ? influencerHubPayload(hubId, influencer)
+            : {
+                  embeds: [sheetHubEmbed(hasSheet, needsSetup, sheet)],
+                  components: [sheetHubSelect(hubId, hasSheet, needsSetup)],
+                  files: needsWelcome ? [fichaWelcomeAttachment()] : [fichaHubBannerAttachment()],
+              };
         const message =
             interaction.deferred || interaction.replied
                 ? await interaction.editReply(body)
@@ -131,6 +139,55 @@ export default class extends Command {
         let pendingPosition: RpPosition | null = null;
         let positionIndex = 0;
         let leftHub = false;
+        let pendingProfession: Profession | null = null;
+        const professionId = randomUUID();
+        const influencerCloseId = randomUUID();
+
+        // Passo seguinte à profissão (ou ao modal, para quem reconfigura a ficha): nacionalidade e depois posição.
+        const continueCreation = async (source: { editReply: (data: object) => Promise<unknown> }, existingStats?: unknown) => {
+            const guild = interaction.guild;
+            const roles = guild ? await guild.roles.fetch() : null;
+            needsNationality = Boolean(roles && NATIONALITIES.some((country) => roles.has(country.roleId)));
+            if (pendingProfession === "influencer") {
+                // Influencer não ocupa vaga: todas as seleções do servidor ficam disponíveis, sem consulta de lotação.
+                const all = NATIONALITIES.filter((country) => roles?.has(country.roleId));
+                await source.editReply({ content: "", ...nationalityPayload(nationalityIds, all) });
+                return;
+            }
+            pendingCountry = sheetNationality(existingStats) ?? null;
+            if (guild && needsNationality && !pendingCountry) {
+                pendingPosition = null;
+                await source.editReply(await availableNationalityPayload(guild, interaction.user.id, nationalityIds));
+                return;
+            }
+            positionIndex = 0;
+            pendingPosition = RP_POSITIONS[positionIndex];
+            await source.editReply({
+                embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
+                components: [positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex)],
+                files: [positionPreviewBanner(pendingPosition)],
+                attachments: [],
+            });
+        };
+
+        const finishInfluencer = async (source: StringSelectMenuInteraction, country: Nationality) => {
+            if (!pendingName || !pendingGender) return;
+            const result = await createInfluencer(client.prisma, {
+                discordId: interaction.user.id,
+                guildId: interaction.guildId,
+                name: pendingName,
+                gender: pendingGender,
+                nationality: country.code,
+            });
+            if (!result.ok) {
+                await source.followUp({ content: result.cause, flags: MessageFlags.Ephemeral });
+                return;
+            }
+            pendingProfession = null;
+            await source.editReply(influencerHubPayload(ids.hubId, result.data));
+            if (!(await syncPlayerRoles(client, interaction.guildId, interaction.user.id)))
+                await source.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
+        };
 
         const allocationId = randomUUID();
         const promiseId = randomUUID();
@@ -234,7 +291,7 @@ export default class extends Command {
             client,
             message,
             allowedUserIds: [interaction.user.id],
-            customIds: [ids.hubId, ids.skillId, ...nationalityIds],
+            customIds: [ids.hubId, ids.skillId, ...nationalityIds, professionId],
             skipDefer: true,
             time: 180_000,
             multiple: true,
@@ -242,6 +299,10 @@ export default class extends Command {
                 if (nationalityIds.includes(select.customId)) {
                     await select.deferUpdate();
                     const country = nationalityByCode(select.values[0]);
+                    if (pendingProfession === "influencer") {
+                        if (pendingName && country) await finishInfluencer(select, country);
+                        return;
+                    }
                     if (!needsNationality || !pendingName || !country) return;
                     pendingCountry = country;
                     positionIndex = 0;
@@ -252,6 +313,29 @@ export default class extends Command {
                         files: [positionPreviewBanner(pendingPosition)],
                         attachments: [],
                     });
+                    return;
+                }
+                if (select.customId === professionId) {
+                    await select.deferUpdate();
+                    const profession = parseProfession(select.values[0]);
+                    if (!pendingName || !pendingGender || !profession) return;
+                    pendingProfession = profession;
+                    await continueCreation(select);
+                    return;
+                }
+                if (select.customId === ids.hubId && (select.values[0] === "ver_perfil" || select.values[0] === "encerrar")) {
+                    await select.deferUpdate();
+                    const action: InfluencerHubAction = select.values[0];
+                    const profile = await findInfluencer(client.prisma, interaction.user.id);
+                    if (!profile) {
+                        await select.followUp({ content: "Você não tem cadastro de Influencer neste Discord.", flags: MessageFlags.Ephemeral });
+                        return;
+                    }
+                    await select.editReply(
+                        action === "ver_perfil"
+                            ? influencerHubPayload(ids.hubId, profile)
+                            : influencerCloseConfirmPayload(influencerCloseId, ids.respecCancel),
+                    );
                     return;
                 }
                 if (select.customId === ids.hubId) {
@@ -310,25 +394,13 @@ export default class extends Command {
                         pendingName = name;
                         pendingGender = gender;
                         await submitted.deferUpdate();
-                        const guild = interaction.guild;
-                        const roles = guild ? await guild.roles.fetch() : null;
-                        needsNationality = Boolean(roles && NATIONALITIES.some((country) => roles.has(country.roleId)));
-                        pendingCountry = sheetNationality(existing?.stats) ?? null;
-                        if (guild && needsNationality && !pendingCountry) {
-                            pendingPosition = null;
-                            await submitted.editReply(await availableNationalityPayload(guild, interaction.user.id, nationalityIds));
+                        if (!existing) {
+                            // Cadastro novo escolhe a profissão; quem reconfigura uma ficha resetada já é Jogador.
+                            await submitted.editReply(professionPayload(professionId));
                             return;
                         }
-                        positionIndex = 0;
-                        pendingPosition = RP_POSITIONS[positionIndex];
-                        await submitted.editReply({
-                            embeds: [positionPreviewEmbed(pendingPosition, positionIndex)],
-                            components: [
-                                positionPreviewButtons(ids.positionPrevious, ids.positionConfirm, ids.positionNext, positionIndex),
-                            ],
-                            files: [positionPreviewBanner(pendingPosition)],
-                            attachments: [],
-                        });
+                        pendingProfession = "jogador";
+                        await continueCreation(submitted, existing.stats);
                         return;
                     }
                     await select.deferUpdate();
@@ -512,6 +584,7 @@ export default class extends Command {
                 promiseId,
                 fintasId,
                 finishId,
+                influencerCloseId,
             ],
             time: 180_000,
             multiple: true,
@@ -571,9 +644,26 @@ export default class extends Command {
                     });
                     return;
                 }
+                if (button.customId === influencerCloseId) {
+                    const done = await closeInfluencer(client.prisma, interaction.guildId, interaction.user.id);
+                    if (!done.ok) {
+                        await button.followUp({ content: done.cause, flags: MessageFlags.Ephemeral });
+                        return;
+                    }
+                    leftHub = true;
+                    await button.editReply(influencerClosedPayload());
+                    if (!(await syncPlayerRoles(client, interaction.guildId, interaction.user.id)))
+                        await button.followUp({ content: ROLES_PENDING, flags: MessageFlags.Ephemeral });
+                    return;
+                }
                 if (button.customId === ids.respecCancel) {
                     allocation = undefined;
                     creationRoll = undefined;
+                    const profile = await findInfluencer(client.prisma, interaction.user.id);
+                    if (profile) {
+                        await button.editReply(influencerHubPayload(ids.hubId, profile));
+                        return;
+                    }
                     const sheet = await getSheet(client, interaction.user.id);
                     await button.editReply({
                         content: "",

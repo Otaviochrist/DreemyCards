@@ -58,6 +58,7 @@ function scenario(count: number, alreadyHasRole = false) {
         $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
         $executeRaw: jest.fn().mockResolvedValue(1),
         dreemyrp_promise_rolls: { upsert: jest.fn().mockResolvedValue({ roll: 5, used: false }), update: jest.fn() },
+        dreemyrp_influencers: { findUnique: jest.fn().mockResolvedValue(null) },
         dreemyrp_sheets: {
             findUnique: jest.fn().mockResolvedValue(null),
             findMany: jest.fn().mockResolvedValue([]),

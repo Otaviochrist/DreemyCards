@@ -97,7 +97,7 @@ Prefixos: `dreemycards_*` = cartas/legado · `dreemyeconomy_*` = carteiras/finan
 - Cartas: `dreemycards_utils`, `dreemycards_players` (catálogo), `dreemycards_users`, `dreemycards_buttons`, `dreemycards_selectMenu`, `dreemycards_matches`, `dreemycards_audit`.
 - Segurança: `dreemysecurity_blacklist` (`discordId`, `actorId`, `createdAt`).
 - Economia: `dreemyeconomy_{wallets,ledger,clubs,seasons,salary_awards,contracts,offers,loans}` (ver [economia-clubes.md](economia-clubes.md)).
-- RP: `dreemyrp_{sheets,sheet_archive,promise_rolls,role_sync,clubs,members,invites,fixtures,lives,street_matches}` (ver [ficha.md](ficha.md), [partidas.md](partidas.md)).
+- RP: `dreemyrp_{sheets,sheet_archive,promise_rolls,role_sync,influencers,clubs,members,invites,fixtures,lives,street_matches}` (ver [ficha.md](ficha.md), [partidas.md](partidas.md)).
 - Competições: `dreemycompetitions_{npcs,editions,participants,fixtures,results,entitlements,outbox}` (ver [competicoes.md](competicoes.md)).
 - Campos `Json` flexíveis (**leitura só por leitor**): `jogadores`, `vantages`, `functionalities` (look do money), `dice`, `stats` (look/identidade/nacionalidade da ficha), `state` (partidas e amistosos), `details` (audit), `config`/`workflow` (edições), `lineup`/`result` (jogos de competição).
 

@@ -30,3 +30,13 @@ export function fichaHubChoices(hasSheet: boolean, needsSetup = false) {
             : option,
     );
 }
+
+export type InfluencerHubAction = "ver_perfil" | "encerrar";
+
+/** Influencer não treina nem tem carreira: só vê o perfil ou encerra o cadastro. */
+export function influencerHubChoices(): { value: InfluencerHubAction; label: string; description: string }[] {
+    return [
+        { value: "ver_perfil", label: "Ver perfil", description: "Nome, gênero e nacionalidade" },
+        { value: "encerrar", label: "Encerrar cadastro", description: "Apagar o perfil para escolher a profissão de novo" },
+    ];
+}

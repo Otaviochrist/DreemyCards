@@ -18,11 +18,13 @@
 | `rp/nationality.ts`, `config/nationalities.ts`, `controllers/countryRoles.ts` | 40 seleções/IDs de cargos, limite de 25 por país, reserva + entrega do cargo |
 | `controllers/adminFlow.ts` (ações `cargos_ids`, `cargos_paises_ids`) | listagem privada de IDs de cargos/países em TXT — o slash `/listar-ids-paises` foi **removido** (11/11); `npm run deploy` retira o comando antigo do Discord |
 | `rp/playerRoles.ts`, `config/playerRoles.ts` | 46 cargos (registro, posição, habilidade, fintas, clube) no servidor configurado; fila `dreemyrp_role_sync` |
+| `rp/profession.ts`, `rp/professionUi.ts` | aba **Profissão** (Jogador/Influencer, banner `assets/position-banners/ficha-profession.jpg`), perfil e menu do Influencer |
+| `rp/influencerService.ts` | `createInfluencer`, `closeInfluencer`, `findInfluencer` (tabela `dreemyrp_influencers`, transação sem Discord) |
 | `rp/careerUi.ts`, `competitions/career.ts` | `/ficha` → Carreira (estatísticas oficiais) |
 | `ui/fichaBanner.ts`, `ui/canvas.ts` | banner/ficha em imagem; assets em `assets/ficha-*.jpg`, `assets/position-banners/` |
 | `rp/dice.ts`, `config/rp.ts` | dados d12→d17, `RP_SKILLS`, `RP_ATTRS`, `MINIMA`, `TRAINING_OUTCOME_CHANCES` |
 
-Tabelas: `dreemyrp_sheets` (inclui `dailyTrainingDay`, `promiseDiscounts`, `stats` JSON = look + identidade + nacionalidade), `dreemyrp_sheet_archive` (snapshot de personagens encerrados), `dreemyrp_promise_rolls`, `dreemyrp_role_sync`.
+Tabelas: `dreemyrp_influencers` (Influencer: nome, gênero, nacionalidade), `dreemyrp_sheets` (inclui `dailyTrainingDay`, `promiseDiscounts`, `stats` JSON = look + identidade + nacionalidade), `dreemyrp_sheet_archive` (snapshot de personagens encerrados), `dreemyrp_promise_rolls`, `dreemyrp_role_sync`.
 
 ## Regras vigentes
 
@@ -34,16 +36,21 @@ Tabelas: `dreemyrp_sheets` (inclui `dailyTrainingDay`, `promiseDiscounts`, `stat
 - **Resetar ficha** apaga definitivamente (sem snapshot) e permite novo cadastro com novo sorteio. **Encerrar personagem** guarda snapshot para consulta da staff e também libera novo personagem com novo sorteio. `resetCharacter` mantém UUID esperado, bloqueio de participação, contratos, sucessão, ledger e fila de cargos na mesma transação.
 - Nacionalidade: permanente, sem bônus, exibida com bandeira; **limite 25 conta todos os membros com o cargo no Discord** (consulta REST paginada); falha na contagem bloqueia a conclusão, falha na entrega do cargo preserva a ficha e o bot tenta de novo sozinho com espera crescente, até 12 vezes, antes de deixar para a staff (`startNationalityRoleRetry`, A-10). A consulta de vagas ao Discord roda **antes** da transação e vale 10 s (`OCCUPANCY_TTL_MS`); a conclusão entra numa fila por seleção (espera máx. 30 s) e o banco soma as entregas em andamento via `stats.nationalityRoleDeliveredAt` para o limite de 25 continuar exato (A-09). Ficha confirmada antes de qualquer efeito Discord; lock transacional + reserva de entrega.
 - Cargos (`playerRoles`): enfileira dentro da transação de criação/reset/mudança de vínculo, tenta após o commit e retoma pendências no ready e a cada 15 s; abrir a ficha sem configuração também agenda. Sem sincronização retroativa; a versão do registro protege contra remoção de atualização posterior.
-- `stats.playerGender` é preservado pelo reset comum (ainda não concede cargo de gênero). Carreira exige ficha configurada.
+- `stats.playerGender` é preservado pelo reset comum e concede o cargo de gênero (ver regra de 2026-11-20 abaixo). Carreira exige ficha configurada.
 - Carreira: só jogos oficiais de competição concluídos e em que o jogador foi escalado; W.O. e disputa de pênaltis não contam; NPC nunca. Detalhes de métricas no registro abaixo e em [competicoes.md](competicoes.md).
+
+- **Profissão e Dom Natural** (2026-11-20): o cadastro novo passa pela aba **Profissão** depois do modal de nome/gênero e antes da nacionalidade. **Jogador** segue o fluxo de sempre; a profissão de jogador não é gravada (ter ficha já significa ser Jogador; quem reconfigura uma ficha resetada pula a aba). **Influencer** faz nome/gênero + nacionalidade e termina, sem posição, habilidade, Promessa nem fintas, e é gravado em `dreemyrp_influencers`. Ficha de jogador e cadastro de Influencer são excludentes (`createInfluencer` e `createNationalSheet` conferem dentro da transação). A nacionalidade do Influencer **não ocupa vaga**: `countryRoleHolders` ignora quem tem o cargo Influencer, e as 40 seleções ficam sempre disponíveis para ele. `/ficha` do Influencer mostra o perfil com **Ver perfil** e **Encerrar cadastro** (com confirmação); a staff apaga o cadastro pelo reset de ficha do `/admin`.
+- **Cargos** (2026-11-20): `desiredPlayerRoles` ganhou **Promessa** (ficha com as 3 faces) e **Sem Promessa** (ficha sem faces), exclusivos; o Influencer recebe Influencer + Com Ficha + cargo do país (sem cargos de jogador, posição, habilidade, fintas nem clube). Os IDs estão em `config/playerRoles.ts` (`PROMISE_ROLE`, `NO_PROMISE_ROLE`, `INFLUENCER_ROLE`). Sem sincronização retroativa: fichas antigas só ganham Promessa/Sem Promessa quando a fila de cargos rodar para elas (novo registro, reset ou mudança de clube).
+
+- **Cargo de gênero** (2026-11-20, substitui "ainda não concede cargo de gênero"): `desiredPlayerRoles` dá **Masculino** (`homem`) ou **Feminino** (`mulher`), exclusivos, a partir de `stats.playerGender` da ficha ativa ou da coluna `gender` do Influencer. Sem gênero gravado, com valor inválido, sem ficha ativa ou ficha resetada: nenhum dos dois. IDs em `config/playerRoles.ts` (`MALE_ROLE`, `FEMALE_ROLE`). Sem sincronização retroativa: só cadastros novos ou novos eventos da fila de cargos.
 
 ## Operação
 
-Banco sem a coluna `dailyTrainingDay` (ou a tabela `dreemyrp_role_sync`) dá Prisma P2021/P2022 → `npm run prisma:push` no banco alvo. `scripts/career-preview.ts seed|remove <guildId>` cria/remove edições de prévia de carreira (`createdBy = "career-preview"`).
+Banco sem a tabela `dreemyrp_influencers` dá P2021 → `npm run prisma:push` **antes** de publicar este código. Banco sem a coluna `dailyTrainingDay` (ou a tabela `dreemyrp_role_sync`) dá Prisma P2021/P2022 → `npm run prisma:push` no banco alvo. `scripts/career-preview.ts seed|remove <guildId>` cria/remove edições de prévia de carreira (`createdBy = "career-preview"`).
 
 ## Testes
 
-`tests/ficha-hub.test.ts`, `ficha-name.test.ts`, `sheet-look.test.ts`, `nationality.test.ts`, `country-roles.test.ts`, `player-roles.test.ts`, `promise-lifecycle.test.ts`, `character-lifecycle.test.ts`, `admin-sheet-reset.test.ts`, `rp-training-atomic.test.ts`, `career.test.ts`.
+`tests/ficha-hub.test.ts`, `profession-influencer.test.ts`, `influencer-flow.test.ts`, `ficha-name.test.ts`, `sheet-look.test.ts`, `nationality.test.ts`, `country-roles.test.ts`, `player-roles.test.ts`, `promise-lifecycle.test.ts`, `character-lifecycle.test.ts`, `admin-sheet-reset.test.ts`, `rp-training-atomic.test.ts`, `career.test.ts`.
 
 ## Docs relacionados
 
@@ -71,6 +78,12 @@ Banco sem a coluna `dailyTrainingDay` (ou a tabela `dreemyrp_role_sync`) dá Pri
 - A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.
 
 
+
+### Profissão (Influencer) e cargos Promessa/Sem Promessa — 2026-11-20
+
+- Decisões do usuário: aba Profissão antes da nacionalidade (Jogador e Influencer); Influencer faz fluxo reduzido (nome/gênero + nacionalidade), em tabela nova; nacionalidade de Influencer não conta no limite de 25 mas recebe o cargo do país; Influencer recebe Influencer + Com Ficha; pós-cadastro: ver perfil e encerrar; cargos Promessa/Sem Promessa só para fichas novas (sem retroativo); foto da aba recortada em 3:1 (1200x400).
+- Schema: tabela `dreemyrp_influencers` → `npm run prisma:push` antes de publicar. Sem slash command novo (sem `npm run deploy`). Cargos criados no servidor em 2026-11-20 (Promessa, Sem Promessa, Influencer e o separador Dom Natural).
+- Ativação: **não testado ao vivo** no Discord; falta conferir o fluxo `/ficha` com um usuário real e os cargos entregues.
 
 ### Ciclo de vida da ficha — 09/11/2026
 
