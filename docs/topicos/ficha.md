@@ -1,6 +1,6 @@
 # Ficha do RP: criação, treino, Promessa, identidade, cargos e carreira
 
-> Leia antes de: mexer em `/ficha`, atributos/dados, treino/XP, Promessa, reset/encerramento de personagem, nacionalidade, cargos do Discord, carreira ou `/listar-ids-paises`.
+> Leia antes de: mexer em `/ficha`, Profissão/Influencer, atributos/dados, treino/XP, Promessa, reset/encerramento de personagem, nacionalidade, cargos do Discord, carreira ou `/listar-ids-paises`.
 > Constantes de motor/atributos ficam em `src/config/rp.ts` (veja [partidas.md](partidas.md) para o uso em jogo).
 
 ## Mapa de arquivos
@@ -14,15 +14,15 @@
 | `rp/fichaHubActions.ts` | menu inicial: ver, carreira, treinar, atribuir treino, redistribuir; ações do Influencer; cancelar |
 | `rp/fichaSheetView.ts`, `rp/fichaCareerView.ts` | ficha paginada com atribuição de treino; carreira com navegação |
 | `rp/fichaHub.ts` | opções do menu: Criar/Configurar ficha, Ver ficha, Carreira, Atribuir treino, Treinar, Redistribuir (`fichaHubChoices`) |
-| `rp/sheetUi.ts` | embeds/páginas da ficha, treino, resultado de treino |
+| `rp/sheetUi.ts` (fachada que reexporta os três abaixo), `rp/sheetBanners.ts`, `rp/sheetTrainingUi.ts`, `rp/sheetPositionUi.ts` | embeds/páginas da ficha e do hub; banners/cores; treino, confirmações e reset; prévia de posição, habilidade e rolagens da criação |
 | `rp/sheetLook.ts` | aparência (banner `https` + cor) em `sheets.stats`; botão `ficha:look` + modal |
 | `rp/sheetIdentity.ts` | nome do jogador em `stats` (sem coluna nova) |
 | `rp/sheetService.ts` | `respecPrice`, `respecSheet`, `resetCharacter` (tudo em `financialTransaction`) |
 | `rp/store.ts` | `getSheet`, `resolveTraining`, `parseDice`/`parseTrained`, `rollTrainingOutcome`, `saveMatch` (legado), `activeClubFor`, `clubRoster` |
 | `rp/promise.ts` | sorteio e alocação de Promessa, custo de treino com desconto |
-| `rp/nationality.ts`, `config/nationalities.ts`, `controllers/countryRoles.ts` | 40 seleções/IDs de cargos, limite de 25 por país, reserva + entrega do cargo |
+| `rp/nationality.ts` (criação da ficha + fachada), `rp/nationalityError.ts`, `nationalityUi.ts`, `nationalityOccupancy.ts`, `nationalityQueue.ts`, `nationalityCapacity.ts`, `nationalityDelivery.ts`, `nationalityRetry.ts`, `config/nationalities.ts`, `controllers/countryRoles.ts` | 40 seleções/IDs de cargos, limite de 25 por país (retrato dos membros, fila por seleção, conferência de vagas sob lock), entrega do cargo e nova tentativa |
 | `controllers/adminFlow.ts` (ações `cargos_ids`, `cargos_paises_ids`) | listagem privada de IDs de cargos/países em TXT — o slash `/listar-ids-paises` foi **removido** (11/11); `npm run deploy` retira o comando antigo do Discord |
-| `rp/playerRoles.ts`, `config/playerRoles.ts` | 46 cargos (registro, posição, habilidade, fintas, clube) no servidor configurado; fila `dreemyrp_role_sync` |
+| `rp/playerRoles.ts`, `config/playerRoles.ts` | 51 cargos gerenciados (registro, posição, habilidade, fintas, clube, Promessa/Sem Promessa, Influencer e gênero) no servidor configurado, mais o cargo de país do Influencer; fila `dreemyrp_role_sync` |
 | `rp/profession.ts`, `rp/professionUi.ts` | aba **Profissão** (Jogador/Influencer, banner `assets/position-banners/ficha-profession.jpg`), perfil e menu do Influencer |
 | `rp/influencerService.ts` | `createInfluencer`, `closeInfluencer`, `findInfluencer` (tabela `dreemyrp_influencers`, transação sem Discord) |
 | `rp/careerUi.ts`, `competitions/career.ts` | `/ficha` → Carreira (estatísticas oficiais) |
@@ -66,7 +66,7 @@ Banco sem a tabela `dreemyrp_influencers` dá P2021 → `npm run prisma:push` **
 ### Continuidade — nacionalidades e carreira (03/11/2026)
 
 - Leia `docs/continuidade-carreira-nacionalidades-2026-11-03.md` antes de continuar estas alterações. O arquivo reúne decisões, arquivos modificados, intervenção restrita na prévia de teste, validações e pendências.
-- Nacionalidades: 40 seleções/IDs reais em `src/config/nationalities.ts`; criação nome e gênero → nacionalidade → posição → habilidade, permanente, sem bônus, exibida com bandeira/nome. Entregar cargo e remover outros países individualmente; fichas antigas não são migradas.
+- Nacionalidades: 40 seleções/IDs reais em `src/config/nationalities.ts`; criação nome e gênero → nacionalidade → posição → habilidade (**superado em 2026-11-20**: agora há a aba Profissão entre o modal e a nacionalidade), permanente, sem bônus, exibida com bandeira/nome. Entregar cargo e remover outros países individualmente; fichas antigas não são migradas.
 - Limite de 25 conta TODOS os membros com o cargo no Discord. Consulta REST paginada requer Server Members Intent no Portal, sem alterar Gateway intents do cliente. Falha na contagem bloqueia conclusão; falha na entrega preserva ficha e avisa cargo pendente.
 - Persistência em `sheets.stats`, sem schema novo. Concorrência protegida por lock transacional e reserva de entrega antes das chamadas de cargo; ficha deve estar confirmada antes de qualquer efeito Discord. Preservar identidade/reserva no reset e em edição de aparência.
 - A prévia de carreira de 2025/2026 foi removida do banco de teste. Consulte o registro de continuidade para o escopo da limpeza.
@@ -74,10 +74,10 @@ Banco sem a tabela `dreemyrp_influencers` dá P2021 → `npm run prisma:push` **
 
 ### Ficha, cargos e prévia de contratação — 04/11/2026
 
-- `/ficha` pede nome e Homem/Mulher no mesmo modal. `stats.playerGender` é preservado pelo reset comum e volta pré-selecionado na reconfiguração. O campo ainda não concede cargo de gênero. Carreira exige ficha configurada.
+- `/ficha` pede nome e Homem/Mulher no mesmo modal. `stats.playerGender` é preservado pelo reset comum e volta pré-selecionado na reconfiguração. O campo ainda não concede cargo de gênero (**superado em 2026-11-20**: concede Masculino/Feminino). Carreira exige ficha configurada.
 - O menu de nacionalidade usa o banner `assets/position-banners/ficha-nationality.png`, agrupa seleções por continente e oculta as lotadas, exceto para quem já tem o cargo. O aceite revalida o limite.
 - `/listar-ids-paises` lista todos os cargos por padrão, inclusive `@everyone`. A opção `apenas-paises:Sim` aplica o filtro anterior. A resposta e os arquivos TXT são privados.
-- `src/rp/playerRoles.ts` sincroniza 46 cargos de registro, posição, habilidade, fintas e clube no servidor configurado em `src/config/playerRoles.ts`. Enfileira na transação da criação, do reset ou da mudança de vínculo, tenta depois do commit e retoma pendências no ready e a cada 15 segundos. Abrir a ficha sem configuração também agenda a atualização. Não há sincronização retroativa. Nacionalidade usa a entrega separada em `src/rp/nationality.ts`.
+- `src/rp/playerRoles.ts` sincroniza (em 04/11: 46 cargos; hoje 51, ver "Regras vigentes") cargos de registro, posição, habilidade, fintas e clube no servidor configurado em `src/config/playerRoles.ts`. Enfileira na transação da criação, do reset ou da mudança de vínculo, tenta depois do commit e retoma pendências no ready e a cada 15 segundos. Abrir a ficha sem configuração também agenda a atualização. Não há sincronização retroativa. Nacionalidade usa a entrega separada em `src/rp/nationality.ts`.
 - A tabela `dreemyrp_role_sync` já foi aplicada ao banco de runtime usado nesta sessão após o erro P2021. Em outros bancos, use `npm run prisma:push` antes do build e reinício. Falhas de entrega preservam a pendência. A versão do registro protege contra a remoção de uma atualização posterior.
 - `/previa-contratacao` simula a contratação de jogador sem clube. Formulário e revisão privados. Proposta, contraproposta e desfecho usam uma mensagem pública no canal, com botões restritos a quem iniciou. Saldo, salário, duração de um ano, camisa e multa opcional são fictícios. O fluxo real de `/clube` continua com propostas privadas, contrato por temporada e sem contraproposta. Compra e empréstimo estão fora desta prévia.
 - A definição atualizada de `/listar-ids-paises` e o novo `/previa-contratacao` precisam de `npm run deploy` nos ambientes que ainda não receberam essas definições.
@@ -89,6 +89,11 @@ Banco sem a tabela `dreemyrp_influencers` dá P2021 → `npm run prisma:push` **
 - Decisões do usuário: aba Profissão antes da nacionalidade (Jogador e Influencer); Influencer faz fluxo reduzido (nome/gênero + nacionalidade), em tabela nova; nacionalidade de Influencer não conta no limite de 25 mas recebe o cargo do país; Influencer recebe Influencer + Com Ficha; pós-cadastro: ver perfil e encerrar; cargos Promessa/Sem Promessa só para fichas novas (sem retroativo); foto da aba recortada em 3:1 (1200x400).
 - Schema: tabela `dreemyrp_influencers` → `npm run prisma:push` antes de publicar. Sem slash command novo (sem `npm run deploy`). Cargos criados no servidor em 2026-11-20 (Promessa, Sem Promessa, Influencer e o separador Dom Natural).
 - Ativação: **não testado ao vivo** no Discord; falta conferir o fluxo `/ficha` com um usuário real e os cargos entregues.
+
+### Divisão de `nationality.ts` e `sheetUi.ts` — 2026-11-20
+
+- `rp/nationality.ts` (571 linhas) e `rp/sheetUi.ts` (513) foram divididos sem mudar comportamento, cada peça abaixo de 300 linhas. Os dois continuam sendo o ponto de importação: reexportam os nomes que saíram, então nenhum import nem teste mudou. `createNationalSheet` ficou em `nationality.ts` porque `tests/ficha-name.test.ts` o substitui por `jest.spyOn` (um reexport não aceita isso).
+- Dependências: `nationalityOccupancy` e `nationalityQueue` não dependem de ninguém; `nationalityCapacity` usa o retrato; `nationalityRetry` junta tudo. `resetNationalityOccupancy` (usado pelos testes) limpa o retrato e as filas.
 
 ### Divisão do `fichaCommand.ts` — 2026-11-20
 

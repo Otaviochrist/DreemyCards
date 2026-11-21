@@ -15,7 +15,7 @@
 | `security/authorization.ts` | blacklist por Discord ID na tabela `dreemysecurity_blacklist`; `setUserBlacklisted`, `importLegacyBlacklist` (A-01) |
 | `competitions/outbox.ts` | fila `dreemycompetitions_outbox`: `drainOutbox`, `deliverOutboxItem`, `classifyDeliveryError`, `retryDelayMs` (A-02) |
 | `economy/loans.ts` | `processLoans` isola cada empréstimo vencido; `LoanInconsistencyError` deixa só aquele pendente (A-06) |
-| `rp/nationality.ts` | consulta de vagas fora da transação, retrato de 10 s, fila por seleção, nova tentativa automática do cargo (A-09, A-10) |
+| `rp/nationality*.ts` | consulta de vagas fora da transação, retrato de 10 s, fila por seleção, nova tentativa automática do cargo (A-09, A-10) |
 | `ui/roundPoster.ts`, `ui/matchMomentum.ts`, `ui/competitionTable.ts` | pôster da rodada com cache + fila + `canvas.encode` (A-05); overview com fila/cache e `deferUpdate` antes de consultar (item 10) |
 | `controllers/collectorController.ts` | só o callback que adquiriu a trava `busy` a libera; confirmação (defer) antes da consulta à blacklist (A02 do pacote cirúrgico) |
 | `services/lineupService.ts` | `/position` e editor do `/time` usam o mesmo serviço transacional (A01 do pacote cirúrgico); ver [cartas.md](cartas.md) |
@@ -74,7 +74,7 @@ Numeração própria (A01, A02, A22, R01…R12), de outra rodada de auditoria (`
 
 As regras do AGENTS.md valem para código **novo e alterado** (decisão de 2026-11-16, delegada pelo dono); o código anterior a elas não foi refatorado e é ajustado quando for tocado. Ordem, método e decisões pendentes para pagar essa dívida: `plan/divida-regras-engenharia-2026-11-16.md`. Retrato medido neste dia (reveja com `wc -l`/`grep`, não com este texto):
 
-- **Arquivos com mais de 300 linhas em `src/`**: 20 (o `commands/rp/fichaCommand.ts` foi dividido em 2026-11-20), os maiores `controllers/competitionWizard.ts` (935), `competitions/service.ts` (784), `rp/engine.ts` (727), `economy/clubs.ts` (727). Regra: dividir o módulo **antes** de acrescentar a ele.
+- **Arquivos com mais de 300 linhas em `src/`**: 17 (`commands/rp/fichaCommand.ts`, `rp/nationality.ts`, `rp/sheetUi.ts` e `controllers/adminFlow.ts` foram divididos em 2026-11-20), os maiores `controllers/competitionWizard.ts` (935), `competitions/service.ts` (784), `rp/engine.ts` (727), `economy/clubs.ts` (727). Regra: dividir o módulo **antes** de acrescentar a ele.
 - **Casts**: 27 `as unknown as` em `src/` (a maioria escrevendo JSON no Prisma; 41 usos de `InputJsonValue`). Zero `any` explícito. Para escrita de JSON use o helper `json()` de `competitions/config.ts` (um único cast auditado) em vez de novo cast inline; para **leitura** use os leitores de `competitions/json.ts` e `rp/stateJson.ts`.
 - **Handlers com Prisma direto**: comandos fora de ficha, clube e campeonato-admin ainda consultam o Prisma (ex.: partes de `/pack`, `/shop`, `/match`, `/obter`); novos fluxos devem ir para `services/`.
 - **`toBuffer` síncrono**: nenhum em `src/` desde 2026-11-17 (`rp/goalUi.ts` em 16/11; `ui/competitionTable.ts` no Grupo 3 do pacote).

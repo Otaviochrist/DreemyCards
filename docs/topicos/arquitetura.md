@@ -15,10 +15,10 @@
 
 | Worker | Arquivo | Intervalo | Função |
 | --- | --- | --- | --- |
-| `startPlayerRoleSync` | `rp/playerRoles.ts` | 15 s | drena a fila `dreemyrp_role_sync` (cargos de ficha/posição/clube) |
+| `startPlayerRoleSync` | `rp/playerRoles.ts` | 15 s | drena a fila `dreemyrp_role_sync` (cargos de ficha, posição, clube, gênero, Promessa e Influencer) |
 | `startPayroll` | `economy/payroll.ts` | 60 s | folha semanal (segunda 00h São Paulo), com recuperação de atraso |
 | `startCompetitions` | `competitions/runtime.ts` | 15 s | NPC/defesa/efeitos de competições, prazo de 24 h, tabela, e `drainOutbox` (`competitions/outbox.ts`, fila de avisos com tentativas) |
-| `startNationalityRoleRetry` | `rp/nationality.ts` | espera crescente | repete a entrega de cargo de nacionalidade pendente (até 12 vezes) |
+| `startNationalityRoleRetry` | `rp/nationalityRetry.ts` (reexportado por `rp/nationality.ts`) | espera crescente | repete a entrega de cargo de nacionalidade pendente (até 12 vezes) |
 | `startStreetBots` | `rp/streetRuntime.ts` | `BOT_ACTION_MS` (15 s) | NPC joga em amistosos, avisos de defesa, W.O. por inatividade |
 | `startOverviewPublisher` | `rp/overviewPublisher.ts` | 15 s | publica o overview final das partidas |
 | `startGoalPublisher` | `rp/goalPublisher.ts` | 3 s | fila de comemorações de gol (outbox) |
@@ -43,7 +43,7 @@ Todos usam `setInterval(...).unref()`; são idempotentes e recuperam estado apó
 | `competition:` | `competitions/ui.ts` (botões de tabela/jogos publicados) |
 | `admin:flow:` | `controllers/competitionWizard.ts` (assistente da staff) |
 | `admin:competition:` | `controllers/competitionAdminPanel.ts` (gerenciar competições no `/admin`) |
-| `admin:confirm:` / `admin:cancel:` / `admin:modal:` / `admin:select` | `controllers/adminFlow.ts` / `adminUi.ts` (`/admin`) |
+| `admin:confirm:` / `admin:cancel:` / `admin:modal:` / `admin:select` | `controllers/adminFlow.ts` / `adminButtons.ts` / `adminUi.ts` (`/admin`) |
 | `street:*` | `commands/rp/amistosoCommand.ts` `handleStreetComponent` (lobby, convites, defesa, rolar no lugar) |
 | `clube:contrato:` | `controllers/clubOfferFlow.ts` `handleClubOffer` (proposta/contraproposta/aceite de contrato, empréstimo e multa; UI em `rp/clubOfferUi.ts`) |
 | `register:open`, `register:modal` | `components/registerComponents.ts` |

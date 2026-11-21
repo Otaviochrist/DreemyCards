@@ -28,5 +28,7 @@
 | 2026-11-20 | Aba Profissão na `/ficha` (Jogador/Influencer), tabela `dreemyrp_influencers`, cargos Promessa/Sem Promessa/Influencer pela fila de cargos | [ficha](ficha.md) |
 | 2026-11-20 | Cargo de gênero (Masculino/Feminino) entregue pela fila de cargos, para ficha de jogador e Influencer | [ficha](ficha.md) |
 | 2026-11-20 | `fichaCommand.ts` (911 linhas) dividido em módulos `rp/ficha*.ts`, sem mudar comportamento | [ficha](ficha.md), [confiabilidade](confiabilidade.md) |
+| 2026-11-20 | `controllers/adminFlow.ts` (684 linhas) dividido em despachante + mapas por domínio + botões, sem mudar comportamento | [admin-ui](admin-ui.md), [confiabilidade](confiabilidade.md) |
+| 2026-11-20 | `rp/nationality.ts` e `rp/sheetUi.ts` divididos em módulos `nationality*.ts` e `sheet*Ui.ts`, sem mudar comportamento | [ficha](ficha.md), [confiabilidade](confiabilidade.md) |
 
-Contagens de testes por data (referência histórica): 408/43 suítes (auditoria inicial) → 501/53 (30/10) → 672/66 (09/11) → 741/71 (12/11) → 749/73 (13/11, antes do pacote cirúrgico) → 764/76 (13/11, após o grupo 1) → 789/79 (17/11, após o grupo 2) → 810/82 (17/11, após o grupo 3). Para o número atual rode `npm run check`.
+Contagens de testes por data (referência histórica): 408/43 suítes (auditoria inicial) → 501/53 (30/10) → 672/66 (09/11) → 741/71 (12/11) → 749/73 (13/11, antes do pacote cirúrgico) → 764/76 (13/11, após o grupo 1) → 789/79 (17/11, após o grupo 2) → 810/82 (17/11, após o grupo 3) → 847/90 (20/11, Influencer, cargos e divisão do `/ficha`). Para o número atual rode `npm run check`.
