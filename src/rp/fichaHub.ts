@@ -40,3 +40,11 @@ export function influencerHubChoices(): { value: InfluencerHubAction; label: str
         { value: "encerrar", label: "Encerrar cadastro", description: "Apagar o perfil para escolher a profissão de novo" },
     ];
 }
+
+export function parseFichaHubAction(value: string): FichaHubAction | undefined {
+    return FICHA_HUB_OPTIONS.find((option) => option.value === value)?.value;
+}
+
+export function parseInfluencerHubAction(value: string): InfluencerHubAction | undefined {
+    return influencerHubChoices().find((option) => option.value === value)?.value;
+}

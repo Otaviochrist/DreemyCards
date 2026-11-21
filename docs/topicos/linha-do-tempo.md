@@ -27,5 +27,6 @@
 | 2026-11-17 | Boot quebrado pelo grupo 2 corrigido: `interactionAck.ts` saiu de `src/events/` (o carregador instancia todo arquivo da pasta) para `controllers/`; `tests/events-loader.test.ts` impede repetir | [arquitetura](arquitetura.md) |
 | 2026-11-20 | Aba Profissão na `/ficha` (Jogador/Influencer), tabela `dreemyrp_influencers`, cargos Promessa/Sem Promessa/Influencer pela fila de cargos | [ficha](ficha.md) |
 | 2026-11-20 | Cargo de gênero (Masculino/Feminino) entregue pela fila de cargos, para ficha de jogador e Influencer | [ficha](ficha.md) |
+| 2026-11-20 | `fichaCommand.ts` (911 linhas) dividido em módulos `rp/ficha*.ts`, sem mudar comportamento | [ficha](ficha.md), [confiabilidade](confiabilidade.md) |
 
 Contagens de testes por data (referência histórica): 408/43 suítes (auditoria inicial) → 501/53 (30/10) → 672/66 (09/11) → 741/71 (12/11) → 749/73 (13/11, antes do pacote cirúrgico) → 764/76 (13/11, após o grupo 1) → 789/79 (17/11, após o grupo 2) → 810/82 (17/11, após o grupo 3). Para o número atual rode `npm run check`.

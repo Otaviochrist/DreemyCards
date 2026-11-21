@@ -7,7 +7,12 @@
 
 | Arquivo | Papel |
 | --- | --- |
-| `commands/rp/fichaCommand.ts` | `/ficha` (painel com collector): modal nome + Homem/Mulher → nacionalidade → posição → habilidade (+ Promessa), treino, redistribuir |
+| `commands/rp/fichaCommand.ts` | `/ficha`: abre o painel e liga os coletores; cada componente delega ao módulo do passo (abaixo) |
+| `rp/fichaSession.ts` | estado e IDs do painel aberto (`FichaSession`), compartilhados entre os módulos de passo |
+| `rp/fichaCreateFlow.ts` | cadastro: modal nome/gênero → Profissão → nacionalidade → posição (e Influencer) |
+| `rp/fichaPromiseFlow.ts` | habilidade, sorteio de Promessa, distribuição de faces, fintas e gravação da ficha |
+| `rp/fichaHubActions.ts` | menu inicial: ver, carreira, treinar, atribuir treino, redistribuir; ações do Influencer; cancelar |
+| `rp/fichaSheetView.ts`, `rp/fichaCareerView.ts` | ficha paginada com atribuição de treino; carreira com navegação |
 | `rp/fichaHub.ts` | opções do menu: Criar/Configurar ficha, Ver ficha, Carreira, Atribuir treino, Treinar, Redistribuir (`fichaHubChoices`) |
 | `rp/sheetUi.ts` | embeds/páginas da ficha, treino, resultado de treino |
 | `rp/sheetLook.ts` | aparência (banner `https` + cor) em `sheets.stats`; botão `ficha:look` + modal |
@@ -84,6 +89,12 @@ Banco sem a tabela `dreemyrp_influencers` dá P2021 → `npm run prisma:push` **
 - Decisões do usuário: aba Profissão antes da nacionalidade (Jogador e Influencer); Influencer faz fluxo reduzido (nome/gênero + nacionalidade), em tabela nova; nacionalidade de Influencer não conta no limite de 25 mas recebe o cargo do país; Influencer recebe Influencer + Com Ficha; pós-cadastro: ver perfil e encerrar; cargos Promessa/Sem Promessa só para fichas novas (sem retroativo); foto da aba recortada em 3:1 (1200x400).
 - Schema: tabela `dreemyrp_influencers` → `npm run prisma:push` antes de publicar. Sem slash command novo (sem `npm run deploy`). Cargos criados no servidor em 2026-11-20 (Promessa, Sem Promessa, Influencer e o separador Dom Natural).
 - Ativação: **não testado ao vivo** no Discord; falta conferir o fluxo `/ficha` com um usuário real e os cargos entregues.
+
+### Divisão do `fichaCommand.ts` — 2026-11-20
+
+- `commands/rp/fichaCommand.ts` (911 linhas, acima do limite de 300) foi dividido sem mudar comportamento: o comando ficou só com a abertura do painel e os coletores, e cada passo foi para um módulo `rp/ficha*.ts` (todos abaixo de 300 linhas). A suíte existente passou sem alterar nenhum teste; a ordem dos IDs de componente nos coletores foi mantida (os testes a verificam).
+- `replySheet` continua método do comando (os testes o substituem na instância); os módulos o chamam por `session.replySheet`.
+- Os `as` de `FichaHubAction` e `RpAttr` nesse código foram trocados por guardas (`parseFichaHubAction`, `parseInfluencerHubAction`, busca em `RP_ATTRS`); valor inválido agora é ignorado.
 
 ### Ciclo de vida da ficha — 09/11/2026
 
