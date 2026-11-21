@@ -166,6 +166,3 @@ Base remota conferida em 12/11/2026: `e10f4b3e872ecd26d771646b362e8e46a24d11d0`,
 - [Operação de competições](../docs/competicoes-operacao.md)
 - [Decisões de competições](../docs/competicoes-decisoes.md)
 - [Continuidade de carreira e nacionalidades](../docs/continuidade-carreira-nacionalidades-2026-11-03.md)
-- [Arquitetura](../docs/codebase/ARCHITECTURE.md)
-- [Testes](../docs/codebase/TESTING.md)
-- [Preocupações históricas do codebase](../docs/codebase/CONCERNS.md)

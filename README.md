@@ -159,7 +159,7 @@ Convenções importantes:
 - **Motor de jogo** (`src/rp/engine.ts`) é puro: recebe `random` como parâmetro, o que permite testes determinísticos.
 - **Mensagens de erro** usam `replyError` ou `replySceneError`, que tratam interações já respondidas ou adiadas.
 
-Para o mapa detalhado, veja [`docs/codebase/`](docs/codebase/) e o arquivo [`AGENTS.md`](AGENTS.md).
+Para o mapa detalhado, veja o arquivo [`AGENTS.md`](AGENTS.md) e os tópicos em [`docs/topicos/`](docs/topicos/).
 
 ## Testes e qualidade
 
@@ -188,7 +188,7 @@ Alterações apenas de menus internos (como o da `/ficha` ou do `/clube`) não e
 ## Documentação adicional
 
 - [`AGENTS.md`](AGENTS.md): contexto técnico completo do projeto, incluindo regras de arquitetura e histórico de decisões.
-- [`docs/codebase/`](docs/codebase/): stack, estrutura, arquitetura, convenções, integrações, testes e pontos de atenção.
+- [`docs/topicos/`](docs/topicos/): um tópico por assunto (arquitetura, ficha, partidas, competições, economia, deploy…).
 - [`docs/competicoes-operacao.md`](docs/competicoes-operacao.md) e [`docs/competicoes-decisoes.md`](docs/competicoes-decisoes.md): campeonatos.
 - [`docs/rp/`](docs/rp/): regras de partidas, defesa, faltas, comemorações e campeonatos.
 - [`docs/overview-rp.md`](docs/overview-rp.md): painel de resumo e estatísticas da partida.

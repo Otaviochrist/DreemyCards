@@ -36,11 +36,11 @@ Estas regras são obrigatórias em todas as sessões de desenvolvimento, refator
 # Índice do projeto (DreemyCards + DreemyChampions)
 
 > Bot de Discord com dois sistemas entrelaçados: **(1) DreemyCards** (economia de cartas de futebol) e **(2) DreemyChampions** (roleplay de futebol ao vivo, clubes, competições). Idioma de usuário: **pt-BR**.
-> Última revisão: 2026-11-16 · base `a302918` · coerência com o código checada por `npm run docs:check`.
+> Última revisão: 2026-11-20 · base `aed4613` · coerência com o código checada por `npm run docs:check`.
 
 ## Como usar este índice (economiza tokens)
 
-1. As regras acima valem sempre. 2. Ache o assunto na tabela abaixo. 3. Abra **apenas** o tópico correspondente em `docs/topicos/`: mapa de arquivos, regras vigentes, armadilhas, testes e o registro datado das decisões. 4. Só então abra o código. Não leia `docs/codebase/*.md` (instantâneo antigo), `plan/` nem `docs/auditoria-beta/` a menos que o tópico mande.
+1. As regras acima valem sempre. 2. Ache o assunto na tabela abaixo. 3. Abra **apenas** o tópico correspondente em `docs/topicos/`: mapa de arquivos, regras vigentes, armadilhas, testes e o registro datado das decisões. 4. Só então abra o código. Não leia `plan/` nem `docs/auditoria-beta/` a menos que o tópico mande.
 
 ## Quero mexer em… → leia
 
@@ -50,7 +50,7 @@ Estas regras são obrigatórias em todas as sessões de desenvolvimento, refator
 | Fila/outbox, rate limit e Redis, retry de transação, encerramento, erro ao jogador, blacklist, capacidade/memória, auditoria beta, pacote cirúrgico, dívida vs. regras | [confiabilidade](docs/topicos/confiabilidade.md) | `src/economy/wallet.ts`, `src/shutdown.ts`, `src/competitions/outbox.ts`, `src/security/`, `docs/auditoria-beta/` |
 | Cartas, packs, loja, `/obter`, escalação, `/match` de cartas, catálogo | [cartas](docs/topicos/cartas.md) | `src/controllers/*Manager.ts`, `src/services/lineupService.ts`, `src/commands/economy/`, `src/config/economy.ts` |
 | Carteira, ledger, clubes, contratos, mercado (transferência, empréstimo, multa), folha, temporada, `/clube`, `/money` | [economia-clubes](docs/topicos/economia-clubes.md) | `src/economy/`, `src/rp/clubService.ts`, `src/rp/clubOfferUi.ts`, `src/config/clubEconomy.ts` |
-| Ficha, treino/XP, Promessa, reset/encerrar, nacionalidade, cargos Discord, carreira | [ficha](docs/topicos/ficha.md) | `src/commands/rp/fichaCommand.ts`, `src/rp/sheet*.ts`, `store.ts`, `promise.ts`, `nationality.ts`, `playerRoles.ts` |
+| Ficha, treino/XP, Promessa, reset/encerrar, nacionalidade, cargos Discord, carreira | [ficha](docs/topicos/ficha.md) | `src/commands/rp/fichaCommand.ts`, `src/rp/ficha*.ts`, `src/rp/profession*.ts`, `src/rp/influencerService.ts`, `src/rp/sheet*.ts`, `store.ts`, `promise.ts`, `nationality.ts`, `playerRoles.ts` |
 | Motor de partida, amistoso, PvE, ações de bola, defesa, rolagem por botão, W.O., narradores, gols, overview | [partidas](docs/topicos/partidas.md) | `src/rp/engine.ts`, `street*.ts`, `rollFlow.ts`, `narration*.ts`, `src/config/rp.ts` |
 | Campeonatos, `/competicao`, `/campeonato-admin`, assistente da staff, pênaltis, rankings, prêmios | [competicoes](docs/topicos/competicoes.md) | `src/competitions/`, `src/controllers/competition*.ts` |
 | `/admin`, `/help`, tema/embeds, Canvas, assets | [admin-ui](docs/topicos/admin-ui.md) | `src/controllers/admin*.ts`, `helpUi.ts`, `src/ui/`, `assets/` |
@@ -116,5 +116,4 @@ Padrão: build → reiniciar. Acrescente `npm run deploy` se mudou definição d
 - **Pacote cirúrgico do beta**: grupos 1–4 feitos (`plan/beta-cirurgico-2026-11-13.md`); os defeitos conhecidos da auditoria completa (R02, R05, R07, R08, R09, R11, R13, R14) estão afirmados em `src/_tests/beta/known-defects/` até serem corrigidos.
 - Regras de transferência de 30/10 (janelas automáticas, 125 %, máx. 3 trocas) e lesão durante a partida: aprovadas, **não implementadas**.
 - Novo ensaio de carga com o pôster corrigido, ensaio com Redis real e conferência visual no Discord: **não feitos** (o limite de 22 usuários segue estimativa).
-- Higiene: `docs/codebase/*.md` é instantâneo antigo.
 - `configOf` (`competitions/config.ts`), `sheets.stats`, `vantages`, `jogadores`, `functionalities` ainda sem leitor tipado.
